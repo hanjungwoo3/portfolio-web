@@ -131,9 +131,11 @@ export function TileCard({ t, onOpen, className = "", view = "ext" }: { t: Tile;
           <b className="truncate text-[12px] text-gray-900">{t.name}</b>
           <span className="ml-auto shrink-0 text-right leading-tight tabular-nums">
             {alt ? (<>
+              {/* 시간 순 고정: 정규 → 장외 → 통합, 고른 것만 크게(사용자 2026-11-30) */}
               {view === "sum" && <span className={`block text-[9.5px] opacity-70 ${tone(reg)}`}>정규 {f(reg!)}</span>}
+              {view === "reg" && <span className={`block text-[12px] font-bold ${tone(pct)}`}>{pct == null ? "—" : f(pct)}</span>}
               <span className={`block text-[9.5px] opacity-70 ${flat ? "text-gray-500" : tone(ext)}`}>{t.extLabel ?? "애프터"} {flat ? "변동 없음" : f(ext!)}</span>
-              <span className={`block text-[12px] font-bold ${tone(pct)}`}>{pct == null ? "—" : f(pct)}</span>
+              {view === "sum" && <span className={`block text-[12px] font-bold ${tone(pct)}`}>{pct == null ? "—" : f(pct)}</span>}
             </>) : (<>
             {reg != null && <span className={`block text-[9.5px] opacity-70 ${tone(reg)}`}>정규 {f(reg)}</span>}
             <span className="block text-[12px] font-bold">

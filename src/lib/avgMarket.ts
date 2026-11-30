@@ -87,10 +87,10 @@ export function rotRowOrder(section: DashboardSection, pctOf: (s: string) => num
 }
 
 // ── 정규·장외·통합 중 무엇을 크게 보고 정렬할지(사용자 2026-11-30 "정규장 끝나면 정규·애프터 각각 또는 합해서")
-//   장외 값이 없을 때(정규장 중·국내 프리)는 값이 하나라 이 선택과 상관없다. 기본 = 장외(예전 모양). 기기에 기억.
+//   장외 값이 없을 때(정규장 중·국내 프리)는 값이 하나라 이 선택과 상관없다. 기본 = 통합. 기기에 기억.
 export type PctView = "reg" | "ext" | "sum";
 const VKEY = "sector_pct_view";
-let view: PctView = (() => { try { const v = localStorage.getItem(VKEY); return v === "reg" || v === "sum" || v === "ext" ? v : "ext"; } catch { return "ext"; } })();
+let view: PctView = (() => { try { const v = localStorage.getItem(VKEY); return v === "reg" || v === "sum" || v === "ext" ? v : "sum"; } catch { return "sum"; } })();   // 기본 = 통합(사용자 2026-11-30)
 const vls = new Set<() => void>();
 export const pctViewNow = () => view;
 export function setPctView(v: PctView) { view = v; try { localStorage.setItem(VKEY, v); } catch { /* 이번만 */ } vls.forEach(f => f()); }

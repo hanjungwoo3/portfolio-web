@@ -143,12 +143,11 @@ function SimpleRow({ name, main, other, otherLb, scale, total, big, onClick, hin
               // 장 밖 — 고른 값 크게, 나머지 둘은 위에 작게(사용자 2026-11-30 "정규·애프터·통합")
               const vals: Record<PctView, number> = { reg: main.avg, ext: main.aft, sum: rowPick(main, "sum") };
               const lb: Record<PctView, string> = { reg: "정규", ext: main.ses ?? "장외", sum: "통합" };
-              const rest = (["reg", "ext", "sum"] as const).filter(k => k !== view);
+              // 줄 순서는 늘 정규 → 장외(데이·애프터·프리) → 통합(시간 순, 마지막이 합) — 고른 것만 크게(사용자 2026-11-30 "순서는 변경하지 않는게")
               return (<>
-                {rest.map(k => <span key={k} className={`block text-[9px] leading-[11px] tabular-nums opacity-70 whitespace-nowrap ${tone(vals[k])}`}>{lb[k]} {fmt(vals[k])}</span>)}
-                <b className={`block tabular-nums ${tone(vals[view])} ${big ? "text-[14px]" : "text-[13px]"}`} title={`${lb[view]}${view === "ext" ? " — 정규장 종가 대비 지금" : view === "sum" ? " — 전일 종가 대비 지금" : " — 전일 종가 대비"}`}>
-                  {fmt(vals[view])}
-                </b>
+                {(["reg", "ext", "sum"] as const).map(k => k === view
+                  ? <b key={k} className={`block tabular-nums leading-tight ${tone(vals[k])} ${big ? "text-[14px]" : "text-[13px]"}`} title={`${lb[k]}${k === "ext" ? " — 정규장 종가 대비 지금" : k === "sum" ? " — 전일 종가 대비 지금" : " — 전일 종가 대비"}`}>{fmt(vals[k])}</b>
+                  : <span key={k} className={`block text-[9px] leading-[11px] tabular-nums opacity-70 whitespace-nowrap ${tone(vals[k])}`}>{lb[k]} {fmt(vals[k])}</span>)}
               </>);
             })()}
       </span>

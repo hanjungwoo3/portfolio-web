@@ -92,8 +92,9 @@ export function RegAftValue({ avg, aft, n, stacked, prefix, className = "", alig
     const small = view === "reg" ? { lb: "장외", v: aft } : { lb: "정규", v: avg };
     return (
       <span className={`tabular-nums ${stacked ? `inline-flex flex-col ${alignEnd ? "items-end" : "items-center"} leading-tight` : ""} ${className}`}>
-        <span className={`text-[9.5px] font-normal opacity-70 ${tone(small.v)} ${stacked ? "block" : "mr-1"}`}>{small.lb} {f(small.v)}</span>
+        {view === "sum" && <span className={`text-[9.5px] font-normal opacity-70 ${tone(small.v)} ${stacked ? "block" : "mr-1"}`}>{small.lb} {f(small.v)}</span>}
         <span className={tone(big)} title={view === "reg" ? "정규장 평균(전일 종가 대비)" : `통합 — 정규+장외, 전일 종가 대비 지금${n ? `, 장외 ${n}종목` : ""}`}>{prefix ? `${prefix} ` : ""}{f(big)}</span>
+        {view === "reg" && <span className={`text-[9.5px] font-normal opacity-70 ${tone(small.v)} ${stacked ? "block" : "ml-1"}`}>{small.lb} {f(small.v)}</span>}   {/* 정규 크게면 장외는 아래(시간 순) */}
       </span>
     );
   }
