@@ -55,7 +55,7 @@ import { getIndependentGroupsMode } from "../lib/groupMode";
 import { useChartRange, pickCardChart, historyRange } from "../lib/chartRange";
 import { ChartRangeToggle, AvgMarketToggle } from "./ChartRangeToggle";
 import { PctViewToggle } from "./SectorSummaryBoard";
-import { usRegExtOf, rotRowAvg, rotRowOrder } from "../lib/avgMarket";
+import { usRegExtOf, rotRowAvg, rotRowOrder, usePctView, pickPct } from "../lib/avgMarket";
 import { AftPill } from "./SectorTabBar";
 import { SectorSummaryBoard } from "./SectorSummaryBoard";
 import { useIntradayCharts } from "../lib/useIntradayCharts";
@@ -1105,6 +1105,7 @@ export function MobileSimpleView() {
   // ─── Tier 0 (대시보드 4개) ───
   const tier0 = US_PAIRS.filter(p => p.tier === "T0");
   // 종목 하나의 정규장 등락 + 그 뒤(애프터·프리) — PC(UsMarketTab regExtOf)와 같은 규칙
+  const pctView = usePctView();   // 정규·장외·통합 — 업종 칸 카드 큰 %(사용자 2026-11-30)
   const regExtOfM = (sym: string): { reg: number; aft: number; ses?: "프리" | "애프터" | "데이" } | null => {
     const q = usMap.get(sym);
     const r = isKrAfterWindow() && tier0.find(x => x.symbol === sym)?.krStock ? idxKrReg?.get(sym.slice(0, 6)) : undefined;
@@ -1377,7 +1378,10 @@ export function MobileSimpleView() {
               // 메인 변동률(본문 큰 %) = showPct. 한국은 어제 종가 대비 누적(정규장 + NXT), 미국 종목은 장 밖이면 최근 정규장 종가 대비.
               //   정규장 마감가·마감 변동%는 상단 노란 책갈피가 담당. (PC UsMarketTab 동일)
               //   (예전엔 본문에 '애프터 변동분'만 떠서, 시간외 보합이면 0.00% 로 죽던 문제 → 누적으로 환원)
-              const mainPct = showPct;
+              // 업종 칸(sobuGrid) 카드는 위 단추(정규·장외·통합)를 따른다 — 장 밖에 정규·장외 값이 있을 때만(사용자 2026-11-30 "일반 종목은?")
+              //   국내 큰 % 는 원래 통합(어제 종가 대비), 미국은 장외(정규장 종가 대비)라 엇갈렸다. 지수 탭 등 다른 곳은 그대로
+              const vx = section.render === "sobuGrid" ? regExtOfM(p.symbol) : null;
+              const mainPct = vx && Number.isFinite(vx.reg) && Number.isFinite(vx.aft) ? pickPct(vx.reg, vx.aft, pctView) : showPct;
               // direction === "inverse"(공포지수·환율·달러인덱스·금리 등) → 상승=한국 위험 → 색 반전
               // (빨강=좋음 / 파랑=나쁨 기준). SemiCheckTab 과 동일 규칙.
               const isInverse = false;   // 색 반전 없음 — 모든 카드 오르면 빨강·내리면 파랑(사용자 결정 2026-10-21). direction 은 설명용으로만 남긴다
@@ -1608,8 +1612,8 @@ export function MobileSimpleView() {
                         // 하이일드 스프레드 — 이미 % 인 값이라 변화율 대신 %p 변화(3.32→3.48 = +0.16%p)(사용자 2026-11-07)
                         : p.symbol === "HYSPREAD" && effPrice != null && effBase != null
                         ? (() => { const d = effPrice - effBase; return `${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d).toFixed(2)}%p`; })()
-                        : showPct != null && Math.abs(showPct) >= 0.005
-                        ? `${showPct >= 0 ? "+" : ""}${showPct.toFixed(2)}%`
+                        : mainPct != null && Math.abs(mainPct) >= 0.005   /* = showPct, 업종 칸이면 고른 기준(정규·장외·통합) */
+                        ? `${mainPct >= 0 ? "+" : ""}${mainPct.toFixed(2)}%`
                         : ""}
                     </span>
                   </div>
