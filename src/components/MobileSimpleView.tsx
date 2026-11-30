@@ -1499,7 +1499,7 @@ export function MobileSimpleView() {
                       {(() => {
                         if (effPrice == null || !(closeVal > 0)) return null;
                         // 큰 숫자 % 의 기준이 이미 이 정규장 종가면(미국 종목 장 마감 뒤 — 토스식) 같은 값을 두 번 쓰게 된다 → 생략
-                        if (effBase != null && effBase > 0 && Math.abs(effBase / closeVal - 1) < 0.0005) return null;
+                        if (!vx && effBase != null && effBase > 0 && Math.abs(effBase / closeVal - 1) < 0.0005) return null;   // 업종 칸 카드(vx)는 늘 — 큰 숫자가 단추(정규·통합)를 따라 미국도 국내처럼 장외 배지가 필요(사용자 2026-11-30 "샌디스크 장외 국내처럼 위쪽에")
                         const gap = (effPrice / closeVal - 1) * 100;
                         if (!Number.isFinite(gap) || Math.abs(gap) < 0.005) return null;
                         const gapCls = (isInverse ? gap < 0 : gap > 0) ? "bg-rose-600/60" : "bg-blue-600/60";   // 마감 후 변동 — 색 배경·흰 글자 배지로 눈에 띄게(사용자 요청)
