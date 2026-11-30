@@ -5,7 +5,7 @@
 //     (크롤러 investor-flows.json — 수급 매집 탭과 같은 파일, 추가 호출 0). 사용자 2026-11-02 "1, 2번 진행".
 import { openCompare, compareTicker } from "../lib/compareNav";
 import { RegAftValue } from "./SectorTabBar";
-import { isOverseasTicker } from "../lib/avgMarket";
+import { isOverseasTicker, usePctView, pickPct, type PctView } from "../lib/avgMarket";
 import { useEffect, useRef, useState } from "react";
 import { useRecentDisc } from "../lib/recentDisclosures";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -33,6 +33,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
   headersOnly?: boolean;   // 칸 제목(국내·해외 평균)만 — 5일/20일 수급 줄도 뺀다 — 지수(업종) 한눈에(사용자 2026-11-07 "한눈에 이거 다 넣으면")
   dimOf?: (sym: string) => boolean;   // 장 마감 흐림 — 지수 탭 카드와 같은 판정(dashboardCardDim, 설정 따름)
 }) {
+  const view = usePctView();   // 정규·장외·통합 — 칸 머리 큰 숫자(업종 한눈에와 같은 단추, 사용자 2026-11-30)
   // 다섯 단계 → 네 칸: 소재·부품을 한 칸으로
   const boxes: { label: string; lead: string[]; kr: string[] }[] = [];
   rows.forEach((r, i) => {
@@ -175,6 +176,11 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
         const ovAvg = ovPs.length ? ovPs.reduce((a, v) => a + v, 0) / ovPs.length : null;
         const ovEx = ovQ.flatMap(q => q?.reg && q.reg.price > 0 && q.price > 0 ? [(q.price / q.reg.price - 1) * 100] : []).filter(v => Math.abs(v) >= 0.005);   // 0 = 값 없음
         const ovAft = ovEx.length ? ovEx.reduce((a, v) => a + v, 0) / ovEx.length : null;
+        // 종목마다 (정규, 장외) 쌍 — 통합 평균·고른 기준 ▲▼ 용
+        const pairOf = (q: ReturnType<typeof quote>, r: number | null | undefined) => { if (r == null || !Number.isFinite(r)) return []; const a = q?.reg && q.reg.price > 0 && q.price > 0 ? (q.price / q.reg.price - 1) * 100 : null; return [{ r, a: a != null && Number.isFinite(a) && Math.abs(a) >= 0.005 ? a : null }]; };
+        const ovPairs = ovQ.flatMap(q => pairOf(q, q?.reg?.pct ?? q?.pct));
+        const sumOf = (ps: { r: number; a: number | null }[]) => (ps.length ? ps.reduce((t, x) => t + pickPct(x.r, x.a, "sum"), 0) / ps.length : null);
+        const udOf = (ps: { r: number; a: number | null }[], v: PctView) => { const m = ps.map(x => pickPct(x.r, x.a, v)); return [m.filter(x => x > 0).length, m.filter(x => x < 0).length] as const; };
         const live = b.kr.filter(s => !dimOf?.(s));
         // 흐린 종목(장 안 열림·체결 멈춤)은 통계에서 뺀다 — 다 흐리면 지금 % 대신 정규장 등락률로만(아래 rps), 그것도 없으면 '—'
         //   (사용자 2026-11-10 "흐린 것도 포함해서 % 통계 내는 것 같아" — 자정 넘어 애프터 값이 섞여 삼성전자 −1.01% 가 평균에 들어갔다)
@@ -190,6 +196,12 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
         const avgShown = useReg ? rps.reduce((a, v) => a + v, 0) / rps.length : avg;
         const upShown = useReg ? rps.filter(v => v > 0).length : up;
         const nShown = useReg ? rps.length : ps.length;
+        const krPairs = useReg ? b.kr.flatMap(s => { const q = quote(s); return pairOf(q, q?.reg?.pct); }) : [];
+        const krSum = aft != null ? sumOf(krPairs) : null, ovSum = ovAft != null ? sumOf(ovPairs) : null;
+        const krBig = avgShown == null ? null : pickPct(avgShown, aft, view), ovBig = ovAvg == null ? null : pickPct(ovAvg, ovAft, view);
+        // 칸 안 카드 순서 — 장외 값이 있으면 고른 기준(정규·장외·통합)으로, 없으면 지금 %(사용자 2026-11-30 "각 폴더 내에서도")
+        const keyOf = (sym: string, ov: boolean) => { const q = quote(sym); const pr = pairOf(q, ov ? (q?.reg?.pct ?? q?.pct) : q?.reg?.pct)[0]; return pr && pr.a != null ? pickPct(pr.r, pr.a, view) : (q?.pct ?? -Infinity); };
+        const krUd = aft != null && krPairs.length ? udOf(krPairs, view) : null;   // 장외 값이 있으면 고른 기준으로 ▲▼
         // 칸 수급 — 국내 종목 외국인·기관(금융투자 제외) 누적 순매수 합(억원). 크롤러 기준일(전 거래일)까지
         const fsum = (w: "5" | "20", k: "fo" | "in") => b.kr.reduce((a, s) => a + (flowBy.get(s.slice(0, 6))?.w[w]?.[k] ?? 0), 0);
         const hasFlow = b.kr.some(s => flowBy.has(s.slice(0, 6)));
@@ -210,20 +222,20 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
                   <div className="flex items-end gap-2 whitespace-nowrap">   {/* 정규 % 는 현재 % 위에 작게(사용자 2026-11-17) */}
                     <span className="text-sm font-bold inline-flex items-end gap-1"
                           title={live.length && live.length < b.kr.length ? `국내 종목 평균 등락률(동일가중) — 흐린 ${b.kr.length - live.length}종목 제외` : "국내 종목 평균 등락률(동일가중)"}>
-                      <span className={(aft ?? avgShown) > 0 ? "text-rose-600" : (aft ?? avgShown) < 0 ? "text-blue-600" : "text-gray-600"}>국내</span>
-                      <RegAftValue avg={avgShown} aft={aft} n={as.length} stacked alignEnd />
+                      <span className={krBig! > 0 ? "text-rose-600" : krBig! < 0 ? "text-blue-600" : "text-gray-600"}>국내</span>
+                      <RegAftValue avg={avgShown} aft={aft} n={as.length} sum={krSum} view={view} stacked alignEnd />
                     </span>
-                    {nShown > 0 && <span className="text-[11px] text-gray-500">▲{upShown} · ▼{nShown - upShown}</span>}
+                    {krUd ? <span className="text-[11px] text-gray-500">▲{krUd[0]} · ▼{krUd[1]}</span> : nShown > 0 && <span className="text-[11px] text-gray-500">▲{upShown} · ▼{nShown - upShown}</span>}
                   </div>
                 )}
                 {ovAvg != null && (
                   <div className="flex items-end gap-2 whitespace-nowrap">
                     <span className="text-sm font-bold inline-flex items-end gap-1"
                           title={`해외 대장주(테두리 카드, 미국은 장 밖이면 정규장 등락 + 꼬리표 = 프리·애프터, 일본은 지금 장중) ${ovPs.length}종목 평균`}>
-                      <span className={(ovAft ?? ovAvg) > 0 ? "text-rose-600" : (ovAft ?? ovAvg) < 0 ? "text-blue-600" : "text-gray-600"}>해외</span>
-                      <RegAftValue avg={ovAvg} aft={ovAft} n={ovEx.length} stacked alignEnd />
+                      <span className={ovBig! > 0 ? "text-rose-600" : ovBig! < 0 ? "text-blue-600" : "text-gray-600"}>해외</span>
+                      <RegAftValue avg={ovAvg} aft={ovAft} n={ovEx.length} sum={ovSum} view={view} stacked alignEnd />
                     </span>
-                    {ovPs.length > 0 && <span className="text-[11px] text-gray-500">▲{ovPs.filter(v => v > 0).length} · ▼{ovPs.filter(v => v < 0).length}</span>}
+                    {ovPs.length > 0 && (() => { const [u, d] = ovAft != null ? udOf(ovPairs, view) : [ovPs.filter(v => v > 0).length, ovPs.filter(v => v < 0).length]; return <span className="text-[11px] text-gray-500">▲{u} · ▼{d}</span>; })()}
                   </div>
                 )}
               </div>
@@ -241,10 +253,10 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
             )}
             {!headersOnly && <div className={`grid grid-cols-2 ${renderCard ? "gap-x-2 gap-y-4 pt-1.5 xl:[grid-template-columns:repeat(var(--cols),var(--cw))]" : "gap-1.5"}`} style={renderCard ? ({ "--cols": cols[bi] } as import("react").CSSProperties) : undefined}>   {/* 지수 카드는 아래 책갈피가 걸쳐 줄 간격을 지수 탭과 같게 */}
               {/* 해외 대장주도 등락률 높은 순(흐린 것은 뒤로) — 고정이라 순서가 뒤죽박죽이었다(사용자 2026-11-12 "정렬 ?") */}
-              {[...b.lead].sort((x, y) => (Number(!!dimOf?.(x)) - Number(!!dimOf?.(y))) || (quote(y)?.pct ?? -Infinity) - (quote(x)?.pct ?? -Infinity)).map(s => card(s, true))}
+              {[...b.lead].sort((x, y) => (Number(!!dimOf?.(x)) - Number(!!dimOf?.(y))) || keyOf(y, true) - keyOf(x, true)).map(s => card(s, true))}
               {/* 국내 종목은 오늘 등락률 높은 순(사용자 2026-11-02) — 값 없는 종목은 뒤로. 해외 대장주는 앞에 고정 */}
               {/* 흐린 종목(장 안 열림·체결 없음)은 아래로(사용자 2026-11-03), 그 안에서 등락률 순 */}
-              {[...b.kr].sort((x, y) => ((hotOf?.(y) ?? 0) - (hotOf?.(x) ?? 0)) || (Number(!!dimOf?.(x)) - Number(!!dimOf?.(y))) || (quote(y)?.pct ?? -Infinity) - (quote(x)?.pct ?? -Infinity)).map(s => card(s, false))}   {/* 거래대금 급증 종목은 맨 앞(사용자 2026-11-03) */}
+              {[...b.kr].sort((x, y) => ((hotOf?.(y) ?? 0) - (hotOf?.(x) ?? 0)) || (Number(!!dimOf?.(x)) - Number(!!dimOf?.(y))) || keyOf(y, false) - keyOf(x, false)).map(s => card(s, false))}   {/* 거래대금 급증 종목은 맨 앞(사용자 2026-11-03) */}
             </div>}
           </div>
         );

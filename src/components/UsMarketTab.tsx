@@ -27,6 +27,7 @@ import { isSymbolSleeping, isMarketOpen, marketOfSymbol, isUsExtendedTradingOpen
 import { getDimSleepingEnabled, checkPersonalProxyYasunSupport } from "../lib/proxyConfig";
 import { useChartRange, pickCardChart, historyRange } from "../lib/chartRange";
 import { ChartRangeToggle, AvgMarketToggle } from "./ChartRangeToggle";
+import { PctViewToggle } from "./SectorSummaryBoard";
 import { AftPill } from "./SectorTabBar";
 import { usRegExtOf, rotRowAvg, useAvgMarket } from "../lib/avgMarket";
 import { DRAWER_SECTION_IDS, buildDashboardPage, dashboardGroupNav, dashboardTagTone, dashboardRowLabelTone, dashboardTagCard, leadRowOf, isLastLead, rowLead, sortedRows, loadLeaderSort, saveLeaderSort, type LeaderSort, type DashboardPage, type DashboardSection } from "../lib/dashboardGroups";
@@ -925,7 +926,7 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
                 {/* 업종 탭 안에서도 그래프 기간·해외/국내 단추를 설명 줄 앞에(사용자 2026-11-12 "로봇 안으로 들어가도 국내/해외 옮겨야지, 24시간 박스도 옆으로") */}
                 {(section.note || (page === "sobu" && section.render === "sobuGrid")) && (
                   <div className="text-[11px] text-gray-500 leading-snug flex items-center gap-2 flex-wrap">
-                    {page === "sobu" && section.render === "sobuGrid" && <span className="hidden lg:inline-flex gap-1 shrink-0"><AvgMarketToggle /></span>}
+                    {page === "sobu" && section.render === "sobuGrid" && <span className="hidden lg:inline-flex gap-1 shrink-0"><AvgMarketToggle /><PctViewToggle /></span>}
                     {section.note && <span>{section.note}</span>}
                     <ExtLinks links={section.extLinks} />
                   </div>

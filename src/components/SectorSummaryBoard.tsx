@@ -76,7 +76,7 @@ export function SectorSummaryBoard({ sections, pctOf, rawPctOf, priceOf, regExtO
       <div className="px-1 text-[10.5px] text-gray-400 flex items-center gap-2 flex-wrap">{toggle}
         <button type="button" onClick={() => setAllOpen(!allOpen)}
                 className="px-1.5 py-0.5 rounded border border-gray-300 bg-white font-bold text-gray-600 hover:bg-gray-100">{allOpen ? "▴ 단계 접기" : "▾ 단계별 펼치기"}</button>
-        {hasExt && <PctViewToggle />}
+        {hasExt && !compact && <PctViewToggle />}   {/* 모바일은 탭 줄 위 해외/국내 옆에 같은 단추가 있다 */}
         <span>{hasExt ? `큰 숫자·순서 = ${PCT_VIEW_LABEL[view]} · 장외 = 그 뒤(${isMarketOpen("US_INDEX") ? "미국은 지금 정규장 중" : `미국 지금 '${usSessionLabel()}'`} · 국내 NXT 애프터) 정규장 종가 대비 · 통합 = 전일 종가 대비 지금`
                       : "숫자 = 정규장 평균 — 장중이면 값 하나"}</span></div>
       <div className={`grid gap-2 ${compact ? "grid-cols-1" : "grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"}`}>

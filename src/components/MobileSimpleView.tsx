@@ -54,6 +54,7 @@ import { useTossMaintenance, fmtUntil, getTossMaintenance } from "../lib/tossMai
 import { getIndependentGroupsMode } from "../lib/groupMode";
 import { useChartRange, pickCardChart, historyRange } from "../lib/chartRange";
 import { ChartRangeToggle, AvgMarketToggle } from "./ChartRangeToggle";
+import { PctViewToggle } from "./SectorSummaryBoard";
 import { usRegExtOf, rotRowAvg, rotRowOrder } from "../lib/avgMarket";
 import { AftPill } from "./SectorTabBar";
 import { SectorSummaryBoard } from "./SectorSummaryBoard";
@@ -2354,7 +2355,7 @@ export function MobileSimpleView() {
             {isSectorPage
               ? <div className="space-y-1">
                   {/* 해외/국내 단추는 탭 줄 위 한 줄 — 탭 줄 끝에 붙어 너무 오른쪽이라 안 보였다(사용자 2026-11-18) */}
-                  <div className="flex items-center gap-1.5 text-[11px] text-gray-500"><AvgMarketToggle /><span>기준으로 평균·정렬</span></div>
+                  <div className="flex items-center gap-1.5 text-[11px] text-gray-500"><AvgMarketToggle /><PctViewToggle /><span>기준으로 평균·정렬</span></div>
                   <SectorTabBar sections={sectorTabsOf(pageSecs)} active={sectorTabM} onChange={setSectorTabM} compact
                                 avgOf={s => sectorAvg(s, sym => displayPctOf(sym, usMap.get(sym)), dimOf, regExtOfM)} />
                 </div>
