@@ -720,16 +720,39 @@ function sectionMap(): Record<string, DashboardSection> {
       ],
     },
     {
-      id: "ustechflow", short: "빅테크·미래", etfs: ["381170.KS", "0183J0.KS", "0023A0.KS", "418660.KS", "0207G0.KS"], label: "🤖 빅테크·미래기술 — 해외 대장주 ➜ 국내", render: "sobuGrid",
-      note: "노란 블럭 = 해외 대장주(미국은 간밤). 빅테크·레버리지는 미국 종목뿐.",
-      // 로봇·수술 줄(인튜이티브·테라다인·심보틱)은 로봇 탭과 같아 뺐다, QS(전고체 배터리)는 우주가 아니라 뺐다(2026-11-12 전체 점검)
-      lead: 1, leadByRow: [7, 4, 3, 2],
-      rowLabels: ["빅테크", "우주", "양자", "레버리지"],
+      // 빅테크·미래를 셋으로 나눴다 — 빅테크 / 미래기술 / 레버리지(사용자 2026-12-01 "빅테크 미래를 분리", "종목은 더 추가", "레버리지 2배 3배 + 인버스")
+      id: "ustechflow", short: "빅테크", etfs: ["381170.KS"], label: "💻 빅테크 — 해외 대장주 ➜ 국내", render: "sobuGrid",
+      note: "노란 블럭 = 해외 대장주(미국은 간밤).",
+      lead: 1, leadByRow: [8, 3],
+      rowLabels: ["M7", "핀테크·크립토"],
       rows: [
-        ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "NFLX"],
-        ["RKLB", "ASTS", "LUNR", "SPCX", "211270.KS", "189300.KS", "451760.KS", "474170.KS", "099320.KS"],   // AP위성·인텔리안테크·컨텍·루미르·쎄트렉아이(2026-11-12)
-        ["IONQ", "RGTI", "QBTS", "356680.KS", "115500.KS", "046970.KS"],   // 엑스게이트·케이씨에스(양자암호)·우리로(단일광자)
-        ["TQQQ", "SOXL"],
+        ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "NVDA", "NFLX"],
+        ["COIN", "HOOD", "MSTR", "377300.KS", "041190.KS", "112040.KS", "094480.KS", "064260.KS"],
+      ],
+    },
+    {
+      id: "futureflow", short: "미래기술", etfs: ["0183J0.KS", "0207G0.KS", "0023A0.KS"], label: "🚀 미래기술 — 해외 대장주 ➜ 국내", render: "sobuGrid",
+      note: "노란 블럭 = 해외 대장주(미국은 간밤).",
+      // 로봇·수술 줄은 로봇 탭, 레드와이어는 친환경 탭 우주태양광 칸에 있다
+      lead: 1, leadByRow: [5, 4, 3],
+      rowLabels: ["우주", "양자", "드론·UAM"],
+      rows: [
+        ["RKLB", "ASTS", "LUNR", "SPCX", "PL", "211270.KS", "189300.KS", "451760.KS", "474170.KS", "099320.KS", "295310.KS", "347700.KS"],
+        ["IONQ", "RGTI", "QBTS", "QUBT", "356680.KS", "115500.KS", "046970.KS", "456010.KS"],
+        ["JOBY", "ACHR", "KTOS", "033320.KS", "475580.KS"],
+      ],
+    },
+    {
+      // 배수로 칸을 나눈다 — 칸마다 해외(노란 블럭)·국내 블럭. 국내엔 3배 상품이 없다(네이버 ETF 목록 확인). 채권·달러·원유·금 레버리지는 뺐다
+      id: "levflow", short: "레버리지", etfs: ["418660.KS"], label: "⚡ 레버리지 — 3배·2배·인버스", render: "sobuGrid",
+      note: "노란 블럭 = 미국 상장, 흰 블럭 = 국내 상장. 배수가 달라 칸 평균은 방향만 보세요. 인버스는 시장이 내리면 오른다.",
+      lead: 1, leadByRow: [5, 2, 11, 2],
+      rowLabels: ["3배", "2배 지수·섹터", "2배 단일종목", "인버스"],
+      rows: [
+        ["TQQQ", "UPRO", "SOXL", "TNA", "FNGU"],
+        ["QLD", "SSO", "122630.KS", "233740.KS", "123320.KS", "233160.KS", "243880.KS", "494310.KS", "488080.KS", "462330.KS", "412570.KS", "0080Y0.KS", "0100K0.KS", "409820.KS", "423920.KS", "225040.KS", "465610.KS", "204480.KS", "196030.KS"],
+        ["TSLL", "NVDL", "AAPU", "MSFU", "AMZU", "GGLL", "METU", "PLTU", "CONL", "MSTU", "IONX", "0193T0.KS", "0195S0.KS", "0197W0.KS", "0194T0.KS", "0193W0.KS", "0195R0.KS", "0194M0.KS"],
+        ["SQQQ", "SOXS", "114800.KS", "252670.KS", "251340.KS", "0197X0.KS", "0193L0.KS", "409810.KS"],
       ],
     },
     {
@@ -802,7 +825,7 @@ export const PAGE_IDS: Record<DashboardPage, string[]> = {
   // 소부장 — 단계별 한 블록만(사용자 2026-11-02, 주간 시장 줄은 뺐다 "빼도 될 거 같아")
   // 지수(업종) — 업종마다 한 블록, 페이지 안 탭으로 하나씩(사용자 2026-11-03 "소부장·ESS 를 내부 탭으로")
   //   + 옛 지수(순환매) 페이지를 '한눈에' 탭으로 합쳤다(사용자 2026-11-03 "순환매와 업종이 비슷" → 1안) — 아래 SECTOR_OVERVIEW_IDS
-  sobu:  ["semi", "jpsemi", "rotflow", "etftop", "sector", "semiflow", "sobuflow", "battflow", "shipflow", "defflow", "nucflow", "greenflow", "opticflow", "dcflow", "autoflow", "buildflow", "matflow", "consflow", "contentflow", "usswflow", "ustechflow", "usdefflow", "bioflow", "robotflow", "finflow", "beautyflow"],
+  sobu:  ["semi", "jpsemi", "rotflow", "etftop", "sector", "semiflow", "sobuflow", "battflow", "shipflow", "defflow", "nucflow", "greenflow", "opticflow", "dcflow", "autoflow", "buildflow", "matflow", "consflow", "contentflow", "usswflow", "ustechflow", "futureflow", "levflow", "usdefflow", "bioflow", "robotflow", "finflow", "beautyflow"],
   // KRX 지수 정기변경 — 시장 메뉴의 별도 탭(사용자 2026-11-20 "상단탭에 추가하라고"). 다음 정기변경 때 라벨(DASHBOARD_PAGES)·블록을 갈아 끼운다
   krx:   ["krxreb"],
   // 옛 '지수(미국순환)' 를 합쳤다(2026-10-12) — 국내 상장 미국 ETF ➜ 미국 종목 4묶음. AI 하드 vs 소프트 요약 블록은 뺐다(줄이 같은 걸 보여 준다).
