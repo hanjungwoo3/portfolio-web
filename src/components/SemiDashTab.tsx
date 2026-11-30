@@ -937,12 +937,12 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
           );
         };
         const est = !inv.개인있음;
-        const indiv = est ? -(inv.외국인 + inv.기관) : inv.개인;
+        const indiv = est ? -(inv.외국인 + inv.기관 + (Number(inv.기타법인) || 0)) : inv.개인;   // 개인+외국인+기관+기타법인 ≈ 0 → 기타법인(자사주 매입 등)도 빼야 개인 추정이 맞다(사용자 2026-11-30)
         return (
           <div className="flex flex-wrap gap-x-3 tabular-nums -mt-0.5 mb-1 text-[11.5px]"
-               title={`토스(KRX 잠정치) ${inv.갱신 ? inv.갱신.slice(11, 16) + " 갱신" : ""} — 장중엔 하루 몇 번 갱신되는 잠정치. 개인은 장 마감 뒤에 나와 그 전엔 −(외국인+기관)으로 추정. 억원 = 주 × 지금 가격`}>
+               title={`토스(KRX 잠정치) ${inv.갱신 ? inv.갱신.slice(11, 16) + " 갱신" : ""} — 장중엔 하루 몇 번 갱신되는 잠정치. 개인은 장 마감 뒤에 나와 그 전엔 −(외국인+기관+기타법인)으로 추정. 억원 = 주 × 지금 가격`}>
             <span className="text-gray-500">수급{inv.갱신 ? ` ${inv.갱신.slice(11, 16)}` : ""}</span>
-            {cell("외국인", inv.외국인)}{cell("기관", inv.기관)}{cell("연기금", inv.연기금)}{cell("개인", indiv, est)}
+            {cell("외국인", inv.외국인)}{cell("기관", inv.기관)}{cell("연기금", inv.연기금)}{Number(inv.기타법인) ? cell("기타법인", Number(inv.기타법인)) : null}{cell("개인", indiv, est)}
           </div>
         );
       })() : null}
@@ -1569,15 +1569,15 @@ function KisWsBadge({ sync }: { sync?: number | null }) {
 
 // 투자자별 수급 표 — 종목 카드의 투자자 칸과 같은 항목(외국인보유·개인·외국인·기관·연기금…)을 억원으로, 그래프 오른쪽에(사용자 2026-11-11 "그래프에 현재 수급 정보도 표로")
 //   토스 오늘 잠정치(수량) × 지금 가격. 개인은 장 마감 전엔 −(외국인+기관) 추정
-const INV_ROWS: [string, keyof Investor][] = [["외국인", "외국인"], ["기관", "기관"], ["연기금", "연기금"], ["금융투자", "금융투자"], ["투신", "투신"], ["사모", "사모"], ["보험", "보험"], ["은행", "은행"], ["기타금융", "기타금융"], ["기타법인", "기타법인"]];
+const INV_ROWS: [string, keyof Investor][] = [["외국인", "외국인"], ["기관", "기관"], ["연기금", "연기금"], ["기타법인", "기타법인"], ["금융투자", "금융투자"], ["투신", "투신"], ["사모", "사모"], ["보험", "보험"], ["은행", "은행"], ["기타금융", "기타금융"]];
 function InvTable({ inv, price }: { inv: Investor; price?: number }) {
   const px = price ?? inv.종가 ?? 0;
   const eok = (q: number) => (q * px) / 1e8;
   const f = (v: number) => fmtEok(v);   // lib/eokFmt 한 벌
 
   const est = !inv.개인있음;
-  const indiv = est ? -(inv.외국인 + inv.기관) : inv.개인;
-  const hi = new Set(["외국인", "기관", "연기금", "개인"]);
+  const indiv = est ? -(inv.외국인 + inv.기관 + (Number(inv.기타법인) || 0)) : inv.개인;   // 개인+외국인+기관+기타법인 ≈ 0 → 기타법인(자사주 매입 등)도 빼야 개인 추정이 맞다(사용자 2026-11-30)
+  const hi = new Set(["외국인", "기관", "연기금", "기타법인", "개인"]);
   const row = (lb: string, q: number, note?: string) => {
     const v = eok(q);
     return (
@@ -1593,7 +1593,7 @@ function InvTable({ inv, price }: { inv: Investor; price?: number }) {
   };
   return (
     <div className="w-[128px] shrink-0 text-[10.5px] tabular-nums leading-[15px]"
-         title={`토스(KRX 잠정치)${inv.갱신 ? ` ${inv.갱신.slice(11, 16)} 갱신` : ""} — 억원 = 주 × 지금 가격. 개인은 장 마감 뒤에 나와 그 전엔 −(외국인+기관) 추정`}>
+         title={`토스(KRX 잠정치)${inv.갱신 ? ` ${inv.갱신.slice(11, 16)} 갱신` : ""} — 억원 = 주 × 지금 가격. 개인은 장 마감 뒤에 나와 그 전엔 −(외국인+기관+기타법인) 추정`}>
       <div className="text-gray-500 mb-0.5">수급{inv.갱신 ? ` ${inv.갱신.slice(11, 16)}` : ""}</div>
       {inv.외국인비율 > 0 && <div className="flex justify-between px-1 text-gray-500"><span>외국인보유</span><span className="text-gray-700">{inv.외국인비율.toFixed(2)}%</span></div>}
       {row("개인", indiv, est ? "(추정)" : "")}
