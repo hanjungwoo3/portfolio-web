@@ -846,6 +846,7 @@ export const US_PAIRS: Pair[] = [
   { symbol: "ISRG", name: "인튜이티브서지컬", desc: "수술 로봇", tier: "T0", sector: "dashboard", direction: "direct" },
   { symbol: "SYM", name: "심보틱", desc: "물류 자동화 로봇", tier: "T0", sector: "dashboard", direction: "direct" },
   { symbol: "RKLB", name: "로켓랩", desc: "소형 발사체·위성", tier: "T0", sector: "dashboard", direction: "direct" },
+  { symbol: "RDW", name: "레드와이어", desc: "우주 태양전지판(펼침형 배열)·우주 인프라", tier: "T0", sector: "dashboard", direction: "direct" },   // 친환경 탭 우주태양광 칸(2026-11-30)
   { symbol: "ASTS", name: "AST스페이스", desc: "위성 직접 통신", tier: "T0", sector: "dashboard", direction: "direct" },
   { symbol: "LUNR", name: "인튜이티브머신스", desc: "달 착륙선", tier: "T0", sector: "dashboard", direction: "direct" },
   { symbol: "IONQ", name: "아이온큐", desc: "이온트랩 양자컴퓨터", tier: "T0", sector: "dashboard", direction: "direct" },
