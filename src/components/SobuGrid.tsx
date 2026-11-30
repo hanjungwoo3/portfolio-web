@@ -145,28 +145,6 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
   const cw = renderCard ? `min(calc((100cqw + 68px) / 8), calc((100cqw - ${chrome}px) / ${T}))` : undefined;
   return (
     <div className="space-y-2 [container-type:inline-size]" style={cw ? ({ "--cw": cw } as import("react").CSSProperties) : undefined}>
-    {!headersOnly && etfs && etfs.length > 0 && renderCard && (
-      // ETF 줄도 아래 칸의 카드 세로줄에 맞춘다(사용자 2026-11-03 "ETF도 같이 줄을 맞춰야지") — 두 장씩 칸 폭(테두리 1 + 여백 8)만큼 안쪽으로
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-2 gap-y-4 pt-1.5 xl:flex xl:flex-wrap">
-        {/* 칸마다 그 칸 열 수만큼 — 아래 칸의 카드 세로줄과 맞는다 */}
-        {(() => { const g: string[][] = []; let at = 0; for (const c of cols) { if (at >= etfs.length) break; g.push(etfs.slice(at, at + c)); at += c; } if (at < etfs.length) g.push(etfs.slice(at)); return g; })().map((pair, i) => (
-          <div key={i} className="contents xl:flex xl:gap-2 xl:px-[9px]">
-            {pair.map(sym => <div key={sym} className="relative xl:w-[var(--cw)]">{renderCard(sym)}</div>)}
-          </div>
-        ))}
-      </div>
-    )}
-    {!headersOnly && etfs && etfs.length > 0 && !renderCard && (
-      // ETF 카드 크기를 아래 종목 카드와 같게(사용자 2026-11-03 "ETF 카드만 크기가 달라") — 칸 수×2 열 격자, 칸 안쪽 여백만큼 양옆을 띄운다
-      <div className={`grid grid-cols-2 sm:grid-cols-4 ${boxes.length === 3 ? "xl:grid-cols-6" : "xl:grid-cols-8"} gap-x-3.5 gap-y-1.5 px-2`}>
-        {etfs.map(sym => { const q = quote(sym); return (
-          <div key={sym} className="relative rounded-lg ring-1 ring-violet-300">
-            <span className="absolute -top-1.5 left-1 z-10 px-1 rounded bg-violet-600 text-white text-[9px] font-bold leading-tight">ETF</span>
-            <QuoteCard code={sym.slice(0, 6)} name={NAME.get(sym) ?? sym} px={q && q.price > 0 ? q : undefined} reg={q?.reg} dim={dimOf?.(sym)} className="w-full h-[84px]" />
-          </div>
-        ); })}
-      </div>
-    )}
     <div className={renderCard ? "grid grid-cols-1 md:grid-cols-2 xl:flex xl:items-start gap-2" : `grid grid-cols-1 md:grid-cols-2 ${boxes.length === 3 ? "xl:grid-cols-3" : "xl:grid-cols-4"} gap-2`}>   {/* 칸 수만큼 화면을 나눈다(3단계 업종은 3등분) */}
       {boxes.map((b, bi) => {
         // 평균·▲▼ 은 흐린 종목(장 안 열림·체결 없음 — 값이 지난 정규장) 빼고(사용자 2026-11-03). 다 흐리면(장 마감 뒤) 전부로
@@ -274,6 +252,29 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
         );
       })}
     </div>
+    {/* ETF 줄은 칸들 아래로(사용자 2026-12-01 "ETF들을 아래로 내리자") */}
+    {!headersOnly && etfs && etfs.length > 0 && renderCard && (
+      // ETF 줄도 아래 칸의 카드 세로줄에 맞춘다(사용자 2026-11-03 "ETF도 같이 줄을 맞춰야지") — 두 장씩 칸 폭(테두리 1 + 여백 8)만큼 안쪽으로
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-2 gap-y-4 pt-1.5 xl:flex xl:flex-wrap">
+        {/* 칸마다 그 칸 열 수만큼 — 아래 칸의 카드 세로줄과 맞는다 */}
+        {(() => { const g: string[][] = []; let at = 0; for (const c of cols) { if (at >= etfs.length) break; g.push(etfs.slice(at, at + c)); at += c; } if (at < etfs.length) g.push(etfs.slice(at)); return g; })().map((pair, i) => (
+          <div key={i} className="contents xl:flex xl:gap-2 xl:px-[9px]">
+            {pair.map(sym => <div key={sym} className="relative xl:w-[var(--cw)]">{renderCard(sym)}</div>)}
+          </div>
+        ))}
+      </div>
+    )}
+    {!headersOnly && etfs && etfs.length > 0 && !renderCard && (
+      // ETF 카드 크기를 아래 종목 카드와 같게(사용자 2026-11-03 "ETF 카드만 크기가 달라") — 칸 수×2 열 격자, 칸 안쪽 여백만큼 양옆을 띄운다
+      <div className={`grid grid-cols-2 sm:grid-cols-4 ${boxes.length === 3 ? "xl:grid-cols-6" : "xl:grid-cols-8"} gap-x-3.5 gap-y-1.5 px-2`}>
+        {etfs.map(sym => { const q = quote(sym); return (
+          <div key={sym} className="relative rounded-lg ring-1 ring-violet-300">
+            <span className="absolute -top-1.5 left-1 z-10 px-1 rounded bg-violet-600 text-white text-[9px] font-bold leading-tight">ETF</span>
+            <QuoteCard code={sym.slice(0, 6)} name={NAME.get(sym) ?? sym} px={q && q.price > 0 ? q : undefined} reg={q?.reg} dim={dimOf?.(sym)} className="w-full h-[84px]" />
+          </div>
+        ); })}
+      </div>
+    )}
     {peek && (() => {
       const ds: typeof disc.data & object = [];   // 창은 뉴스만(공시는 카드 아래 꼬리표 버튼) — 사용자 2026-11-07
       // 버튼 숫자와 같은 기준 — 공시 5거래일 + 뉴스 최근 2일(사용자 2026-11-07 "숫자 3 이면 내용도 3개만")
