@@ -8,6 +8,7 @@ import { dayChangePct } from "../lib/format";
 import { useEscClose } from "../lib/useEscClose";
 import { HeatTiles, TileSortToggle, type TileSort } from "./HeatTiles";
 import { OPEN_TILE_POPUP, type TilePopupReq } from "../lib/tilePopupNav";
+import { usePctView } from "../lib/avgMarket";
 
 
 const krCode = (sym: string) => (/^[\dA-Za-z]{6}\.(KS|KQ)$/.test(sym) ? sym.slice(0, 6) : /^[\dA-Za-z]{6}$/.test(sym) && /\d/.test(sym) ? sym : null);
@@ -22,6 +23,7 @@ function TilePopup({ req: req0, onClose }: { req: TilePopupReq; onClose: () => v
     return () => clearInterval(id);
   }, [req0]);
   const req = { ...req0, items };
+  const view = usePctView();   // 업종 한눈에의 정규·장외·통합과 같은 기준(사용자 2026-11-30)
   const [sort, setSort] = useState<TileSort>("pct")   // 등락순 기본(사용자 2026-11-12);
   const kr = req.items.map(i => krCode(i.sym)).filter((x): x is string => !!x);
   const us = req.items.map(i => usSym(i.sym)).filter((x): x is string => !!x);
@@ -50,7 +52,7 @@ function TilePopup({ req: req0, onClose }: { req: TilePopupReq; onClose: () => v
           <button onClick={onClose} className="ml-2 text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
         </header>
         <div className="p-3 overflow-y-auto">
-          <HeatTiles tiles={tiles} sort={sort} cols="grid-cols-2 sm:grid-cols-3 md:grid-cols-4" />
+          <HeatTiles tiles={tiles} sort={sort} view={view} cols="grid-cols-2 sm:grid-cols-3 md:grid-cols-4" />
         </div>
       </div>
     </div>

@@ -58,7 +58,7 @@ export function usRegExtOf(sym: string, q?: { price: number; postPrice?: number 
 
 // 순환매(한눈에) 줄 요약 — 해외(미국 대장주)·국내(한국 종목, 참고 ETF 제외) 평균. PC·모바일 한 벌(사용자 2026-11-07 "한눈에 1·2번")
 //   pctOf = 카드 본문 %, regExtOf = 정규장 등락 + 그 뒤(애프터·프리) — 있으면 평균은 정규장, 꼬리표는 그 뒤
-export type RowAvg = { avg: number; aft: number | null; up: number; dn: number; n: number; ses: Ses | null };   // dn = 내린 종목(보합은 up·dn 어느 쪽도 아니다)
+export type RowAvg = { avg: number; aft: number | null; sum: number | null; up: number; dn: number; n: number; ses: Ses | null; cnt: Record<PctView, [number, number]> };   // dn = 내린 종목(보합은 up·dn 어느 쪽도 아니다)
 export function avgOfSyms(syms: string[], pctOf: (s: string) => number | null, regExtOf: (s: string) => { reg: number; aft: number; ses?: Ses } | null): RowAvg | null {
   const v = syms.map(x => { const e = regExtOf(x); return { p: e?.reg ?? pctOf(x), a: e?.aft ?? null, ses: e?.ses ?? null }; }).filter(x => x.p != null && Number.isFinite(x.p));
   if (!v.length) return null;
@@ -66,7 +66,14 @@ export function avgOfSyms(syms: string[], pctOf: (s: string) => number | null, r
   // 종목마다 장 밖 움직임이 있으면 그것, 없으면(그 뒤 체결 없음) 정규장 등락으로 센다 — 팝업 타일 색과 같게(사용자 2026-11-23 "회색이 1개인데? 파랑이잖아")
   const mvOf = (x: { p: number | null; a: number | null }) => (x.a != null && Number.isFinite(x.a) && Math.abs(x.a) >= 0.005 ? x.a : x.p!);
   const as = v.flatMap(x => x.a != null && Number.isFinite(x.a) && Math.abs(x.a) >= 0.005 ? [x.a] : []);
-  return { avg: v.reduce((t, x) => t + x.p!, 0) / v.length, aft: as.length ? as.reduce((t, x) => t + x, 0) / as.length : null, up: v.filter(x => mvOf(x) > 0).length, dn: v.filter(x => mvOf(x) < 0).length,   /* 장 밖(프리·애프터·데이)이면 그 구간 움직임으로 센다 — 큰 숫자와 같은 기준(사용자 2026-11-23 "파란색은 정규장 기준, 지금은 프리장 기준으로") */ n: v.length,
+  const aOf = (x: { a: number | null }) => (x.a != null && Number.isFinite(x.a) && Math.abs(x.a) >= 0.005 ? x.a : null);
+  const ud = (f: (x: (typeof v)[number]) => number): [number, number] => [v.filter(x => f(x) > 0).length, v.filter(x => f(x) < 0).length];
+  // 통합 = 종목마다 (1+정규)×(1+장외)−1 의 평균(사용자 2026-11-30 "정규장+애프터 통합")
+  const sum = as.length ? v.reduce((t, x) => t + pickPct(x.p!, aOf(x), "sum"), 0) / v.length : null;
+  const cnt: Record<PctView, [number, number]> = { reg: ud(x => x.p!), ext: ud(mvOf), sum: ud(x => pickPct(x.p!, aOf(x), "sum")) };
+  const view = pctViewNow();
+  return { avg: v.reduce((t, x) => t + x.p!, 0) / v.length, aft: as.length ? as.reduce((t, x) => t + x, 0) / as.length : null, sum,
+    up: cnt[view][0], dn: cnt[view][1],   /* 상승·하락 수 = 지금 고른 기준(정규·장외·통합)으로 — 큰 숫자와 같은 기준(사용자 2026-11-23·11-30) */ n: v.length, cnt,
     ses: v.find(x => x.ses)?.ses ?? null };
 }
 export function rotRowAvg(section: DashboardSection, ri: number, pctOf: (s: string) => number | null, regExtOf: (s: string) => { reg: number; aft: number; ses?: Ses } | null): { ov: RowAvg | null; kr: RowAvg | null } {
@@ -78,3 +85,28 @@ export function rotRowOrder(section: DashboardSection, pctOf: (s: string) => num
   const ov = section.rows.map((_, i) => rotRowAvg(section, i, pctOf, regExtOf).ov?.avg ?? -Infinity);
   return section.rows.map((_, i) => i).sort((a, b) => (ov[b] - ov[a]) || a - b);
 }
+
+// ── 정규·장외·통합 중 무엇을 크게 보고 정렬할지(사용자 2026-11-30 "정규장 끝나면 정규·애프터 각각 또는 합해서")
+//   장외 값이 없을 때(정규장 중·국내 프리)는 값이 하나라 이 선택과 상관없다. 기본 = 장외(예전 모양). 기기에 기억.
+export type PctView = "reg" | "ext" | "sum";
+const VKEY = "sector_pct_view";
+let view: PctView = (() => { try { const v = localStorage.getItem(VKEY); return v === "reg" || v === "sum" || v === "ext" ? v : "ext"; } catch { return "ext"; } })();
+const vls = new Set<() => void>();
+export const pctViewNow = () => view;
+export function setPctView(v: PctView) { view = v; try { localStorage.setItem(VKEY, v); } catch { /* 이번만 */ } vls.forEach(f => f()); }
+export function usePctView(): PctView {
+  return useSyncExternalStore(cb => { vls.add(cb); return () => { vls.delete(cb); }; }, () => view, () => view);
+}
+/** 정규 % 와 장외 %(정규장 종가 대비)를 이어 붙인 값 = 전일 종가 대비 지금 */
+export const comboPct = (reg: number, aft: number) => ((1 + reg / 100) * (1 + aft / 100) - 1) * 100;
+/** 고른 기준의 값 — 장외 값이 없으면 정규 하나 */
+export function pickPct(reg: number, aft: number | null | undefined, v: PctView = view): number {
+  if (aft == null) return reg;
+  return v === "reg" ? reg : v === "ext" ? aft : comboPct(reg, aft);
+}
+/** 줄 평균에서 고른 기준의 값 */
+export function rowPick(r: RowAvg, v: PctView = view): number {
+  if (r.aft == null) return r.avg;
+  return v === "reg" ? r.avg : v === "ext" ? r.aft : (r.sum ?? r.avg);
+}
+export const PCT_VIEW_LABEL: Record<PctView, string> = { reg: "정규", ext: "장외", sum: "통합" };

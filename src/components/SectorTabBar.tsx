@@ -2,7 +2,7 @@
 //   PC·모바일이 같이 쓴다. 고른 탭은 이 기기에 기억(localStorage).
 import { useEffect, useRef, useState } from "react";
 import { SECTOR_OVERVIEW_IDS, type DashboardSection } from "../lib/dashboardGroups";
-import { avgMarketNow, isOverseasTicker, useAvgMarket } from "../lib/avgMarket";
+import { avgMarketNow, isOverseasTicker, useAvgMarket, usePctView, pctViewNow, pickPct, comboPct, type PctView } from "../lib/avgMarket";
 
 const KEY = "portfolio_sector_page_tab";
 const OVERVIEW = "overview";
@@ -25,7 +25,7 @@ export function useSectorTab(sections: DashboardSection[]): [string, (id: string
 
 // 업종 평균 — 국내 종목(.KS) 등락률 단순 평균, 흐린 종목(장 안 열림)은 빼고(다 흐리면 전부). 탭 아래 작게(사용자 2026-11-03)
 //   aft = 정규장 마감 뒤(NXT 애프터) 등락률 평균 — 정규장 종가 대비 지금 값(사용자 2026-11-05 "정규장 이후 등락율 평균도"). 애프터 값 있는 종목만
-export interface SectorStat { avg: number; up: number; down: number; aft?: number; aftN?: number }
+export interface SectorStat { avg: number; up: number; down: number; aft?: number; aftN?: number; sum?: number }   // sum = 통합(정규+장외, 전일 종가 대비 지금)
 /** 얇은 상승·하락 막대 + 조각 위 숫자(0 이면 그 조각 없음) — 업종 카드 막대와 같은 꼴 */
 function UpDownBar({ up, down }: { up: number; down: number }) {
   const tot = Math.max(1, up + down);
@@ -41,34 +41,32 @@ function UpDownBar({ up, down }: { up: number; down: number }) {
   );
 }
 export function sectorAvg(s: DashboardSection, pctOf: (sym: string) => number | null, dimOf?: (sym: string) => boolean, afterOf?: (sym: string) => { reg: number; aft: number } | null): SectorStat | null {
-  // 미국 모드 — 칸의 미국 대장주로(간밤·지금 미국장), 애프터 꼬리표 없음(사용자 2026-11-05)
+  // 종목마다 (정규, 장외|null) 쌍 → 평균·통합·상승/하락 수(지금 고른 정규·장외·통합 기준)(사용자 2026-11-30)
+  const view = pctViewNow();
+  const stat = (pairs: { r: number; a: number | null }[]): SectorStat | null => {
+    if (!pairs.length) return null;
+    const as = pairs.flatMap(x => (x.a != null ? [x.a] : []));
+    // 종목마다 값 — 장외 움직임이 없으면 정규장 등락(장외·통합 모두)(사용자 2026-11-23 "지금은 프리장 기준으로")
+    const mv = (x: { r: number; a: number | null }) => (view === "reg" || x.a == null ? x.r : view === "ext" ? x.a : comboPct(x.r, x.a));
+    const avg = pairs.reduce((t, x) => t + x.r, 0) / pairs.length;
+    return { avg, up: pairs.filter(x => mv(x) > 0).length, down: pairs.filter(x => mv(x) < 0).length,
+      ...(as.length ? { aft: as.reduce((t, v) => t + v, 0) / as.length, aftN: as.length, sum: pairs.reduce((t, x) => t + pickPct(x.r, x.a, "sum"), 0) / pairs.length } : {}) };
+  };
+  const aftOf = (e: { aft: number } | null | undefined) => (e && Number.isFinite(e.aft) && Math.abs(e.aft) >= 0.005 ? e.aft : null);   // 0 = 장외 체결 없음(값 없음)
+  // 미국 모드 — 칸의 해외 대장주로(간밤·지금 미국장)(사용자 2026-11-05)
   if (avgMarketNow() === "US") {
     // 흐린(장 닫힌) 해외 종목은 뺀다 — 업종 한눈에 카드와 같은 기준. 일본 대장주(화낙·야스카와) 지난 등락이 섞여 로봇이 왼쪽에서만 1등이었다(사용자 2026-11-24 "left의 로봇은?")
     //   단 장 밖 움직임(프리·애프터)이 있는 종목은 흐림이어도 넣는다(정규장 등락 + 꼬리표)
     const us = s.rows.flat().filter(isOverseasTicker).filter(x => !dimOf?.(x) || !!afterOf?.(x));
-    // 미국 장 밖이면 평균 = 정규장 등락, 꼬리표 = 프리·애프터(정규장 종가 대비) — 국내 "정규장%(애프터%)"와 같은 꼴
-    const ext = us.map(x => afterOf?.(x) ?? null);
-    const up = us.map((x, i) => ext[i]?.reg ?? pctOf(x)).filter((v): v is number => v != null && Number.isFinite(v));
-    const ea = ext.filter((v): v is { reg: number; aft: number } => !!v && Number.isFinite(v.aft) && Math.abs(v.aft) >= 0.005);   // 0 = 값 없음
-    // 장 밖 움직임(프리·애프터·데이)이 있으면 상승·하락 수도 그것으로(사용자 2026-11-23 "지금은 프리장 기준으로")
-    const cnt = us.flatMap((x, i) => { const e = ext[i]; const r = e?.reg ?? pctOf(x); return e && Number.isFinite(e.aft) && Math.abs(e.aft) >= 0.005 ? [e.aft] : r != null && Number.isFinite(r) ? [r] : []; });   // 종목마다: 장 밖 움직임, 없으면 정규장
-    return up.length ? { avg: up.reduce((a, v) => a + v, 0) / up.length, up: cnt.filter(v => v > 0).length, down: cnt.filter(v => v < 0).length,
-      ...(ea.length ? { aft: ea.reduce((a, v) => a + v.aft, 0) / ea.length, aftN: ea.length } : {}) } : null;
+    return stat(us.flatMap(x => { const e = afterOf?.(x) ?? null; const r = e?.reg ?? pctOf(x); return r != null && Number.isFinite(r) ? [{ r, a: aftOf(e) }] : []; }));
   }
   const kr = s.rows.flat().filter(x => /\.KS$/.test(x));
-  const live = kr.filter(x => !dimOf?.(x));
-  const ps = (live.length ? live : kr).map(pctOf).filter((v): v is number => v != null && Number.isFinite(v));
-  if (!ps.length) return null;
-  // ▲▼ 종목 수도 같이(사용자 2026-11-03 "+- 개수도 탭에")
   // 정규장 마감 뒤 — 평균은 정규장 등락률로, 애프터는 따로(사용자 2026-11-05 "정규장%(애프터%) 이렇게")
   const ra = afterOf ? kr.map(afterOf).filter((v): v is { reg: number; aft: number } => !!v && Number.isFinite(v.reg) && Number.isFinite(v.aft)) : [];
-  if (ra.length) {
-    const rp = ra.map(v => v.reg);
-    const cnt = ra.map(v => (Math.abs(v.aft) >= 0.005 ? v.aft : v.reg));   // 종목마다: 애프터 움직임, 없으면 정규장
-    return { avg: rp.reduce((a, v) => a + v, 0) / rp.length, up: cnt.filter(v => v > 0).length, down: cnt.filter(v => v < 0).length,
-      ...(() => { const nz = ra.filter(v => Math.abs(v.aft) >= 0.005); return nz.length ? { aft: nz.reduce((a, v) => a + v.aft, 0) / nz.length, aftN: nz.length } : {}; })() };
-  }
-  return { avg: ps.reduce((a, v) => a + v, 0) / ps.length, up: ps.filter(v => v > 0).length, down: ps.filter(v => v < 0).length };
+  if (ra.length) return stat(ra.map(v => ({ r: v.reg, a: aftOf(v) })));
+  const live = kr.filter(x => !dimOf?.(x));
+  const ps = (live.length ? live : kr).map(pctOf).filter((v): v is number => v != null && Number.isFinite(v));
+  return stat(ps.map(r => ({ r, a: null })));
 }
 
 /** 애프터 꼬리표 — 카드 오른쪽 위 배지와 같은 꼴(정규장 종가 대비 지금, 사용자 2026-11-05) */
@@ -84,10 +82,21 @@ export function AftPill({ v, n, label }: { v: number; n?: number; label?: string
 /** 정규장 평균 + 장외 평균 — 업종 한눈에·타일과 같은 꼴(사용자 2026-11-12 "여기도 통일하자"):
  *  장외 값이 없으면 정규 % 하나, 있으면 '정규 x%' 작게 + 장외 % 크게(구간 이름은 마우스를 올리면).
  *  stacked = 위아래 두 줄(세로 탭), 아니면 한 줄(칸 머리). */
-export function RegAftValue({ avg, aft, n, stacked, prefix, className = "", alignEnd }: { avg: number; aft?: number | null; n?: number; stacked?: boolean; prefix?: string; className?: string; alignEnd?: boolean }) {   // alignEnd = 쌓을 때 오른쪽 맞춤(칸 머리)
+export function RegAftValue({ avg, aft, n, stacked, prefix, className = "", alignEnd, view, sum }: { avg: number; aft?: number | null; n?: number; stacked?: boolean; prefix?: string; className?: string; alignEnd?: boolean; view?: PctView; sum?: number | null }) {   // view = 정규·장외·통합 중 크게(없으면 장외, 예전 모양)   // alignEnd = 쌓을 때 오른쪽 맞춤(칸 머리)
   const tone = (v: number) => v > 0 ? "text-rose-600" : v < 0 ? "text-blue-600" : "text-gray-500";
   const f = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(2)}%`;
   if (aft == null) return <span className={`tabular-nums ${tone(avg)} ${className}`}>{prefix ? `${prefix} ` : ""}{f(avg)}</span>;
+  if (view && view !== "ext") {
+    // 정규·통합을 크게 — 작은 줄은 다른 하나(정규 크게면 장외, 통합 크게면 정규)(사용자 2026-11-30)
+    const big = view === "reg" ? avg : (sum ?? comboPct(avg, aft));
+    const small = view === "reg" ? { lb: "장외", v: aft } : { lb: "정규", v: avg };
+    return (
+      <span className={`tabular-nums ${stacked ? `inline-flex flex-col ${alignEnd ? "items-end" : "items-center"} leading-tight` : ""} ${className}`}>
+        <span className={`text-[9.5px] font-normal opacity-70 ${tone(small.v)} ${stacked ? "block" : "mr-1"}`}>{small.lb} {f(small.v)}</span>
+        <span className={tone(big)} title={view === "reg" ? "정규장 평균(전일 종가 대비)" : `통합 — 정규+장외, 전일 종가 대비 지금${n ? `, 장외 ${n}종목` : ""}`}>{prefix ? `${prefix} ` : ""}{f(big)}</span>
+      </span>
+    );
+  }
   const reg = <span className={`text-[9.5px] font-normal opacity-70 ${tone(avg)} ${stacked ? "block" : "mr-1"}`} title="정규장 평균(전일 종가 대비)">정규 {f(avg)}</span>;
   return (
     <span className={`tabular-nums ${stacked ? `inline-flex flex-col ${alignEnd ? "items-end" : "items-center"} leading-tight` : ""} ${className}`}>
@@ -106,6 +115,7 @@ export function SectorTabBar({ sections, active, onChange, trailing, compact, av
   avgOf?: (s: DashboardSection) => SectorStat | null;
   vertical?: boolean;   // PC 왼쪽 세로 탭
 }) {
+  const view = usePctView();   // 정규·장외·통합 — 크게 보이는 값·순서(사용자 2026-11-30)
   const avgMkt = useAvgMarket();   // 한국/미국 전환에 다시 그리기(평균은 avgOf → sectorAvg 가 avgMarketNow 로 읽는다)
   // 가로 탭 줄 — 고른 탭이 화면 밖(값 순 정렬이라 뒤로 밀림)이면 보이게 가운데로 민다(사용자 2026-11-18 "현재 섹터가 화면에서 안 보여")
   const barRef = useRef<HTMLDivElement>(null);
@@ -131,9 +141,9 @@ export function SectorTabBar({ sections, active, onChange, trailing, compact, av
       {/* 업종 탭은 평균 등락률 높은 순(사용자 2026-11-03) — '한눈에' 는 맨 앞 고정, 값 없는 탭은 뒤로 */}
       {(() => {
         order.clear();
-        const st = new Map(sections.map(x => { const v = stats.get(x.id); return [x.id, v ? (v.aft ?? v.avg) : null]; }));   // 크게 보이는 값(장외 있으면 장외) 순
+        const st = new Map(sections.map(x => { const v = stats.get(x.id); return [x.id, v ? pickPct(v.avg, v.aft, view) : null]; }));   // 크게 보이는 값(장외 있으면 고른 기준) 순
         type Item = { kind: "sec"; s: DashboardSection; v: number | null } | { kind: "ext"; e: TabExtra; v: number | null };
-        const items: Item[] = [...sections.map(s => ({ kind: "sec" as const, s, v: st.get(s.id) ?? null })), ...extras.map(e => ({ kind: "ext" as const, e, v: e.pct }))];
+        const items: Item[] = [...sections.map(s => ({ kind: "sec" as const, s, v: st.get(s.id) ?? null })), ...extras.map(e => ({ kind: "ext" as const, e, v: e.pct == null ? null : pickPct(e.pct, e.aft, view) }))];
         // 기준선(extras)은 맨 위 고정 — 정렬에 안 섞는다(사용자 2026-11-13 "sort 는 그대로 두고"). 그다음 한눈에, 나머지는 값 순
         const rank = (i: Item) => i.kind === "ext" ? 0 : i.s.id === OVERVIEW ? 1 : 2;
         const out = items.sort((a, b) => rank(a) - rank(b) || (rank(a) < 2 ? 0 : (b.v ?? -Infinity) - (a.v ?? -Infinity)));
@@ -150,8 +160,8 @@ export function SectorTabBar({ sections, active, onChange, trailing, compact, av
                   className={`shrink-0 inline-flex flex-col items-center leading-tight rounded-xl border border-dashed border-gray-400 bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold ${vertical ? "text-center w-full px-1.5 py-1 text-[13px]" : compact ? "px-2 py-0.5 text-[12px]" : "px-3 py-1 text-sm"}`}>
             <span>{e.label}</span>   {/* 아이콘 뺐다(사용자 2026-11-25) */}
             {vertical
-              ? <span className="flex items-end gap-1.5 w-full">{e.pct != null && <RegAftValue avg={e.pct} aft={e.aft} stacked className="whitespace-nowrap text-[12px]" />}{e.up + e.down > 0 && <span className="flex-1 min-w-0">{updown}</span>}</span>
-              : <>{e.pct != null && <RegAftValue avg={e.pct} aft={e.aft} stacked className={`whitespace-nowrap ${compact ? "text-[10px]" : "text-[11px]"}`} />}{e.up + e.down > 0 && updown}</>}
+              ? <span className="flex items-end gap-1.5 w-full">{e.pct != null && <RegAftValue avg={e.pct} aft={e.aft} view={view} stacked className="whitespace-nowrap text-[12px]" />}{e.up + e.down > 0 && <span className="flex-1 min-w-0">{updown}</span>}</span>
+              : <>{e.pct != null && <RegAftValue avg={e.pct} aft={e.aft} view={view} stacked className={`whitespace-nowrap ${compact ? "text-[10px]" : "text-[11px]"}`} />}{e.up + e.down > 0 && updown}</>}
           </button>
         );
       })() : (() => { const s = it.s;
@@ -170,13 +180,13 @@ export function SectorTabBar({ sections, active, onChange, trailing, compact, av
                   <span className="truncate min-w-0">{s.short}</span>
                 </span>
                 <span className="flex items-end gap-1.5 w-full">
-                  {avg != null && <RegAftValue avg={avg} aft={st?.aft} n={st?.aftN} stacked className="whitespace-nowrap text-[12px]" />}
+                  {avg != null && <RegAftValue avg={avg} aft={st?.aft} n={st?.aftN} sum={st?.sum} view={view} stacked className="whitespace-nowrap text-[12px]" />}
                   {st && st.up + st.down > 0 && <span className="flex-1 min-w-0"><UpDownBar up={st.up} down={st.down} /></span>}
                 </span>
               </span>
             ) : (<>
               <span className="inline-flex items-center gap-1">{order.has(s.id) && <span className="text-[10px] font-normal text-gray-400 tabular-nums">{order.get(s.id)}.</span>}{s.short}</span>
-              {avg != null && <RegAftValue avg={avg} aft={st?.aft} n={st?.aftN} stacked className={`whitespace-nowrap ${compact ? "text-[10px]" : "text-[11px]"}`} />}
+              {avg != null && <RegAftValue avg={avg} aft={st?.aft} n={st?.aftN} sum={st?.sum} view={view} stacked className={`whitespace-nowrap ${compact ? "text-[10px]" : "text-[11px]"}`} />}
               {st && <span className={`tabular-nums font-normal whitespace-nowrap ${compact ? "text-[9.5px]" : "text-[10px]"} text-gray-500`}>
                 <span className="text-rose-600">▲{st.up}</span> <span className="text-blue-600">▼{st.down}</span>
               </span>}
