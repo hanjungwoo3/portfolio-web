@@ -232,7 +232,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
                 {ovAvg != null && (
                   <div className="flex items-end gap-2 whitespace-nowrap">
                     <span className="text-sm font-bold inline-flex items-end gap-1"
-                          title={`해외 대장주(남색 테두리 블럭, 미국은 장 밖이면 정규장 등락 + 꼬리표 = 프리·애프터, 일본은 지금 장중) ${ovPs.length}종목 평균`}>
+                          title={`해외 대장주(노란 블럭, 미국은 장 밖이면 정규장 등락 + 꼬리표 = 프리·애프터, 일본은 지금 장중) ${ovPs.length}종목 평균`}>
                       <span className={ovBig! > 0 ? "text-rose-600" : ovBig! < 0 ? "text-blue-600" : "text-gray-600"}>해외</span>
                       <RegAftValue avg={ovAvg} aft={ovAft} n={ovEx.length} sum={ovSum} view={view} stacked alignEnd />
                     </span>
@@ -253,7 +253,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
               </div>
             )}
             {!headersOnly && (() => {
-              // 해외·국내를 블럭으로 나눈다 — 카드마다 두르던 해외 테두리 대신 블럭 테두리·색(배경은 흰색, 해외만 남색 테두리 — 국내는 테두리 없음).
+              // 해외·국내를 블럭으로 나눈다 — 카드마다 두르던 해외 테두리 대신 블럭 테두리·색(해외 = 노란 배경, 국내 = 흰 배경, 테두리는 둘 다 흰색).
               //   해외/국내 단추가 국내면 국내 블럭이 위, 해외면 해외 블럭이 위(사용자 2026-12-01)
               const gridCls = `grid grid-cols-2 ${renderCard ? "gap-x-2 gap-y-4 xl:[grid-template-columns:repeat(var(--cols),var(--cw))]" : "gap-1.5"}`;
               const gridSt = renderCard ? ({ "--cols": cols[bi] } as import("react").CSSProperties) : undefined;
@@ -262,7 +262,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
               /* 국내 종목은 오늘 등락률 높은 순(사용자 2026-11-02), 흐린 종목은 아래로(2026-11-03), 거래대금 급증 종목은 맨 앞(2026-11-03) */
               const kr = [...b.kr].sort((x, y) => ((hotOf?.(y) ?? 0) - (hotOf?.(x) ?? 0)) || (Number(!!dimOf?.(x)) - Number(!!dimOf?.(y))) || keyOf(y, false) - keyOf(x, false));
               const block = (syms: string[], lead: boolean) => syms.length > 0 && (
-                <div key={lead ? "ov" : "kr"} className={`p-1.5 ${renderCard ? "pt-3" : ""} rounded-xl border pg-mktgroup ${lead ? "bg-white border-indigo-300" : "bg-white border-white"}`}
+                <div key={lead ? "ov" : "kr"} className={`p-1.5 ${renderCard ? "pt-3" : ""} rounded-xl border pg-mktgroup ${lead ? "bg-yellow-50 border-white" : "bg-white border-white"}`}
                      title={lead ? "해외 대장주(미국은 간밤, 일본은 지금 장중)" : "국내 종목"}>
                   <div className={gridCls} style={gridSt}>{syms.map(s => card(s))}</div>
                 </div>
