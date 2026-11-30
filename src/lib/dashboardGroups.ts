@@ -723,11 +723,13 @@ function sectionMap(): Record<string, DashboardSection> {
       // 빅테크·미래를 셋으로 나눴다 — 빅테크 / 미래기술 / 레버리지(사용자 2026-12-01 "빅테크 미래를 분리", "종목은 더 추가", "레버리지 2배 3배 + 인버스")
       id: "ustechflow", short: "빅테크", etfs: ["381170.KS"], label: "💻 빅테크 — 해외 대장주 ➜ 국내", render: "sobuGrid",
       note: "노란 블럭 = 해외 대장주(미국은 간밤).",
-      lead: 1, leadByRow: [8, 3],
-      rowLabels: ["M7", "핀테크·크립토"],
+      // 국내 = M7 공급망(애플 LG이노텍·비에이치, 서버 삼성전기·이수페타시스, 엔비디아 HBM SK하이닉스, 테슬라 배터리 LG엔솔) — 다른 탭에도 있다(사용자 2026-12-01 "빅테크 더 없어")
+      lead: 1, leadByRow: [7, 7, 6],
+      rowLabels: ["M7", "플랫폼·소비", "핀테크·크립토"],
       rows: [
-        ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "NVDA", "NFLX"],
-        ["COIN", "HOOD", "MSTR", "377300.KS", "041190.KS", "112040.KS", "094480.KS", "064260.KS"],
+        ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "NVDA", "011070.KS", "009150.KS", "000660.KS", "007660.KS", "373220.KS", "090460.KS"],
+        ["NFLX", "UBER", "ABNB", "BKNG", "DASH", "SPOT", "CPNG", "035420.KS", "035720.KS"],
+        ["COIN", "HOOD", "MSTR", "PYPL", "XYZ", "SOFI", "377300.KS", "041190.KS", "112040.KS", "094480.KS", "064260.KS"],
       ],
     },
     {
