@@ -1181,7 +1181,7 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
               ...(hasProgMin ? [{ k: "prog", label: "프로그램", col: "#e11d48", colDn: "#2563eb", rows: progMin }] : []),
               // 주식선물 1분 매수·매도 체결(원 = 계약 × 10주 × 가격) — 한투 실시간, 켠 뒤부터(사용자 2026-12-01 "프로그램처럼 아래 막대로")
               ...(Object.keys(futMin).length ? [{ k: "fut", label: "선물", col: "#e11d48", colDn: "#2563eb", rows: ms.map(m => futMin[m.t] ?? null) as ({ b: number; s: number; est?: boolean } | null)[] }] : []),
-            ].map(st => {
+            ].map((st, _i, all) => {
               // 기본 = 누적(띠 구간 합), 마우스를 올리면 그 분 값(사용자 2026-11-05 "기본은 누적, hover 시 각 분봉 값")
               // 마우스 전엔 가장 최근 1분(사용자 2026-11-05 "hover 전에는 최근걸로")
               //   값이 0인 분은 건너뛴다 — 프로그램은 한투 값이 조금 늦어 마지막 분이 0원으로 비는 일이 많다(사용자 2026-11-05)
@@ -1194,7 +1194,8 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
               const tb = hx ? hx.b : progDay ? pl!.b! * 1e8 : st.rows.reduce((a, x) => a + (x?.b ?? 0), 0);
               const ts = hx ? hx.s : progDay ? pl!.s! * 1e8 : st.rows.reduce((a, x) => a + (x?.s ?? 0), 0);
               // 높이 기준 = 95번째로 큰 값(튀는 한 분이 나머지를 0 으로 누르지 않게 — 빈 구간을 한꺼번에 채운 분이 크게 튀었다, 사용자 2026-11-24 "그래프에 안 나오는데")
-              const vals = st.rows.flatMap(x => (x ? [Math.max(x.b, x.s)] : [])).filter(v => v > 0).sort((a, b) => a - b);
+              //   체결·프로그램·선물 띠는 **같은 기준**으로 — 띠마다 따로 맞추면 작은 프로그램 막대가 체결만큼 커 보여 오해(사용자 2026-12-02 "같은 비율로")
+              const vals = all.flatMap(a => a.rows).flatMap(x => (x ? [Math.max(x.b, x.s)] : [])).filter(v => v > 0).sort((a, b) => a - b);
               const mx = Math.max(1, vals.length ? vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.95))] : 1);
               const SH = 46, SM = SH / 2;
               return (
@@ -1271,7 +1272,7 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
         </div>
       </div>
       <div className="flex flex-wrap gap-x-3 gap-y-0 text-[10.5px] text-gray-500 mt-0.5 [&>span]:whitespace-nowrap">
-        <span><i className="inline-block w-2 h-2 bg-rose-500 mr-0.5" /><i className="inline-block w-2 h-2 bg-blue-500 mr-0.5" />아래 띠: 1분 매수(빨강 위)·매도(파랑 아래) — 큰 쪽만 진하게 · 거래량(평균 2배↑ 진하게) · 실시간 체결 전 구간은 1분봉(가격·거래량만)</span>
+        <span><i className="inline-block w-2 h-2 bg-rose-500 mr-0.5" /><i className="inline-block w-2 h-2 bg-blue-500 mr-0.5" />아래 띠: 1분 매수(빨강 위)·매도(파랑 아래) — 큰 쪽만 진하게 · 체결·프로그램·선물은 같은 높이 기준(막대 길이로 크기 비교) · 거래량(평균 2배↑ 진하게) · 실시간 체결 전 구간은 1분봉(가격·거래량만)</span>
         <span><i className="inline-block w-2 h-2 bg-rose-200 mr-0.5" /><i className="inline-block w-2 h-2 bg-blue-200 mr-0.5" />가격(전일 종가 위 빨강·아래 파랑)</span>
         {kospi && kospi.length > 1 && <span><i className="inline-block w-3 h-0.5 bg-violet-400 mr-0.5 align-middle" />배경 코스피(선)</span>}
         <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dotted border-orange-600" />체결(켠 뒤 누적, 축 따로)</span>
