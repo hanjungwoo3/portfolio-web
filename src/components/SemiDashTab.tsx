@@ -1195,8 +1195,10 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
               const ts = hx ? hx.s : progDay ? pl!.s! * 1e8 : st.rows.reduce((a, x) => a + (x?.s ?? 0), 0);
               // 높이 기준 = 95번째로 큰 값(튀는 한 분이 나머지를 0 으로 누르지 않게 — 빈 구간을 한꺼번에 채운 분이 크게 튀었다, 사용자 2026-11-24 "그래프에 안 나오는데")
               //   체결·프로그램·선물 띠는 **같은 기준**으로 — 띠마다 따로 맞추면 작은 프로그램 막대가 체결만큼 커 보여 오해(사용자 2026-12-02 "같은 비율로")
-              const vals = all.flatMap(a => a.rows).flatMap(x => (x ? [Math.max(x.b, x.s)] : [])).filter(v => v > 0).sort((a, b) => a - b);
-              const mx = Math.max(1, vals.length ? vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.95))] : 1);
+              //   → 띠마다 95번째 값을 구해 **그 평균**을 공통 상한으로(사용자 2026-12-02 "잘려도 되는데 두 값을 평균으로 잘라야지") — 넘는 막대는 끝에서 자르고 짙은 끝선으로 '잘림' 표시
+              const p95 = (rows: typeof st.rows) => { const v = rows.flatMap(x => (x ? [Math.max(x.b, x.s)] : [])).filter(v => v > 0).sort((a, b) => a - b); return v.length ? v[Math.min(v.length - 1, Math.floor(v.length * 0.95))] : 0; };
+              const refs = all.map(a => p95(a.rows)).filter(v => v > 0);
+              const mx = Math.max(1, refs.length ? refs.reduce((a, v) => a + v, 0) / refs.length : 1);
               const SH = 46, SM = SH / 2;
               return (
                 <div key={st.k} className="relative shrink-0 border-t border-gray-100" style={{ height: SH + 6 }}>
@@ -1220,6 +1222,8 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
                           {/* 선물 추정 분(1분봉 틱 규칙, 매수·매도 모름)은 연하게 — 실측과 구분(사용자 2026-12-01) */}
                           <rect x={xOf(i) - bw * 0.4} width={bw * 0.8} y={SM - hb} height={hb} fill="#e11d48" opacity={(x.b >= x.s ? 0.9 : 0.28) * ("est" in x && x.est ? 0.4 : 1)} />
                           <rect x={xOf(i) - bw * 0.4} width={bw * 0.8} y={SM} height={hs} fill="#2563eb" opacity={(x.s > x.b ? 0.9 : 0.28) * ("est" in x && x.est ? 0.4 : 1)} />
+                          {x.b > mx && <rect x={xOf(i) - bw * 0.4} width={bw * 0.8} y={0} height={1.6} fill="#881337" />}
+                          {x.s > mx && <rect x={xOf(i) - bw * 0.4} width={bw * 0.8} y={SH - 1.6} height={1.6} fill="#1e3a8a" />}
                         </g>
                       );
                     })}
@@ -1272,7 +1276,7 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
         </div>
       </div>
       <div className="flex flex-wrap gap-x-3 gap-y-0 text-[10.5px] text-gray-500 mt-0.5 [&>span]:whitespace-nowrap">
-        <span><i className="inline-block w-2 h-2 bg-rose-500 mr-0.5" /><i className="inline-block w-2 h-2 bg-blue-500 mr-0.5" />아래 띠: 1분 매수(빨강 위)·매도(파랑 아래) — 큰 쪽만 진하게 · 체결·프로그램·선물은 같은 높이 기준(막대 길이로 크기 비교) · 거래량(평균 2배↑ 진하게) · 실시간 체결 전 구간은 1분봉(가격·거래량만)</span>
+        <span><i className="inline-block w-2 h-2 bg-rose-500 mr-0.5" /><i className="inline-block w-2 h-2 bg-blue-500 mr-0.5" />아래 띠: 1분 매수(빨강 위)·매도(파랑 아래) — 큰 쪽만 진하게 · 체결·프로그램·선물은 같은 높이 기준(띠별 상위 5% 값의 평균, 넘으면 잘리고 끝선 짙게) · 거래량(평균 2배↑ 진하게) · 실시간 체결 전 구간은 1분봉(가격·거래량만)</span>
         <span><i className="inline-block w-2 h-2 bg-rose-200 mr-0.5" /><i className="inline-block w-2 h-2 bg-blue-200 mr-0.5" />가격(전일 종가 위 빨강·아래 파랑)</span>
         {kospi && kospi.length > 1 && <span><i className="inline-block w-3 h-0.5 bg-violet-400 mr-0.5 align-middle" />배경 코스피(선)</span>}
         <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dotted border-orange-600" />체결(켠 뒤 누적, 축 따로)</span>
