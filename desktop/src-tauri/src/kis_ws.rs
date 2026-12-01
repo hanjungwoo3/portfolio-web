@@ -24,6 +24,9 @@ const ASP_PAPER: &str = "H0STASP0";
 // 거래원(회원사) — 키가 'M'+종목코드면 실시간 회원사(실전 H0UNMBC0 통합 · 모의 H0STMBC0)(사용자 2026-11-10 "거래원 정보도 한투 api — 바로 2번")
 const MBC_REAL: &str = "H0UNMBC0";
 const MBC_PAPER: &str = "H0STMBC0";
+// 주식선물 — 키가 'F'+선물 단축코드(예 A11612)면 주식선물 실시간 체결가 H0ZFCNT0(실전만 — 모의 미지원, 공식 예제 stock_futures_realtime_conclusion)
+//   (사용자 2026-12-01 "삼전 하이닉스 개별 선물 — 2와 막대로 진행")
+const FUT_REAL: &str = "H0ZFCNT0";
 const MAX_CODES: usize = 20;
 const MAX_BUF: usize = 5000;
 const IDLE: Duration = Duration::from_secs(30);
@@ -52,8 +55,9 @@ fn sub_msg(key: &str, code: &str, on: bool, paper: bool) -> String {
         "body": { "input": { "tr_id": match (code.chars().next(), paper) {
                                  (Some('Q'), true) => ASP_PAPER, (Some('Q'), false) => ASP_REAL,
                                  (Some('M'), true) => MBC_PAPER, (Some('M'), false) => MBC_REAL,
+                                 (Some('F'), _) => FUT_REAL,
                                  (_, true) => TR_ID_PAPER, (_, false) => TR_ID_REAL },
-                             "tr_key": code.trim_start_matches(['Q', 'M']) } }
+                             "tr_key": code.trim_start_matches(['Q', 'M', 'F']) } }
     }).to_string()
 }
 
@@ -65,7 +69,7 @@ pub async fn kis_ws_poll(
     codes: Vec<String>,
 ) -> Result<WsPoll, String> {
     let codes: HashSet<String> = codes.into_iter()
-        .filter(|c| { let k = c.strip_prefix('Q').or_else(|| c.strip_prefix('M')).unwrap_or(c); k.len() == 6 && k.chars().all(|ch| ch.is_ascii_alphanumeric()) })
+        .filter(|c| { let k = c.strip_prefix('Q').or_else(|| c.strip_prefix('M')).or_else(|| c.strip_prefix('F')).unwrap_or(c); k.len() == 6 && k.chars().all(|ch| ch.is_ascii_alphanumeric()) })
         .take(MAX_CODES).collect();
     let start = {
         let mut s = ws.inner.lock().map_err(|_| "lock")?;
@@ -175,6 +179,7 @@ async fn run(st: Arc<Mutex<Shared>>, key: String, url: String) {
                         subscribed.remove(&c);
                     }
                     for c in want.difference(&subscribed).cloned().collect::<Vec<_>>() {
+                        if paper && c.starts_with('F') { continue; }   // 모의엔 주식선물 실시간이 없다 — 등록하면 오류 상태가 된다
                         if tx.send(Message::Text(sub_msg(&key, &c, true, paper).into())).await.is_ok() { subscribed.insert(c); }
                     }
                 }

@@ -26,6 +26,9 @@ export function frontMonthCode(under: string, todayKst = new Date(Date.now() + 9
   return `A${under}${y % 10}${String(m).padStart(2, "0")}`;
 }
 
+/** 종목코드 → 주식선물 근월물 단축코드(실시간 구독 키). 선물 없는 종목은 null */
+export function futCodeOf(stockCode: string): string | null { const u = STOCK_FUT_UNDER[stockCode]; return u ? frontMonthCode(u) : null; }
+
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
 
 export interface KisFutQuote { code: string; price: number; pct: number; base: number; oi?: number; oiChg?: number; vol?: number }

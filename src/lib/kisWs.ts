@@ -51,7 +51,7 @@ export function parseKisTicks(raw: string): { code: string; tick: TossTick }[] {
 async function poll() {
   const inv = invoke();
   if (!inv) return;
-  const codes = [...subs.keys(), ...[...qsubs.keys()].map(c => `Q${c}`), ...[...msubs.keys()].map(c => `M${c}`)];
+  const codes = [...subs.keys(), ...[...qsubs.keys()].map(c => `Q${c}`), ...[...msubs.keys()].map(c => `M${c}`), ...[...fsubs.keys()].map(c => `F${c}`)];
   try {
     const r = await inv("kis_ws_poll", { codes }) as { status: string; data: string[] };
     status = (r.status || "") as KisWsStatus;
@@ -67,6 +67,10 @@ async function poll() {
     for (const [c, q] of lastQ) qsubs.get(c)?.forEach(cb => cb(q));
     // 거래원 — 들어온 순서대로 전부(창구별 누적의 차이로 순간 매매를 잡는다)
     for (const raw of r.data) for (const m of parseKisMembers(raw)) msubs.get(m.code)?.forEach(cb => cb(m));
+    // 주식선물 — 들어온 순서대로 전부(누적 매수·매도 체결 수량의 차이로 1분 순매수를 쌓는다)
+    { const fb = new Map<string, KisFutTick[]>();
+      for (const raw of r.data) for (const t of parseKisFutTicks(raw)) (fb.get(t.code) ?? fb.set(t.code, []).get(t.code)!).push(t);
+      for (const [c, ts] of fb) fsubs.get(c)?.forEach(cb => cb(ts)); }
   } catch (e) {
     const m = String((e as Error)?.message ?? e);
     // 웹소켓이 없는 옛 앱(0.1.10 이하) — 명령이 없다고 나온다
@@ -75,7 +79,7 @@ async function poll() {
 }
 
 function ensureTimer() { if (!timer) { timer = setInterval(() => { void poll(); }, 1_000); void poll(); } }
-function stopIfIdle() { if (!subs.size && !qsubs.size && !msubs.size && timer) { clearInterval(timer); timer = null; status = ""; void invoke()?.("kis_ws_poll", { codes: [] }).catch(() => {}); } }
+function stopIfIdle() { if (!subs.size && !qsubs.size && !msubs.size && !fsubs.size && timer) { clearInterval(timer); timer = null; status = ""; void invoke()?.("kis_ws_poll", { codes: [] }).catch(() => {}); } }
 
 /** 종목 체결 구독 — 돌려준 함수로 해제. 앱·한국투자 연동이 아니면 아무것도 안 한다 */
 export function subscribeKisTicks(code: string, cb: Cb): () => void {
@@ -148,4 +152,34 @@ export function subscribeKisMembers(code: string, cb: MCb): () => void {
   set.add(cb);
   ensureTimer();
   return () => { set.delete(cb); if (!set.size) msubs.delete(code); stopIfIdle(); };
+}
+
+// ─── 주식선물 실시간 체결가 H0ZFCNT0 — 앱 0.1.21+, 실전만(모의 미지원). 키 'F'+선물 단축코드(예 A11612)(사용자 2026-12-01 "개별 선물 — 2와 막대로") ───
+//   필드(공식 예제 examples_llm/domestic_futureoption/stock_futures_realtime_conclusion, 49개): 0 단축코드 · 1 시각 HHMMSS · 2 현재가 · 5 전일 대비율
+//   · 9 체결량 · 10 누적 거래량 · 13 시장 베이시스 · 18 미결제약정 · 19 미결제 증감 · 30 체결강도 · 41 총 매도 체결 수량 · 42 총 매수 체결 수량
+export interface KisFutTick { code: string; time: string; price: number; pct: number; vol: number; cumVol: number; basis: number; oi: number; oiChg: number; cttr: number; cumSell: number; cumBuy: number }
+type FCb = (ts: KisFutTick[]) => void;
+const fsubs = new Map<string, Set<FCb>>();
+export function parseKisFutTicks(raw: string): KisFutTick[] {
+  const p = raw.split("|");
+  if (p.length < 4 || p[1] !== "H0ZFCNT0") return [];
+  const f = p[3].split("^"), n = Number(p[2]) || 1;
+  const step = f.length % n === 0 && f.length / n > 42 ? f.length / n : 49;
+  const out: KisFutTick[] = [];
+  for (let i = 0; i + 42 < f.length; i += step) {
+    const g = (k: number) => Number(String(f[i + k] ?? "").replace(/,/g, ""));
+    const h = f[i + 1] ?? "", price = g(2);
+    if (!(price > 0) || h.length < 6) continue;
+    out.push({ code: f[i], time: `${h.slice(0, 2)}:${h.slice(2, 4)}:${h.slice(4, 6)}`, price, pct: g(5) || 0, vol: g(9) || 0, cumVol: g(10) || 0,
+      basis: g(13) || 0, oi: g(18) || 0, oiChg: g(19) || 0, cttr: g(30) || 0, cumSell: g(41) || 0, cumBuy: g(42) || 0 });
+  }
+  return out;
+}
+/** 주식선물 실시간 체결 구독(선물 단축코드) — 앱 + 한국투자(실전)일 때만. 해제 함수 반환 */
+export function subscribeKisFutTicks(futCode: string, cb: FCb): () => void {
+  if (!kisWsAvailable() || !/^[\dA-Za-z]{6}$/.test(futCode)) return () => {};
+  const set = fsubs.get(futCode) ?? fsubs.set(futCode, new Set()).get(futCode)!;
+  set.add(cb);
+  ensureTimer();
+  return () => { set.delete(cb); if (!set.size) fsubs.delete(futCode); stopIfIdle(); };
 }

@@ -8,12 +8,12 @@
 import { krRegStart, krRegEnd, krSchedule } from "../lib/format";
 import { usRegExtOf } from "../lib/avgMarket";
 import { fmtEok } from "../lib/eokFmt";
-import { fetchKisFutQuote, fetchKisFutDay, hasStockFutures, kisFutAvailable, fetchKisViToday, fetchKisKospi200Options, type KisOptionSummary } from "../lib/kisFutures";
+import { fetchKisFutQuote, fetchKisFutDay, futCodeOf, hasStockFutures, kisFutAvailable, fetchKisViToday, fetchKisKospi200Options, type KisOptionSummary } from "../lib/kisFutures";
 import { ForeignFuturesPanel } from "./ForeignFuturesPanel";
 import { MarketPressureCard } from "./MarketPressureCard";
 import { loadProgTape, loadProgTapePrev, progStatus, PROG_CODES, TAPE_EVENT, type ProgPt } from "../lib/futuresTape";
 import { ValueupTags } from "./ValueupTags";
-import { kisWsAvailable, kisWsLive, kisWsStatus } from "../lib/kisWs";
+import { kisWsAvailable, kisWsLive, kisWsStatus, subscribeKisFutTicks, type KisFutTick } from "../lib/kisWs";
 import { useValueupTags } from "../lib/valueupTags";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fetchKisCredit } from "../lib/kisCredit";
@@ -753,6 +753,27 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
   const futOn = !!code && kisFutAvailable() && hasStockFutures(code);
   const futDay = useQuery({ queryKey: ["kis-fut-day", code], queryFn: () => fetchKisFutDay(code!), enabled: futOn, refetchInterval: 60_000, staleTime: 30_000, retry: 1 });
   const futQ = useQuery({ queryKey: ["kis-fut-quote", code], queryFn: () => fetchKisFutQuote(code!), enabled: futOn, refetchInterval: 10_000, staleTime: 5_000, retry: 1 });
+  // 주식선물 실시간 체결(한투 웹소켓 H0ZFCNT0, 앱 0.1.21+·실전만) — 누적 매수·매도 체결 수량의 차이를 1분마다 원(× 거래승수 10주 × 가격)으로 쌓는다.
+  //   켠 뒤부터만(첫 체결은 기준만 잡는다 — 하루 누적이 한 분에 몰리지 않게). 아래 '선물' 막대 띠 · 머리 줄 가격(10초 REST 보다 우선)
+  const [futMin, setFutMin] = useState<Record<string, { b: number; s: number }>>({});
+  const [futLive, setFutLive] = useState<KisFutTick | null>(null);
+  useEffect(() => {
+    const fc = futOn && code ? futCodeOf(code) : null;
+    if (!fc) return;
+    let prev: { b: number; s: number } | null = null;
+    return subscribeKisFutTicks(fc, ts => {
+      const add: Record<string, { b: number; s: number }> = {};
+      for (const t of ts) {
+        if (prev && t.cumBuy >= prev.b && t.cumSell >= prev.s) {
+          const k = t.time.slice(0, 5), a = add[k] ?? (add[k] = { b: 0, s: 0 });
+          a.b += (t.cumBuy - prev.b) * 10 * t.price; a.s += (t.cumSell - prev.s) * 10 * t.price;
+        }
+        prev = { b: t.cumBuy, s: t.cumSell };
+      }
+      if (Object.keys(add).length) setFutMin(m => { const n = { ...m }; for (const [k, v] of Object.entries(add)) { const o = n[k]; n[k] = o ? { b: o.b + v.b, s: o.s + v.s } : v; } return n; });
+      setFutLive(ts[ts.length - 1]);
+    });
+  }, [futOn, code]);
   const futPts = useMemo((): { t: string; v: number }[] => {
     const d = futDay.data; if (!d?.xs) return [];
     const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -960,14 +981,15 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
       })() : null}
       {code && <CreditLine code={code} />}
       {futOn && futQ.data && (() => {
-        const f = futQ.data, spot = price ?? ms[ms.length - 1]?.close;
+        const f = futLive ? { ...futQ.data, price: futLive.price, pct: futLive.pct, oi: futLive.oi || futQ.data.oi, oiChg: futLive.oiChg || futQ.data.oiChg } : futQ.data, spot = price ?? ms[ms.length - 1]?.close;
         const basis = spot && spot > 0 ? (f.price / spot - 1) * 100 : undefined;
         return (
           <div className="flex flex-wrap gap-x-3 tabular-nums -mt-0.5 mb-1 text-[11.5px]"
-               title={`주식선물 근월물 ${f.code}(한국투자, 10초마다) — % 는 선물 전일 종가 대비.\n베이시스 = 선물 − 현물(현물 대비 %): + 면 선물이 비싸다(오를 거라는 쪽), − 면 싸다.\n미결제약정 = 아직 청산 안 된 계약 수(괄호 = 어제보다 증감)`}>
+               title={`주식선물 근월물 ${f.code}(한국투자, ${futLive ? "실시간 웹소켓" : "10초마다"}) — % 는 선물 전일 종가 대비.\n베이시스 = 선물 − 현물(현물 대비 %): + 면 선물이 비싸다(오를 거라는 쪽), − 면 싸다.\n미결제약정 = 아직 청산 안 된 계약 수(괄호 = 어제보다 증감)`}>
             <span className="text-gray-500">선물</span>
             <span className="whitespace-nowrap"><b className="text-gray-800">{f.price.toLocaleString()}</b> <b className={up(f.pct)}>{f.pct >= 0 ? "+" : ""}{f.pct.toFixed(2)}%</b></span>
             {basis != null && <span className="whitespace-nowrap"><span className="text-gray-500">베이시스</span> <b className={up(basis)}>{basis >= 0 ? "+" : ""}{basis.toFixed(2)}%</b></span>}
+            {futLive && futLive.cttr > 0 && <span className="whitespace-nowrap"><span className="text-gray-500">체결강도</span> <b className={futLive.cttr >= 100 ? "text-rose-600" : "text-blue-600"}>{futLive.cttr.toFixed(0)}</b></span>}
             {f.oi != null && <span className="whitespace-nowrap"><span className="text-gray-500">미결제</span> <b className="text-gray-800">{f.oi.toLocaleString()}</b>{f.oiChg ? <span className={`text-[10.5px] ${up(f.oiChg)}`}> ({f.oiChg > 0 ? "+" : ""}{f.oiChg.toLocaleString()})</span> : null}</span>}
           </div>
         );
@@ -1165,6 +1187,8 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
               { k: "tick", label: "체결", col: "#e11d48", colDn: "#2563eb",
                 rows: ms.map(m => ({ b: m.buyAmt, s: m.sellAmt })) as ({ b: number; s: number } | null)[] },
               ...(hasProgMin ? [{ k: "prog", label: "프로그램", col: "#e11d48", colDn: "#2563eb", rows: progMin }] : []),
+              // 주식선물 1분 매수·매도 체결(원 = 계약 × 10주 × 가격) — 한투 실시간, 켠 뒤부터(사용자 2026-12-01 "프로그램처럼 아래 막대로")
+              ...(Object.keys(futMin).length ? [{ k: "fut", label: "선물", col: "#e11d48", colDn: "#2563eb", rows: ms.map(m => futMin[m.t] ?? null) }] : []),
             ].map(st => {
               // 기본 = 누적(띠 구간 합), 마우스를 올리면 그 분 값(사용자 2026-11-05 "기본은 누적, hover 시 각 분봉 값")
               // 마우스 전엔 가장 최근 1분(사용자 2026-11-05 "hover 전에는 최근걸로")
@@ -1186,7 +1210,7 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
                   {/* 제목·합계는 오른쪽 빈칸(선 끝 글자 자리)에 — 사용자 2026-11-05 */}
                   <div className="absolute right-1 top-[2px] text-right tabular-nums leading-tight pointer-events-none z-10">
                     {/* 띠 합계 = 막대가 있는 구간만(언제부터인지 같이) — 위 '프로그램(오늘)'은 장 시작부터라 다를 수 있다(사용자 2026-11-05) */}
-                    <div className="text-[10.5px] font-bold" style={{ color: st.k === "prog" ? "#6d28d9" : "#374151" }}>{st.label} <span className="font-normal text-gray-400">{hi >= 0 ? (hx ? `${ms[hi].t} 1분` : `${ms[hi].t} 기록 없음`) : ""}</span></div>
+                    <div className="text-[10.5px] font-bold" style={{ color: st.k === "prog" ? "#6d28d9" : st.k === "fut" ? "#047857" : "#374151" }}>{st.label} <span className="font-normal text-gray-400">{hi >= 0 ? (hx ? `${ms[hi].t} 1분` : `${ms[hi].t} 기록 없음`) : ""}</span></div>
                     {/* "-208억" 처럼 부호로(사용자 2026-11-05) — 1분 값은 작아서 10억 밑이면 소수 한 자리 */}
                     <div className={`text-[11px] font-bold ${up(tb - ts)}`}>{wonSigned(tb - ts)}</div>
                     <div className="text-[10px] text-gray-500"><span className="text-rose-500">+{wonAmt(tb)}</span> <span className="text-blue-500">−{wonAmt(ts)}</span></div>
