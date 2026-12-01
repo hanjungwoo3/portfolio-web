@@ -131,7 +131,7 @@ export function MarketPressureCard() {
           <thead><tr className="text-[10.5px] text-gray-500 text-left align-bottom">
             <th rowSpan={2} className="font-normal py-0.5">종목</th><th rowSpan={2} className="font-normal" title="지금 값(장중) — 마우스를 올리면 어제 종가">지금</th>
             <th colSpan={3} className="font-normal text-center border-b border-gray-200" title="최근 거래일 공매도 평균가(수량 가중) — 공매도한 쪽 추정 원가. 위 작은 글씨 = 지금 값 기준 공매도 쪽 손익(이익이면 급히 되살 이유 약함, 손해면 되사기 압박)">공매도 평균가 · 공매도 쪽 손익</th>
-            <th rowSpan={2} className="font-normal" title="최근 5일 공매도 평균가까지 주가가 몇 % 올라야 하나 — 여기서 되사기가 나올 수 있다">본전까지</th>
+            <th rowSpan={2} className="font-normal" title="최근 5일 공매도 평균가까지 주가가 몇 % 올라야 하나 — 여기서 되사기가 나올 수 있다. 마이너스 = 이미 그만큼 위(넘음)">본전까지</th>
             <th rowSpan={2} className="font-normal" title="빌려 간 주식 — 많이 쌓이면 오를 때 되사기 물량">대차잔고 20일</th>
             <th rowSpan={2} className="font-normal w-[200px]" title="최근 30일 — 연한 위 = 새로 빌려 감, 연한 아래 = 갚음, 진한 막대 = 그 차이(주황 위 = 늘어남, 회색 아래 = 줄어듦)">대차 하루 증감(30일)</th>
             <th rowSpan={2} className="font-normal" title="그날 거래량 중 공매도 비중 / 20일 평균">공매도 비중</th>
@@ -148,14 +148,14 @@ export function MarketPressureCard() {
                   const cell = (a?: number, tip?: string) => {
                     const p = a && now ? (1 - now / a) * 100 : undefined;
                     return <td className="whitespace-nowrap pr-2 py-0.5 leading-tight" title={tip}>
-                      <div className={`text-[10.5px] font-bold ${p == null ? "text-gray-300" : p >= 0 ? "text-gray-500" : "text-rose-600"}`}>{p == null ? "—" : p >= 0 ? `이익 ${p.toFixed(0)}%` : `손해 ${(-p).toFixed(0)}%`}</div>
+                      <div className={`text-[10.5px] font-bold ${p == null ? "text-gray-300" : p >= 0 ? "text-blue-600" : "text-rose-600"}`}>{p == null ? "—" : p >= 0 ? `이익 ${p.toFixed(0)}%` : `손해 ${(-p).toFixed(0)}%`}</div>
                       <div>{a ? fmtWon(a) : "—"}</div>
                     </td>;
                   };
                   const be = x.a5 && now ? (x.a5 / now - 1) * 100 : undefined;
                   return (<>
                     {cell(x.a1, x.d1 ? `${x.d1} 하루 공매도 평균가` : undefined)}{cell(x.a5)}{cell(x.a20)}
-                    <td className="whitespace-nowrap font-bold text-rose-700">{be == null ? "—" : be <= 0 ? "넘음" : fmtPct(be)}</td>
+                    <td className={`whitespace-nowrap font-bold ${be != null && be <= 0 ? "text-blue-600" : "text-rose-700"}`} title={x.a5 ? `5일 공매도 평균가 ${fmtWon(x.a5)}${be != null && be <= 0 ? " — 지금 값이 이미 그 위" : ""}` : undefined}>{be == null ? "—" : fmtPct(be)}{be != null && be <= 0 && <span className="ml-1 text-[10px] font-normal text-blue-500">넘음</span>}</td>
                   </>);
                 })()}
                 <td className={`whitespace-nowrap font-bold ${(x.c20 ?? 0) >= 15 ? "text-amber-700" : "text-gray-600"}`}>{x.c20 != null ? fmtPct(x.c20) : "—"}{x.pos >= 0.95 ? " · 100일 최고" : ""}</td>
