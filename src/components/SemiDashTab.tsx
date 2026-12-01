@@ -15,7 +15,7 @@ import { loadProgTape, loadProgTapePrev, progStatus, PROG_CODES, TAPE_EVENT, typ
 import { ValueupTags } from "./ValueupTags";
 import { kisWsAvailable, kisWsLive, kisWsStatus } from "../lib/kisWs";
 import { useValueupTags } from "../lib/valueupTags";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fetchKisCredit } from "../lib/kisCredit";
 import { signalsAt, SIGNAL_PLAIN, type Bar, type SignalKind } from "../lib/scalpSignals";
 import { BacktestBox } from "./BacktestBox";
@@ -749,6 +749,18 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
   //   기본 = 켠 뒤 전부 한 화면(사용자 2026-11-04 "전체를 보여주는 걸 기본으로") — null 이면 전체
   //   두 종목 칸은 확대·축소와 좌우 위치가 같이 움직인다(사용자 2026-11-04 "두 개가 같이 연동") — 부모가 vis 를 쥐면 그걸 쓴다
   const [visLocal, setVisLocal] = useState<number | null>(null);   // 기본 = 하루 전체 한 화면(사용자 2026-11-24)
+  // 주식선물 근월물(한투, 앱 전용) — 1분봉 60초·현재가 10초. 종목정보 창 선물 칸과 같은 캐시 키(사용자 2026-12-01 "삼전 하이닉스 개별 선물도")
+  const futOn = !!code && kisFutAvailable() && hasStockFutures(code);
+  const futDay = useQuery({ queryKey: ["kis-fut-day", code], queryFn: () => fetchKisFutDay(code!), enabled: futOn, refetchInterval: 60_000, staleTime: 30_000, retry: 1 });
+  const futQ = useQuery({ queryKey: ["kis-fut-quote", code], queryFn: () => fetchKisFutQuote(code!), enabled: futOn, refetchInterval: 10_000, staleTime: 5_000, retry: 1 });
+  const futPts = useMemo((): { t: string; v: number }[] => {
+    const d = futDay.data; if (!d?.xs) return [];
+    const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    const pts = d.xs.map((f, k) => ({ t: hm(525 + Math.round(f * 420)), v: d.closes[k] }));
+    const q = futQ.data;
+    if (q) { const k = new Date(Date.now() + 9 * 3600_000), t = hm(k.getUTCHours() * 60 + k.getUTCMinutes()); if (t >= "08:45" && t <= "15:45" && (!pts.length || pts[pts.length - 1].t <= t)) pts.push({ t, v: q.price }); }
+    return pts;
+  }, [futDay.data, futQ.data]);
   const vis = link ? link.vis : visLocal;
   const setVis = link ? link.setVis : setVisLocal;
   const ALL = Math.max(10, ms.length);   // 전체 = 켠 뒤 분 수 그대로 폭을 채운다(처음엔 넓게, 쌓이면서 좁아짐 — 사용자 2026-11-05)
@@ -947,6 +959,19 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
         );
       })() : null}
       {code && <CreditLine code={code} />}
+      {futOn && futQ.data && (() => {
+        const f = futQ.data, spot = price ?? ms[ms.length - 1]?.close;
+        const basis = spot && spot > 0 ? (f.price / spot - 1) * 100 : undefined;
+        return (
+          <div className="flex flex-wrap gap-x-3 tabular-nums -mt-0.5 mb-1 text-[11.5px]"
+               title={`주식선물 근월물 ${f.code}(한국투자, 10초마다) — % 는 선물 전일 종가 대비.\n베이시스 = 선물 − 현물(현물 대비 %): + 면 선물이 비싸다(오를 거라는 쪽), − 면 싸다.\n미결제약정 = 아직 청산 안 된 계약 수(괄호 = 어제보다 증감)`}>
+            <span className="text-gray-500">선물</span>
+            <span className="whitespace-nowrap"><b className="text-gray-800">{f.price.toLocaleString()}</b> <b className={up(f.pct)}>{f.pct >= 0 ? "+" : ""}{f.pct.toFixed(2)}%</b></span>
+            {basis != null && <span className="whitespace-nowrap"><span className="text-gray-500">베이시스</span> <b className={up(basis)}>{basis >= 0 ? "+" : ""}{basis.toFixed(2)}%</b></span>}
+            {f.oi != null && <span className="whitespace-nowrap"><span className="text-gray-500">미결제</span> <b className="text-gray-800">{f.oi.toLocaleString()}</b>{f.oiChg ? <span className={`text-[10.5px] ${up(f.oiChg)}`}> ({f.oiChg > 0 ? "+" : ""}{f.oiChg.toLocaleString()})</span> : null}</span>}
+          </div>
+        );
+      })()}
       <div className="flex-1 min-h-0 flex gap-2">
         <div className="flex-1 min-w-0">
           {ms.length < 1 ? <div className="h-full flex items-center justify-center text-gray-400">체결을 모으는 중…</div> : (<div ref={scRef} data-noswipe   /* 모바일: 그래프 위 손짓은 탭 넘기기 말고 그래프만(사용자 2026-11-24 "좌우로 스크롤하면 화면 이동") */
@@ -1011,6 +1036,16 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
                   {/* 배경 코스피는 선만(보라) — 색은 종목 가격에(미국 탭처럼, 사용자 2026-11-21 "국내는 kospi 로 배경색이 바뀌는데 미국처럼 종목으로") */}
                   <path d={line} fill="none" stroke="#a78bfa" strokeOpacity={0.75} strokeWidth={1.1} vectorEffect="non-scaling-stroke" />
                 </>);
+              })()}
+              {/* 주식선물 근월물 — 같은 분에 맞춰 초록 점선(축 따로 — 베이시스만큼 떨어져 있어 같은 축이면 종목 선이 납작해진다) */}
+              {(() => {
+                if (futPts.length < 2) return null;
+                const fm = new Map(futPts.map(p => [p.t, p.v]));
+                const pts = ms.map((m, i) => ({ i, v: fm.get(m.t) })).filter((p): p is { i: number; v: number } => p.v != null && p.v > 0);
+                if (pts.length < 2) return null;
+                const vals = pts.map(p => p.v), lo = Math.min(...vals), hi = Math.max(...vals), r = hi - lo || hi * 0.004 || 1;
+                const fy = (v: number) => H * 0.08 + (1 - (v - lo) / r) * H * 0.84;
+                return <path d={pts.map((p, k) => `${k ? "L" : "M"} ${xOf(p.i)} ${fy(p.v)}`).join(" ")} fill="none" stroke="#059669" strokeOpacity={0.85} strokeWidth={1.2} strokeDasharray="5 3" vectorEffect="non-scaling-stroke" />;
               })()}
               <line x1={0} x2={W} y1={mid} y2={mid} stroke="#cbd5e1" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
               {sessMarks.map(m => <line key={m.label} x1={m.x} x2={m.x} y1={0} y2={H} stroke="#6366f1" strokeOpacity={m.main ? 0.75 : 0.4} strokeDasharray="3 3" strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
@@ -1223,6 +1258,7 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
         <span><i className="inline-block w-2 h-2 bg-rose-200 mr-0.5" /><i className="inline-block w-2 h-2 bg-blue-200 mr-0.5" />가격(전일 종가 위 빨강·아래 파랑)</span>
         {kospi && kospi.length > 1 && <span><i className="inline-block w-3 h-0.5 bg-violet-400 mr-0.5 align-middle" />배경 코스피(선)</span>}
         <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dotted border-orange-600" />체결(켠 뒤 누적, 축 따로)</span>
+        {futPts.length > 1 && <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dashed border-emerald-600" />선물 근월물(축 따로, 한투)</span>}
         {prog && prog.length > 0 && <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dotted border-violet-600" />프로그램 누적(축 따로, 한투)</span>}
         {/* 프로그램 기록 상태 — 멈추면 이유(사용자 2026-11-24 "프로그램 거래는 없어?" — 09:31 에 조용히 멈춰 있었다) */}
         {code && (() => {
