@@ -774,14 +774,19 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
       setFutLive(ts[ts.length - 1]);
     });
   }, [futOn, code]);
+  // 1분봉(REST)이 실패·지연돼도 선이 쌓이게 — 10초 현재가·실시간 체결을 그 분 마지막 값으로 모은다(사용자 2026-12-01 "안 나오는데")
+  const [futSeen, setFutSeen] = useState<Record<string, number>>({});
+  const nowHm = () => { const k = new Date(Date.now() + 9 * 3600_000); return `${String(k.getUTCHours()).padStart(2, "0")}:${String(k.getUTCMinutes()).padStart(2, "0")}`; };
+  useEffect(() => { const q = futQ.data; if (q) { const t = nowHm(); setFutSeen(m => (m[t] === q.price ? m : { ...m, [t]: q.price })); } }, [futQ.data]);
+  useEffect(() => { if (futLive) { const t = futLive.time.slice(0, 5); setFutSeen(m => (m[t] === futLive.price ? m : { ...m, [t]: futLive.price })); } }, [futLive]);
   const futPts = useMemo((): { t: string; v: number }[] => {
-    const d = futDay.data; if (!d?.xs) return [];
     const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-    const pts = d.xs.map((f, k) => ({ t: hm(525 + Math.round(f * 420)), v: d.closes[k] }));
-    const q = futQ.data;
-    if (q) { const k = new Date(Date.now() + 9 * 3600_000), t = hm(k.getUTCHours() * 60 + k.getUTCMinutes()); if (t >= "08:45" && t <= "15:45" && (!pts.length || pts[pts.length - 1].t <= t)) pts.push({ t, v: q.price }); }
-    return pts;
-  }, [futDay.data, futQ.data]);
+    const by = new Map<string, number>();
+    const d = futDay.data;
+    if (d?.xs) d.xs.forEach((f, k) => by.set(hm(525 + Math.round(f * 420)), d.closes[k]));
+    for (const [t, v] of Object.entries(futSeen)) if (t >= "08:45" && t <= "15:45") by.set(t, v);
+    return [...by].sort((a, b) => a[0].localeCompare(b[0])).map(([t, v]) => ({ t, v }));
+  }, [futDay.data, futSeen]);
   const vis = link ? link.vis : visLocal;
   const setVis = link ? link.setVis : setVisLocal;
   const ALL = Math.max(10, ms.length);   // 전체 = 켠 뒤 분 수 그대로 폭을 채운다(처음엔 넓게, 쌓이면서 좁아짐 — 사용자 2026-11-05)
@@ -989,6 +994,7 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
             <span className="text-gray-500">선물</span>
             <span className="whitespace-nowrap"><b className="text-gray-800">{f.price.toLocaleString()}</b> <b className={up(f.pct)}>{f.pct >= 0 ? "+" : ""}{f.pct.toFixed(2)}%</b></span>
             {basis != null && <span className="whitespace-nowrap"><span className="text-gray-500">베이시스</span> <b className={up(basis)}>{basis >= 0 ? "+" : ""}{basis.toFixed(2)}%</b></span>}
+            {futDay.error && <span className="whitespace-nowrap text-[10.5px] text-amber-700" title={String((futDay.error as Error).message)}>⚠️ 1분봉 실패(선은 켠 뒤부터)</span>}
             {futLive && futLive.cttr > 0 && <span className="whitespace-nowrap"><span className="text-gray-500">체결강도</span> <b className={futLive.cttr >= 100 ? "text-rose-600" : "text-blue-600"}>{futLive.cttr.toFixed(0)}</b></span>}
             {f.oi != null && <span className="whitespace-nowrap"><span className="text-gray-500">미결제</span> <b className="text-gray-800">{f.oi.toLocaleString()}</b>{f.oiChg ? <span className={`text-[10.5px] ${up(f.oiChg)}`}> ({f.oiChg > 0 ? "+" : ""}{f.oiChg.toLocaleString()})</span> : null}</span>}
           </div>
