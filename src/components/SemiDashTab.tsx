@@ -516,7 +516,7 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
         </div>
         <ValueupStrip code={s0.code} />
         {kisFutAvailable() && <KisViStrip code={s0.code} />}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-1.5 min-h-0 auto-rows-[360px]">   {/* 체결 · 신호 반반(사용자 요청) */}
+        <div className={`grid grid-cols-1 lg:grid-cols-2 gap-1.5 min-h-0 ${futOn ? "auto-rows-[450px]" : "auto-rows-[360px]"}`}>   {/* 체결 · 신호 반반(사용자 요청) — 선물 줄·띠가 붙으면 +90 */}
           <TickPanel code={s0.code} name={s0.name} flow={ticks[0]} day={dayStr?.get(s0.code)} base={baseOf(s0.code)} prog={progOf(s0.code, ticks[0].prevDay)} inv={invOf(0)} price={sq(s0.code)?.price} kospi={ksToday?.points.map(p => ({ t: p.t, v: p.c }))} kospiBase={ksToday?.base ?? q("^KS11")?.prevClose} />
           {signalBox}
         </div>
@@ -579,7 +579,8 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-1.5 shrink-0">
         {stocks.map((s, i) => (
           <div key={s.code} className="flex flex-col gap-1.5 min-w-0">
-            <div className="h-[440px] lg:h-[470px] grid min-h-0">   {/* + 아래 1분 띠 둘(체결·프로그램) */}
+            {/* + 아래 1분 띠 둘(체결·프로그램). 선물(한투) 줄·띠가 붙으면 그만큼(약 80px) 더 — 가격 그래프가 눌려 위가 가렸다(사용자 2026-12-01) */}
+            <div className={`${kisFutAvailable() && hasStockFutures(s.code) ? "h-[530px] lg:h-[560px]" : "h-[440px] lg:h-[470px]"} grid min-h-0`}>
               <TickPanel code={s.code} name={s.name} flow={ticks[i]} day={dayStr?.get(s.code)} base={baseOf(s.code)} prog={progOf(s.code, ticks[i].prevDay)} inv={invOf(i)} price={sq(s.code)?.price} short={shortQs[i]?.data?.map(d => ({ date: d.date, ratio: d.ratio }))} link={tickLink} kospi={ksToday?.points.map(p => ({ t: p.t, v: p.c }))} kospiBase={ksToday?.base ?? q("^KS11")?.prevClose} onTitle={popup ? undefined : () => openStockInfo(s.code, s.name)} />
             </div>
             {sigBox(`${s.name} 신호`, sig.filter(n => n.code === s.code), "체결을 모으는 중… (1~2분)", false, "max-h-[150px]")}   {/* 내용만큼 — 신호가 한두 줄이면 빈 칸이 컸다(사용자 2026-11-04) */}
