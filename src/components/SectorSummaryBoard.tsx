@@ -55,11 +55,15 @@ export function SectorSummaryBoard({ sections, pctOf, rawPctOf, priceOf, regExtO
   const setAllOpen = (v: boolean) => { setAllOpenS(v); try { localStorage.setItem("sector_summary_all_open", v ? "1" : "0"); } catch { /* 이번만 */ } };
   const rows = sections.map(s => {
     const all = s.rows.flat();
+    // 국내가 전부 흐리면(장 시작 전 등) 흐린 값이라도 쓴다 — 왼쪽 탭 줄(sectorAvg)과 같은 기준. 안 그러면 여기만 '—' 가 되어 순서가 달랐다(사용자 2026-12-01 "left 와 전체보기 순위가 달라")
+    const krAll = all.filter(x => /\.(KS|KQ)$/.test(x));
+    const krDim = rawPctOf && krAll.length > 0 && krAll.every(x => pctOf(x) == null);
+    const pOf = krDim ? (x: string) => pctOf(x) ?? (/\.(KS|KQ)$/.test(x) ? rawPctOf!(x) : null) : pctOf;
     return {
       s,
       ov: avgOfSyms(all.filter(isOverseasTicker), pctOf, regExtOf),
-      kr: avgOfSyms(all.filter(x => /\.(KS|KQ)$/.test(x)), pctOf, regExtOf),
-      boxes: (s.rowLabels ?? []).map((lb, i) => ({ lb, syms: s.rows[i] ?? [], ...rotRowAvg(s, i, pctOf, regExtOf) })),
+      kr: avgOfSyms(krAll, pOf, regExtOf),
+      boxes: (s.rowLabels ?? []).map((lb, i) => ({ lb, syms: s.rows[i] ?? [], ...rotRowAvg(s, i, pOf, regExtOf) })),
       // 종목 수(흐린 것 포함) — 막대의 회색 = 흐린(장 안 열림·체결 없음) 종목(사용자 2026-11-12 "흐림도 표시하자, 회색으로")
       nKr: all.filter(x => /\.(KS|KQ)$/.test(x)).length, nOv: all.filter(isOverseasTicker).length,
     };
