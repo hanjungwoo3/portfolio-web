@@ -128,22 +128,25 @@ export function MarketPressureCard() {
       {/* ③ 종목별 공매도·대차 — 두 줄 표(예전 '자세히 보기') */}
       <div className="mt-2 lg:mt-0 lg:order-1 overflow-x-auto">
         <table className="w-full text-[11.5px] tabular-nums">
-          <thead><tr className="text-[10.5px] text-gray-500 text-left">
-            <th className="font-normal py-0.5">종목</th><th className="font-normal" title="지금 값(장중) — 마우스를 올리면 어제 종가">지금</th>
-            <th className="font-normal" title="1일 = 가장 최근 거래일 하루(일별 자료는 장 마감 뒤라 장중엔 어제) · 최근 5·20거래일 공매도 평균가(수량 가중) — 공매도한 쪽 추정 원가">공매도 평균가 1일 · 5일 · 20일</th>
-            <th className="font-normal" title="지금 값 기준 — 이익이면 급하게 되살 이유가 약하다">공매도 쪽 손익(20일)</th>
-            <th className="font-normal" title="최근 5일 공매도 평균가까지 주가가 몇 % 올라야 하나 — 여기서 되사기가 나올 수 있다">본전까지</th>
-            <th className="font-normal" title="빌려 간 주식 — 많이 쌓이면 오를 때 되사기 물량">대차잔고 20일</th>
-            <th className="font-normal w-[200px]" title="최근 30일 — 연한 위 = 새로 빌려 감, 연한 아래 = 갚음, 진한 막대 = 그 차이(주황 위 = 늘어남, 회색 아래 = 줄어듦)">대차 하루 증감(30일)</th>
-            <th className="font-normal" title="그날 거래량 중 공매도 비중 / 20일 평균">공매도 비중</th>
-          </tr></thead>
+          <thead><tr className="text-[10.5px] text-gray-500 text-left align-bottom">
+            <th rowSpan={2} className="font-normal py-0.5">종목</th><th rowSpan={2} className="font-normal" title="지금 값(장중) — 마우스를 올리면 어제 종가">지금</th>
+            <th colSpan={3} className="font-normal text-center border-b border-gray-200" title="최근 거래일 공매도 평균가(수량 가중) — 공매도한 쪽 추정 원가">공매도 평균가</th>
+            <th rowSpan={2} className="font-normal" title="지금 값 기준 — 이익이면 급하게 되살 이유가 약하다">공매도 쪽 손익(20일)</th>
+            <th rowSpan={2} className="font-normal" title="최근 5일 공매도 평균가까지 주가가 몇 % 올라야 하나 — 여기서 되사기가 나올 수 있다">본전까지</th>
+            <th rowSpan={2} className="font-normal" title="빌려 간 주식 — 많이 쌓이면 오를 때 되사기 물량">대차잔고 20일</th>
+            <th rowSpan={2} className="font-normal w-[200px]" title="최근 30일 — 연한 위 = 새로 빌려 감, 연한 아래 = 갚음, 진한 막대 = 그 차이(주황 위 = 늘어남, 회색 아래 = 줄어듦)">대차 하루 증감(30일)</th>
+            <th rowSpan={2} className="font-normal" title="그날 거래량 중 공매도 비중 / 20일 평균">공매도 비중</th>
+          </tr>
+          <tr className="text-[10.5px] text-gray-500 text-left"><th className="font-normal pr-2" title="가장 최근 거래일 하루 — 일별 자료는 장 마감 뒤라 장중엔 어제">1일</th><th className="font-normal pr-2" title="최근 5거래일">5일</th><th className="font-normal pr-2" title="최근 20거래일">20일</th></tr></thead>
           <tbody>
-            {sa.stats.map((x, i) => !x ? <tr key={i}><td colSpan={8} className="text-gray-400 py-1">받는 중…</td></tr> : (
+            {sa.stats.map((x, i) => !x ? <tr key={i}><td colSpan={10} className="text-gray-400 py-1">받는 중…</td></tr> : (
               <tr key={i} className="border-t border-gray-100">
                 <td className="py-0.5 font-bold text-gray-800 whitespace-nowrap text-[12.5px]">{x.name}</td>
                 {/* 지금 값(장중) 기준 — 일별 자료의 종가는 어제 것(사용자 2026-11-24) */}
                 {(() => { const now = liveOf(x.name) ?? x.close; return <td className="whitespace-nowrap" title={x.close ? `어제 종가 ${fmtWon(x.close)}` : undefined}>{now ? fmtWon(now) : "—"}</td>; })()}
-                <td className="whitespace-nowrap"><span title={x.d1 ? `${x.d1} 하루 공매도 평균가` : undefined}>{x.a1 ? fmtWon(x.a1) : "—"}</span> · {x.a5 ? fmtWon(x.a5) : "—"} · {x.a20 ? fmtWon(x.a20) : "—"}</td>
+                <td className="whitespace-nowrap pr-2" title={x.d1 ? `${x.d1} 하루 공매도 평균가` : undefined}>{x.a1 ? fmtWon(x.a1) : "—"}</td>
+                <td className="whitespace-nowrap pr-2">{x.a5 ? fmtWon(x.a5) : "—"}</td>
+                <td className="whitespace-nowrap pr-2">{x.a20 ? fmtWon(x.a20) : "—"}</td>
                 {(() => {
                   const now = liveOf(x.name) ?? x.close;
                   const p20 = x.a20 && now ? (1 - now / x.a20) * 100 : undefined, be = x.a5 && now ? (x.a5 / now - 1) * 100 : undefined;
