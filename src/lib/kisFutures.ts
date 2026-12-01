@@ -49,8 +49,8 @@ export async function fetchKisFutQuote(stockCode: string): Promise<KisFutQuote |
     ...(oi >= 0 ? { oi } : {}), ...(Number.isFinite(oiChg) ? { oiChg } : {}), ...(vol >= 0 ? { vol } : {}) };
 }
 
-/** 오늘 1분봉 — 축 08:45~15:45(주식선물 정규장), 세로선 09:00 시가·15:45 종가. 기준선 = 전일 종가(카드 % 기준) */
-export async function fetchKisFutDay(stockCode: string): Promise<DaySeries | null> {
+/** 오늘 선물 1분봉 원자료(최근 → 08:45 까지 이어받기, 최대 6콜). 선물 없는 종목은 null */
+async function futMinuteRaw(stockCode: string, gapMs = 0): Promise<{ out1?: Record<string, string>; rows: Record<string, string>[] } | null> {
   const under = STOCK_FUT_UNDER[stockCode];
   if (!under) return null;
   const code = frontMonthCode(under);
@@ -61,6 +61,7 @@ export async function fetchKisFutDay(stockCode: string): Promise<DaySeries | nul
   let hour = "160000", out1: Record<string, string> | undefined;
   const all: Record<string, string>[] = [];
   for (let page = 0; page < 6; page++) {
+    if (page && gapMs) await new Promise(r => setTimeout(r, gapMs));   // 조금씩(초당 한도 EGW00201)
     const { body } = await kisGet<Body>(
       "/uapi/domestic-futureoption/v1/quotations/inquire-time-fuopchartprice", "FHKIF03020200",
       { FID_COND_MRKT_DIV_CODE: "JF", FID_INPUT_ISCD: code, FID_HOUR_CLS_CODE: "60", FID_PW_DATA_INCU_YN: "N",
@@ -76,7 +77,24 @@ export async function fetchKisFutDay(stockCode: string): Promise<DaySeries | nul
     if (next >= hour) break;
     hour = next;
   }
-  const body = { output1: out1, output2: [...new Map(all.map(r => [String(r.stck_cntg_hour), r])).values()] };
+  return { out1, rows: [...new Map(all.map(r => [String(r.stck_cntg_hour), r])).values()] };
+}
+/** 오늘 선물 1분봉 — "HH:MM"(봉 시각)·종가·체결 거래량(계약). 매수·매도 구분은 API 에 없다(공식 예제 chk_inquire_time_fuopchartprice) */
+export async function fetchKisFutMinutes(stockCode: string, gapMs = 1100): Promise<{ t: string; close: number; vol: number }[]> {
+  const raw = await futMinuteRaw(stockCode, gapMs);
+  if (!raw) return [];
+  return raw.rows
+    .map(r => { const h = String(r.stck_cntg_hour ?? ""); return { t: `${h.slice(0, 2)}:${h.slice(2, 4)}`, close: num(r.futs_prpr ?? r.stck_prpr), vol: num(r.cntg_vol) }; })
+    .filter(r => r.t.length === 5 && r.close > 0)
+    .sort((a, b) => a.t.localeCompare(b.t));
+}
+
+/** 오늘 1분봉 — 축 08:45~15:45(주식선물 정규장), 세로선 09:00 시가·15:45 종가. 기준선 = 전일 종가(카드 % 기준) */
+export async function fetchKisFutDay(stockCode: string): Promise<DaySeries | null> {
+  const raw = await futMinuteRaw(stockCode);
+  if (!raw) return null;
+  const out1 = raw.out1;
+  const body = { output1: out1, output2: raw.rows };
   const START = 8 * 60 + 45, SPAN = 7 * 60;
   const rows = (body.output2 ?? [])
     .map(r => ({ hm: String(r.stck_cntg_hour ?? ""), c: num(r.futs_prpr ?? r.stck_prpr) }))

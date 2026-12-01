@@ -6,6 +6,7 @@
 import type { TossTick } from "./api";
 import { kisWsAvailable, subscribeKisTicks } from "./kisWs";
 import { watchMembers } from "./memberFlow";
+import { watchFut } from "./futFlow";
 import { lsSet } from "./lsGuard";
 
 export interface MinuteFlow {
@@ -125,6 +126,7 @@ export function startBackgroundTicks() {
     bgUnsubs = [
       ...BG_TICK_CODES.map(c => subscribeKisTicks(c, ts => ingestTicks(c, ts, "kis"))),
       ...BG_TICK_CODES.map(c => watchMembers(c)),   // 거래원 순간 매매도 배경에서(사용자 2026-11-10)
+      ...BG_TICK_CODES.map(c => watchFut(c)),   // 주식선물 1분 매수·매도도 배경에서 + 빈 분 거슬러 채우기(사용자 2026-12-01)
     ];
   };
   tryStart();
