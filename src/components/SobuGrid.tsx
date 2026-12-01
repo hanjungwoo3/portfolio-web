@@ -142,6 +142,8 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
   const T = cols.reduce((a, c) => a + c, 0);
   // 칸 테두리 2 + 안쪽 여백 16, 칸 안 카드 사이 8, 칸 사이 8 — 이만큼 빼고 T 장으로 나눈다(지수 탭 카드 폭을 넘지는 않게)
   const chrome = nb * 18 + nb * 14 + (T - nb) * 8 + (nb - 1) * 8;   // + 해외·국내 블럭 테두리 2·안쪽 여백 12
+  // ETF 줄도 등락률 높은 순(흐린 것은 뒤로)(사용자 2026-12-01 "아래 ETF 도 정렬")
+  const etfS = [...(etfs ?? [])].sort((x, y) => (Number(!!dimOf?.(x)) - Number(!!dimOf?.(y))) || ((quote(y)?.pct ?? -Infinity) - (quote(x)?.pct ?? -Infinity)));
   const cw = renderCard ? `min(calc((100cqw + 68px) / 8), calc((100cqw - ${chrome}px) / ${T}))` : undefined;
   return (
     <div className="space-y-2 [container-type:inline-size]" style={cw ? ({ "--cw": cw } as import("react").CSSProperties) : undefined}>
@@ -184,7 +186,9 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
         // 칸 수급 — 국내 종목 외국인·기관(금융투자 제외) 누적 순매수 합(억원). 크롤러 기준일(전 거래일)까지
         const fsum = (w: "5" | "20", k: "fo" | "in") => b.kr.reduce((a, s) => a + (flowBy.get(s.slice(0, 6))?.w[w]?.[k] ?? 0), 0);
         const hasFlow = b.kr.some(s => flowBy.has(s.slice(0, 6)));
-        return (
+        // 칸 순서 = 고른 쪽(국내/해외) 큰 숫자 높은 순 — 칸 안 카드 순서와 같은 기준(사용자 2026-12-01 "태양광 ~ 수소 순서도 정렬")
+        const boxKey = mkt === "US" ? (ovBig ?? krBig) : (krBig ?? ovBig);
+        return { k: boxKey, el: (
           <div key={b.label} className={`rounded-lg border border-gray-200 bg-gray-50/50 pg-row p-2 ${renderCard ? "xl:shrink-0 min-w-0" : ""}`}>
             <div className="flex items-center gap-2 mb-1.5">
               {/* 칸 이름 + 그 아래 📈 비교(사용자 2026-11-17 "비교 버튼을 종목명 아래로") */}
@@ -249,25 +253,23 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
               return <div className={`space-y-1.5 ${renderCard ? "pt-1.5" : ""}`}>{parts}</div>;
             })()}
           </div>
-        );
-      })}
+        ) };
+      }).sort((x, y) => (y.k ?? -Infinity) - (x.k ?? -Infinity)).map(x => x.el)}
     </div>
     {/* ETF 줄은 칸들 아래로(사용자 2026-12-01 "ETF들을 아래로 내리자") */}
     {!headersOnly && etfs && etfs.length > 0 && renderCard && (
-      // ETF 줄도 아래 칸의 카드 세로줄에 맞춘다(사용자 2026-11-03 "ETF도 같이 줄을 맞춰야지") — 두 장씩 칸 폭(테두리 1 + 여백 8)만큼 안쪽으로
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-2 gap-y-4 pt-1.5 xl:flex xl:flex-wrap">
-        {/* 칸마다 그 칸 열 수만큼 — 아래 칸의 카드 세로줄과 맞는다 */}
-        {(() => { const g: string[][] = []; let at = 0; for (const c of cols) { if (at >= etfs.length) break; g.push(etfs.slice(at, at + c)); at += c; } if (at < etfs.length) g.push(etfs.slice(at)); return g; })().map((pair, i) => (
-          <div key={i} className="contents xl:flex xl:gap-2 xl:px-[9px]">
-            {pair.map(sym => <div key={sym} className="relative xl:w-[var(--cw)]">{renderCard(sym)}</div>)}
-          </div>
-        ))}
+      // ETF 는 종목 칸들과 따로 한 블럭(사용자 2026-12-01 "ETF는 전체 블럭을 종목과 나누자") — 등락률 순, 카드 폭은 종목 카드와 같게
+      <div className="rounded-lg border border-violet-200 bg-white pg-row p-2">
+        <div className="mb-1 text-[12px] font-bold text-violet-700">ETF <span className="font-normal text-gray-400">· 등락률 순</span></div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-2 gap-y-4 pt-1.5 xl:flex xl:flex-wrap">
+          {etfS.map(sym => <div key={sym} className="relative xl:w-[var(--cw)]">{renderCard(sym)}</div>)}
+        </div>
       </div>
     )}
     {!headersOnly && etfs && etfs.length > 0 && !renderCard && (
       // ETF 카드 크기를 아래 종목 카드와 같게(사용자 2026-11-03 "ETF 카드만 크기가 달라") — 칸 수×2 열 격자, 칸 안쪽 여백만큼 양옆을 띄운다
-      <div className={`grid grid-cols-2 sm:grid-cols-4 ${boxes.length === 3 ? "xl:grid-cols-6" : "xl:grid-cols-8"} gap-x-3.5 gap-y-1.5 px-2`}>
-        {etfs.map(sym => { const q = quote(sym); return (
+      <div className={`grid grid-cols-2 sm:grid-cols-4 ${boxes.length === 3 ? "xl:grid-cols-6" : "xl:grid-cols-8"} gap-x-3.5 gap-y-1.5 p-2 pt-3 rounded-lg border border-violet-200 bg-white pg-row`}>
+        {etfS.map(sym => { const q = quote(sym); return (
           <div key={sym} className="relative rounded-lg ring-1 ring-violet-300">
             <span className="absolute -top-1.5 left-1 z-10 px-1 rounded bg-violet-600 text-white text-[9px] font-bold leading-tight">ETF</span>
             <QuoteCard code={sym.slice(0, 6)} name={NAME.get(sym) ?? sym} px={q && q.price > 0 ? q : undefined} reg={q?.reg} dim={dimOf?.(sym)} className="w-full h-[84px]" />
