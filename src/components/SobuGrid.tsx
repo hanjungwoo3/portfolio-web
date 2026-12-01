@@ -142,12 +142,13 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
   const T = cols.reduce((a, c) => a + c, 0);
   // 칸 테두리 2 + 안쪽 여백 16, 칸 안 카드 사이 8, 칸 사이 8 — 이만큼 빼고 T 장으로 나눈다(지수 탭 카드 폭을 넘지는 않게)
   const chrome = nb * 18 + nb * 14 + (T - nb) * 8 + (nb - 1) * 8;   // + 해외·국내 블럭 테두리 2·안쪽 여백 12
+  const band = !!renderCard && !headersOnly;   // 국내·해외 블럭을 칸끼리 같은 줄로(넓은 화면)
   // ETF 줄도 등락률 높은 순(흐린 것은 뒤로)(사용자 2026-12-01 "아래 ETF 도 정렬")
   const etfS = [...(etfs ?? [])].sort((x, y) => (Number(!!dimOf?.(x)) - Number(!!dimOf?.(y))) || ((quote(y)?.pct ?? -Infinity) - (quote(x)?.pct ?? -Infinity)));
   const cw = renderCard ? `min(calc((100cqw + 68px) / 8), calc((100cqw - ${chrome}px) / ${T}))` : undefined;
   return (
     <div className="space-y-2 [container-type:inline-size]" style={cw ? ({ "--cw": cw } as import("react").CSSProperties) : undefined}>
-    <div className={renderCard ? "grid grid-cols-1 md:grid-cols-2 xl:flex xl:items-start gap-2" : `grid grid-cols-1 md:grid-cols-2 ${boxes.length === 3 ? "xl:grid-cols-3" : "xl:grid-cols-4"} gap-2`}>   {/* 칸 수만큼 화면을 나눈다(3단계 업종은 3등분) */}
+    <div className={band ? "grid grid-cols-1 md:grid-cols-2 xl:grid-flow-col xl:auto-cols-max xl:[grid-template-rows:auto_auto_auto] gap-2" : renderCard ? "grid grid-cols-1 md:grid-cols-2 xl:flex xl:items-start gap-2" : `grid grid-cols-1 md:grid-cols-2 ${boxes.length === 3 ? "xl:grid-cols-3" : "xl:grid-cols-4"} gap-2`}>   {/* 칸 수만큼 화면을 나눈다(3단계 업종은 3등분) */}
       {boxes.map((b, bi) => {
         // 평균·▲▼ 은 흐린 종목(장 안 열림·체결 없음 — 값이 지난 정규장) 빼고(사용자 2026-11-03). 다 흐리면(장 마감 뒤) 전부로
         // 해외 평균 — 이 칸의 해외 대장주(미국·일본)(사용자 2026-11-05 "국내·해외 평균 둘 다")
@@ -189,7 +190,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
         // 칸 순서 = 고른 쪽(국내/해외) 큰 숫자 높은 순 — 칸 안 카드 순서와 같은 기준(사용자 2026-12-01 "태양광 ~ 수소 순서도 정렬")
         const boxKey = mkt === "US" ? (ovBig ?? krBig) : (krBig ?? ovBig);
         return { k: boxKey, el: (
-          <div key={b.label} className={`rounded-lg border border-gray-200 bg-gray-50/50 pg-row p-2 ${renderCard ? "xl:shrink-0 min-w-0" : ""}`}>
+          <div key={b.label} className={`rounded-lg border border-gray-200 bg-gray-50/50 pg-row p-2 ${renderCard ? "min-w-0" : ""} ${band ? "xl:grid xl:row-span-3 xl:[grid-template-rows:subgrid] xl:gap-y-0" : ""}`}>
             <div className="flex items-center gap-2 mb-1.5">
               {/* 칸 이름 + 그 아래 📈 비교(사용자 2026-11-17 "비교 버튼을 종목명 아래로") */}
               <div className="shrink-0 flex flex-col items-start gap-0.5">
@@ -235,7 +236,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
               </div>
             )}
             {!headersOnly && (() => {
-              // 해외·국내를 블럭으로 나눈다 — 카드마다 두르던 해외 테두리 대신 블럭 테두리·색(해외 = 노란 배경, 국내 = 흰 배경, 테두리는 둘 다 흰색).
+              // 해외·국내를 블럭으로 나눈다 — 카드마다 두르던 해외 테두리 대신 블럭 테두리·색(고른 쪽 = 노란 배경, 다른 쪽 = 흰 배경 — 사용자 2026-12-01 "국내 기준이면 국내 배경이 노란색").
               //   해외/국내 단추가 국내면 국내 블럭이 위, 해외면 해외 블럭이 위(사용자 2026-12-01)
               const gridCls = `grid grid-cols-2 ${renderCard ? "gap-x-2 gap-y-4 xl:[grid-template-columns:repeat(var(--cols),var(--cw))]" : "gap-1.5"}`;
               const gridSt = renderCard ? ({ "--cols": cols[bi] } as import("react").CSSProperties) : undefined;
@@ -244,12 +245,15 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
               /* 국내 종목은 오늘 등락률 높은 순(사용자 2026-11-02), 흐린 종목은 아래로(2026-11-03), 거래대금 급증 종목은 맨 앞(2026-11-03) */
               const kr = [...b.kr].sort((x, y) => ((hotOf?.(y) ?? 0) - (hotOf?.(x) ?? 0)) || (Number(!!dimOf?.(x)) - Number(!!dimOf?.(y))) || keyOf(y, false) - keyOf(x, false));
               const block = (syms: string[], lead: boolean) => syms.length > 0 && (
-                <div key={lead ? "ov" : "kr"} className={`p-1.5 ${renderCard ? "pt-3" : ""} rounded-xl border pg-mktgroup ${lead ? "bg-yellow-50 border-white" : "bg-white border-white"}`}
+                <div key={lead ? "ov" : "kr"} className={`p-1.5 ${renderCard ? "pt-3" : ""} rounded-xl border pg-mktgroup ${(lead ? mkt === "US" : mkt !== "US") ? "bg-yellow-50 border-white" : "bg-white border-white"}`}
                      title={lead ? "해외 대장주(미국은 간밤, 일본은 지금 장중)" : "국내 종목"}>
                   <div className={gridCls} style={gridSt}>{syms.map(s => card(s))}</div>
                 </div>
               );
               const parts = mkt === "US" ? [block(ov, true), block(kr, false)] : [block(kr, false), block(ov, true)];
+              // 넓은 화면은 칸끼리 같은 줄에 — 국내 블럭끼리·해외 블럭끼리 위 선을 맞춘다(사용자 2026-12-01 "국내·해외·ETF 3개를 같은 라인으로").
+              //   칸 박스가 바깥 격자의 줄(subgrid)을 나눠 쓴다 — 블럭이 없는 칸도 빈 자리를 둬 줄이 밀리지 않게
+              if (band) return <>{parts.map((x, i) => <div key={i} className="pt-1.5">{x || null}</div>)}</>;
               return <div className={`space-y-1.5 ${renderCard ? "pt-1.5" : ""}`}>{parts}</div>;
             })()}
           </div>
