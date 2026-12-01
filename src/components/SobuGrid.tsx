@@ -148,7 +148,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
   const cw = renderCard ? `min(calc((100cqw + 68px) / 8), calc((100cqw - ${chrome}px) / ${T}))` : undefined;
   return (
     <div className="space-y-2 [container-type:inline-size]" style={cw ? ({ "--cw": cw } as import("react").CSSProperties) : undefined}>
-    <div className={band ? "grid grid-cols-1 md:grid-cols-2 xl:grid-flow-col xl:auto-cols-max xl:[grid-template-rows:auto_auto_auto] gap-2" : renderCard ? "grid grid-cols-1 md:grid-cols-2 xl:flex xl:items-start gap-2" : `grid grid-cols-1 md:grid-cols-2 ${boxes.length === 3 ? "xl:grid-cols-3" : "xl:grid-cols-4"} gap-2`}>   {/* 칸 수만큼 화면을 나눈다(3단계 업종은 3등분) */}
+    <div className={band ? "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-none xl:grid-flow-col xl:auto-cols-max xl:[grid-template-rows:auto_auto_auto] gap-2" : renderCard ? "grid grid-cols-1 md:grid-cols-2 xl:flex xl:items-start gap-2" : `grid grid-cols-1 md:grid-cols-2 ${boxes.length === 3 ? "xl:grid-cols-3" : "xl:grid-cols-4"} gap-2`}>   {/* 칸 수만큼 화면을 나눈다(3단계 업종은 3등분) */}
       {boxes.map((b, bi) => {
         // 평균·▲▼ 은 흐린 종목(장 안 열림·체결 없음 — 값이 지난 정규장) 빼고(사용자 2026-11-03). 다 흐리면(장 마감 뒤) 전부로
         // 해외 평균 — 이 칸의 해외 대장주(미국·일본)(사용자 2026-11-05 "국내·해외 평균 둘 다")
@@ -253,8 +253,8 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
               const parts = mkt === "US" ? [block(ov, true), block(kr, false)] : [block(kr, false), block(ov, true)];
               // 넓은 화면은 칸끼리 같은 줄에 — 국내 블럭끼리·해외 블럭끼리 위 선을 맞춘다(사용자 2026-12-01 "국내·해외·ETF 3개를 같은 라인으로").
               //   칸 박스가 바깥 격자의 줄(subgrid)을 나눠 쓴다 — 블럭이 없는 칸도 빈 자리를 둬 줄이 밀리지 않게
-              if (band) return <>{parts.map((x, i) => <div key={i} className="pt-1.5">{x || null}</div>)}</>;
-              return <div className={`space-y-1.5 ${renderCard ? "pt-1.5" : ""}`}>{parts}</div>;
+              if (band) return <>{parts.map((x, i) => <div key={i} className={i ? "mt-1.5 pt-1.5 border-t border-dashed border-gray-300" : "pt-1.5"}>{x || null}</div>)}</>;   {/* 국내·해외 사이 점선(사용자 2026-12-01) */}
+              return <div className={`space-y-1.5 ${renderCard ? "pt-1.5" : ""}`}>{parts[0]}{parts[0] && parts[1] && <div className="border-t border-dashed border-gray-300" />}{parts[1]}</div>;
             })()}
           </div>
         ) };
