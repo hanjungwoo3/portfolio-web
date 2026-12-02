@@ -16,6 +16,19 @@ export const US_SEMI_STOCKS = [
   { ticker: "SKHY", toss: "NAS2607010002", name: "SK하이닉스 ADR", desc: "나스닥 상장 하이닉스 — 간밤 하이닉스 값" },
   { ticker: "ANT", toss: "NAS2611011001", name: "앤트로픽", desc: "AI 모델(Claude) — 반도체 수요 쪽, 2026-11 상장" },
 ] as const;
+/** 반도체 수급(미국) 위 카드 — 체결 칸(넷) 밖 종목, 시세·하루 그래프만. 삼성·하이닉스를 미리 짐작하게 하는 세 갈래(사용자 2026-12-02)
+ *  ① 메모리·생산(같은 업종) ② HBM 사는 쪽(수요) ③ 장비(공장 투자) + 업종 전체 */
+export const US_SEMI_MORE: { sym: string; name: string; g: string; hint: string }[] = [
+  { sym: "SNDK", name: "샌디스크", g: "메모리", hint: "낸드 — 마이크론(D램)과 겹치지 않는 낸드 쪽 신호" },
+  { sym: "TSM", name: "TSMC", g: "생산", hint: "AI 칩 생산·패키징(CoWoS) — HBM 이 GPU 와 붙는 곳" },
+  { sym: "AMD", name: "AMD", g: "HBM 수요", hint: "삼성 HBM 핵심 고객" },
+  { sym: "AVGO", name: "브로드컴", g: "HBM 수요", hint: "구글·메타 맞춤형 AI 칩 — HBM 대량 구매" },
+  { sym: "MRVL", name: "마벨", g: "HBM 수요", hint: "아마존 등 맞춤형 AI 칩" },
+  { sym: "ASML", name: "ASML", g: "장비", hint: "노광 독점 — 삼성·하이닉스 공장 투자 선행" },
+  { sym: "LRCX", name: "램리서치", g: "장비", hint: "식각·증착(메모리 비중 큼) — 한국 장비주와 같이" },
+  { sym: "^SOX", name: "필라델피아 반도체", g: "지수", hint: "필라델피아 반도체 지수(필반) — 뉴스의 '필반 몇 %', 정규장에만 움직임(장 밖 흐름은 SOXX·SOX선물)" },
+  { sym: "SOXX", name: "반도체ETF", g: "업종", hint: "미국 반도체 전체(SOXX, ICE 반도체 지수 — 필반과 비슷하지만 같진 않음) — 데이·프리·애프터에도 거래" },
+];
 
 export interface UsMinute { t: string; buyVol: number; sellVol: number; buyAmt: number; sellAmt: number; close: number; est?: boolean; amt?: number; kis?: boolean }   // kis = 한투 누적으로 정확히 나눈 분   // t = ET "HH:MM", 금액 = 원 · est = 1분봉으로 채운 분(매수·매도 모름, amt = 거래대금)
 export interface UsBig { time: string; side: "BUY" | "SELL"; amt: number; price: number; volume: number }   // time = ET "HH:MM:SS"

@@ -5,9 +5,11 @@
 //     · 코스피 투자자(네이버) 1분 / 선물 투자자(네이버) **20분 지연** / 선물 시세·옵션(한경) 실시간
 //   시세 카드는 지수 탭과 같은 쿼리키(yahoo-batch)라 캐시를 나눠 쓴다.
 //   신호 줄은 **숫자로 확인되는 사실만** — 매수·매도 추천 문장은 쓰지 않는다.
-import { krRegStart, krRegEnd, krSchedule, isKrAfterWindow } from "../lib/format";
+import { krRegStart, krRegEnd, krSchedule, isKrAfterWindow, isMarketOpen } from "../lib/format";
 import { fetchKrRegularPrices } from "../lib/api";
-import { usRegExtOf } from "../lib/avgMarket";
+import { usRegExtOf, comboPct } from "../lib/avgMarket";
+import { US_SEMI_MORE } from "../lib/usTickFlow";
+import { openForeignStockInfo } from "../lib/foreignInfo";
 import { fmtEok } from "../lib/eokFmt";
 import { fetchKisFutQuote, fetchKisFutDay, hasStockFutures, kisFutAvailable, fetchKisViToday, fetchKisKospi200Options, type KisOptionSummary } from "../lib/kisFutures";
 import { ForeignFuturesPanel } from "./ForeignFuturesPanel";
@@ -549,22 +551,8 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
     <div className="flex flex-col gap-1.5 p-2 lg:min-h-[calc(100vh-150px)] text-[12px] bg-gray-50 pg-bg">
       {/* 🔎 시황 분석 — 맨 위(사용자 2026-11-20). 대차·공매도가 삼성·하이닉스 기준이라 반도체 수급에. 종목정보 팝업엔 안 넣음 */}
       {!popup && <MarketPressureCard />}
-      {/* 해외 선물·메모리 현물·미국 반도체 */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-1.5 shrink-0">
-        <ChipBox title="해외 선물 (24h)" items={[
-          ...(["SOX=F", "NQ=F"].map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => ({ k: x.symbol, name: x.symbol === "SOX=F" ? "SOX선물" : "나스닥선물", pct: x.pct }))),
-          ...PERPS.map(([c, n]) => ({ k: c, name: n, pct: (perps?.get(c) as HlPerp | undefined)?.changePct })),
-        ]} />
-        <ChipBox title="메모리 현물" items={MEM_ROW.map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => {
-          const e = usRegExtOf(x.symbol, x);   // DRAM ETF(미국 상장)만 해당 — 현물 가격은 null
-          return e && Math.abs(e.aft) >= 0.005 ? { k: x.symbol, name: x.name.replace(/\(.*\)/, ""), pct: e.aft, reg: e.reg } : { k: x.symbol, name: x.name.replace(/\(.*\)/, ""), pct: x.symbol === "DRAM" ? (x.regularPct ?? x.pct) : x.pct };
-        })} />
-        {/* 장 밖이면 애프터·프리 %(정규장 종가 대비)를 크게, 정규장은 ( ) 안에(사용자 2026-11-12 "여기 애프터도 넣자, 정규장을 () 안에") */}
-        <ChipBox title="미국 반도체 (간밤)" items={US_ROW.map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => {
-          const e = usRegExtOf(x.symbol, x);
-          return e && Math.abs(e.aft) >= 0.005 ? { k: x.symbol, name: x.name.replace(/\(.*\)/, ""), pct: e.aft, reg: e.reg } : { k: x.symbol, name: x.name.replace(/\(.*\)/, ""), pct: x.regularPct ?? x.pct };
-        })} />
-      </div>
+      {/* 해외 선물·메모리 현물·미국 반도체 — 미국 탭도 같은 줄(SemiChipRow) */}
+      <SemiChipRow quotes={quotes} perps={perps} />
       {/* ① 시세 */}
       <div className="grid grid-cols-2 lg:grid-cols-9 gap-1.5 auto-rows-[118px] shrink-0">
         {stocks.map(s => {
@@ -673,7 +661,8 @@ function StockFutCard({ code, spot, dim }: { code: string; spot?: number; dim?: 
                                                             width={300} height={70} className="w-full h-full" strokeWidth={1.2} />} />;
 }
 
-function Card({ title, price, pct, sub, subHint, chart, unit, dim: dimIn, breadth, onTitle, krCode }: {
+function Card({ title, price, pct, sub, subHint, chart, unit, dim: dimIn, breadth, onTitle, krCode, tag }: {
+  tag?: { reg: number; ext: number; label: string; hint: string };   // 미국 종목 정규장 밖 — 정규·데이/프리/애프터 꼬리표(krCode 와 같은 모양)
   krCode?: string;   // 국내 종목 — 정규장 뒤엔 정규·애프터 노란 꼬리표(큰 % 는 어제 종가 대비 = 통합)
   onTitle?: () => void;   // 이름을 누르면(사용자 2026-11-24 "종목명 클릭되게") — 종목 = 종목정보 창, 지수·ETF·선물 = 토스 페이지
   title: string; price?: number; pct?: number; sub?: string; chart?: React.ReactNode; unit?: string;
@@ -682,7 +671,8 @@ function Card({ title, price, pct, sub, subHint, chart, unit, dim: dimIn, breadt
   dim?: boolean;   // 거래 시간이 아니면 흐리게(지수 탭 카드와 같은 '쉬는 중' 표시, 사용자 요청)
 }) {
   const dim = dimIn && getDimSleepingEnabled();   // 설정 "장 마감 시 종목 흐리게" 를 따른다(사용자 지적 2026-10-23)
-  const split = useKrRegSplit(krCode, price);
+  const krS = useKrRegSplit(krCode, price);
+  const split = tag ?? (krS ? { reg: krS.reg, ext: krS.ext, label: "애프터", hint: `정규 = 15:30 정규장 종가 ${Math.round(krS.regPx).toLocaleString()}원·등락 · 애프터 = 그 뒤 움직임(NXT) · 큰 % = 어제 종가 대비(통합)` } : null);
   return (
     <div className={`pg-card relative rounded-lg border border-gray-200 ${split ? "" : "overflow-hidden"} ${dim ? "bg-gray-50 opacity-60 grayscale-[60%]" : "bg-white"}`}
          title={dim ? "지금은 거래 시간이 아닙니다" : undefined}>
@@ -704,9 +694,9 @@ function Card({ title, price, pct, sub, subHint, chart, unit, dim: dimIn, breadt
         </div>
         {split && (
           <div className="absolute -top-2 right-1 z-20 inline-flex items-center gap-1 px-1 py-px rounded border border-yellow-400/60 bg-yellow-50 text-[10px] leading-tight tabular-nums whitespace-nowrap"
-               title={`정규 = 15:30 정규장 종가 ${Math.round(split.regPx).toLocaleString()}원·등락 · 애프터 = 그 뒤 움직임(NXT) · 큰 % = 어제 종가 대비(통합)`}>
+               title={split.hint}>
             <span className="text-gray-500">정규</span><b className={up(split.reg)}>{sgn2(split.reg)}</b>
-            <AftBadge ext={split.ext} />
+            <AftBadge ext={split.ext} label={split.label} />
           </div>
         )}
         {sub && <div className={`text-[10.5px] text-gray-500 tabular-nums leading-tight ${subHint ? "cursor-help pointer-events-auto" : ""}`} title={subHint}>{sub}</div>}
@@ -761,8 +751,32 @@ function useKrRegSplit(code: string | undefined, nowPx: number | undefined) {
     ? { reg: kr.regularPct, regPx: kr.regularPrice, ext: (nowPx / kr.regularPrice - 1) * 100 } : null;
 }
 const sgn2 = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
-function AftBadge({ ext }: { ext: number }) {
-  return <span className={`px-1 rounded text-white font-bold ${ext > 0 ? "bg-rose-500" : ext < 0 ? "bg-blue-500" : "bg-gray-400"}`}>애프터 {sgn2(ext)}</span>;
+function AftBadge({ ext, label = "애프터" }: { ext: number; label?: string }) {
+  return <span className={`px-1 rounded text-white font-bold ${ext > 0 ? "bg-rose-500" : ext < 0 ? "bg-blue-500" : "bg-gray-400"}`}>{label} {sgn2(ext)}</span>;
+}
+
+/** 반도체 수급(미국) — 체결 칸 밖 미국 종목 카드(국내 삼성전자 카드 꼴). 야후 묶음 1콜 + 하루 그래프 1콜(사용자 2026-12-02 "아래 삼성전자처럼") */
+export function UsSemiMoreCards() {
+  const syms = US_SEMI_MORE.map(x => x.sym);
+  const qq = useQuery({ queryKey: ["us-semi-more"], queryFn: () => fetchYahooBatch(US_SEMI_MORE.map(x => ({ symbol: x.sym, name: x.name }))), refetchInterval: 60_000, staleTime: 30_000, retry: 1 });
+  const sp = useQuery({ queryKey: ["us-semi-more-spark"], queryFn: () => fetchYahooSparkDay(syms), refetchInterval: 5 * 60_000, staleTime: 4 * 60_000, retry: 1 });
+  const open = isMarketOpen("US_INDEX");
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-x-1.5 gap-y-3 pt-1.5 auto-rows-[118px] shrink-0">
+      {US_SEMI_MORE.map(x => {
+        const q = qq.data?.get(x.sym);
+        const e = q ? usRegExtOf(x.sym, q) : null;
+        const ext = e && Math.abs(e.aft) >= 0.005 ? e : null;
+        const pct = ext ? comboPct(ext.reg, ext.aft) : q ? (q.regularPct ?? q.pct) : undefined;
+        const s = sp.data?.get(x.sym);
+        return <Card key={x.sym} title={`${x.name}`} price={ext ? ext.price : q?.price} pct={pct} unit={x.sym.startsWith("^") ? undefined : "$"} dim={!open && !ext}
+                     onTitle={x.sym.startsWith("^") ? undefined : () => openForeignStockInfo(x.sym, x.name)}
+                     sub={`${x.g} · ${x.sym}`} subHint={x.hint}
+                     tag={ext ? { reg: ext.reg, ext: ext.aft, label: ext.ses, hint: `정규 = 최근 정규장 종가 $${ext.regPrice.toFixed(2)}·등락 · ${ext.ses} = 그 뒤 움직임 · 큰 % = 전날 정규장 종가 대비(통합)` } : undefined}
+                     chart={s && s.closes.length > 1 ? <SparkBg sp={s} base={q?.prevClose} /> : undefined} />;
+      })}
+    </div>
+  );
 }
 
 function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price, link, kospi, kospiBase, code, short }: { short?: { date: string; ratio: number }[]; code?: string; name: string; flow: TickFlow; day?: DayStrength; onTitle?: () => void; base?: number; prog?: ProgPt[]; inv?: Investor; price?: number; link?: TickLink; kospi?: { t: string; v: number }[]; kospiBase?: number }) {   // kospi = 배경 코스피 1분   // inv = 오늘 투자자 잠정치(토스)   // prog = 오늘 프로그램 누적(억원, 한투)   // base = 어제 종가(가격 글자 옆 등락률)
@@ -1698,5 +1712,34 @@ function InvTable({ inv, price }: { inv: Investor; price?: number }) {
       {row("개인", indiv, est ? "(추정)" : "")}
       {INV_ROWS.map(([lb, k]) => row(lb, Number(inv[k]) || 0))}
     </div>
+  );
+}
+
+/** 해외 선물(24h)·메모리 현물·미국 반도체(간밤) 칩 세 상자 — 국내·미국 반도체 수급 탭 공용(사용자 2026-12-02 "그대로 넣고").
+ *  quotes·perps 를 안 주면 스스로 받는다(지수 탭과 같은 캐시 키) */
+export function SemiChipRow({ quotes: qIn, perps: pIn }: { quotes?: Map<string, UsIndex>; perps?: Map<string, unknown> } = {}) {
+  const REFRESH_MS = useAdaptiveRefreshMs(5_000);
+  const yahooSymbols = allYahooSymbols();
+  const own = useQuery({ queryKey: ["yahoo-batch", yahooSymbols.length], queryFn: () => fetchYahooBatch(yahooSymbols), refetchInterval: REFRESH_MS, enabled: !qIn });
+  const ownP = useQuery({ queryKey: ["hl-xyz-perps"], queryFn: fetchHlXyzPerps, refetchInterval: useAdaptiveRefreshMs(15_000), staleTime: 5_000, enabled: !pIn });
+  const quotes = qIn ?? own.data;
+  const perps = (pIn ?? ownP.data) as Map<string, unknown> | undefined;
+  const q = (s: string) => quotes?.get(s);
+  return (
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-1.5 shrink-0">
+        <ChipBox title="해외 선물 (24h)" items={[
+          ...(["SOX=F", "NQ=F"].map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => ({ k: x.symbol, name: x.symbol === "SOX=F" ? "SOX선물" : "나스닥선물", pct: x.pct }))),
+          ...PERPS.map(([c, n]) => ({ k: c, name: n, pct: (perps?.get(c) as HlPerp | undefined)?.changePct })),
+        ]} />
+        <ChipBox title="메모리 현물" items={MEM_ROW.map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => {
+          const e = usRegExtOf(x.symbol, x);   // DRAM ETF(미국 상장)만 해당 — 현물 가격은 null
+          return e && Math.abs(e.aft) >= 0.005 ? { k: x.symbol, name: x.name.replace(/\(.*\)/, ""), pct: e.aft, reg: e.reg } : { k: x.symbol, name: x.name.replace(/\(.*\)/, ""), pct: x.symbol === "DRAM" ? (x.regularPct ?? x.pct) : x.pct };
+        })} />
+        {/* 장 밖이면 애프터·프리 %(정규장 종가 대비)를 크게, 정규장은 ( ) 안에(사용자 2026-11-12 "여기 애프터도 넣자, 정규장을 () 안에") */}
+        <ChipBox title="미국 반도체 (간밤)" items={US_ROW.map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => {
+          const e = usRegExtOf(x.symbol, x);
+          return e && Math.abs(e.aft) >= 0.005 ? { k: x.symbol, name: x.name.replace(/\(.*\)/, ""), pct: e.aft, reg: e.reg } : { k: x.symbol, name: x.name.replace(/\(.*\)/, ""), pct: x.regularPct ?? x.pct };
+        })} />
+      </div>
   );
 }

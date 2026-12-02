@@ -7,6 +7,7 @@ import { useQuery, useQueries } from "@tanstack/react-query";
 import { fetchTossUs5mHours, fetchYahooBatch } from "../lib/api";
 import { isMarketOpen } from "../lib/format";
 import { usSessionLabel, comboPct } from "../lib/avgMarket";
+import { SemiChipRow, UsSemiMoreCards } from "./SemiDashTab";
 import { useUsTickFlow, etToKst, etNow, US_SEMI_STOCKS, type UsTickFlow } from "../lib/usTickFlow";
 import { bigThreshold, wonStep } from "../lib/useTickFlow";
 import { useSeohak } from "../lib/seohak";
@@ -132,6 +133,11 @@ export function UsSemiDashTab() {
       <div className="text-[11.5px] text-gray-600 leading-snug">
         미국은 외국인·기관·개인 수급을 공개하지 않습니다. 대신 <b>체결이 매수 쪽(빨강)으로 많이 붙나 매도 쪽(파랑)으로 붙나</b>,
         <b> 공매도로 보고된 거래 비중</b>, <b>한국 개인(서학개미) 보유</b>를 봅니다. 정규장은 한국 시각 {etToKst("09:30", kd)}~{etToKst("16:00", kd)}.
+      </div>
+      {/* 국내 탭과 같은 글자 크기(12px) — 바깥이 기본 14px 라 칩·카드 글자가 컸다(사용자 2026-12-02 "폰트가 왜 이래") */}
+      <div className="flex flex-col gap-1.5 text-[12px]">
+        <SemiChipRow />
+        <UsSemiMoreCards />
       </div>
       <div className="flex items-center gap-2 text-[11px] text-gray-500">
         <b className="text-gray-700">그래프 {viewS ? `${spanLabel}${view.end ? ` · ${kstLabel(vT1, true)}까지` : " · 지금까지"}` : autoLabel}</b>
