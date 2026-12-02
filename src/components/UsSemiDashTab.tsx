@@ -4,7 +4,9 @@
 //   체결: 토스 ticks 5초(화면을 켠 동안만 쌓인다, lib/usTickFlow) · 공매도: 크롤러 us-short-volume.json(매일 06:00 KST) · 서학개미: seohak.json
 import { useEffect, useId, useRef, useState } from "react";
 import { useQuery, useQueries } from "@tanstack/react-query";
-import { fetchTossUs5mHours } from "../lib/api";
+import { fetchTossUs5mHours, fetchYahooBatch } from "../lib/api";
+import { isMarketOpen } from "../lib/format";
+import { usSessionLabel, comboPct } from "../lib/avgMarket";
 import { useUsTickFlow, etToKst, etNow, US_SEMI_STOCKS, type UsTickFlow } from "../lib/usTickFlow";
 import { bigThreshold, wonStep } from "../lib/useTickFlow";
 import { useSeohak } from "../lib/seohak";
@@ -187,7 +189,14 @@ function StockPanel({ s, inInfo, flow, kd, pastName, shortDays, hold, holdDate, 
   // 미국 자정이 지나면 오늘 체결 통이 비어 값이 없다 — 마지막 봉 값·기준으로(장 마감 뒤 화면, 사용자 2026-11-21)
   const lastPx = price48?.[price48.length - 1];
   const pxNow = flow.price ?? lastPx?.close, pxBase = flow.base ?? lastPx?.base;
-  const pct = pxNow && pxBase ? (pxNow / pxBase - 1) * 100 : undefined;
+  const pct0 = pxNow && pxBase ? (pxNow / pxBase - 1) * 100 : undefined;
+  // 정규장 밖(데이·프리·애프터) — 보유 카드처럼 정규장 종가·등락은 노란 꼬리표, 큰 % 는 통합(전날 정규장 종가 대비)(사용자 2026-12-02 "여기도 정규장/데이 구분")
+  const offReg = !isMarketOpen("US_INDEX");
+  const yq = useQuery({ queryKey: ["us-reg-close", s.ticker], queryFn: () => fetchYahooBatch([{ symbol: s.ticker, name: s.ticker }]).then(m => m.get(s.ticker) ?? null), enabled: offReg, staleTime: 10 * 60_000, retry: 1 });
+  const rq = yq.data, regPx = rq?.regularPrice, regPct = rq?.regularPct;
+  const split = offReg && pxNow && regPx && regPx > 0 && regPct != null && Math.abs(pxNow / regPx - 1) < 0.15
+    ? { reg: regPct, ext: (pxNow / regPx - 1) * 100, regPx, ses: usSessionLabel() } : null;
+  const pct = split ? comboPct(split.reg, split.ext) : pct0;
   const bigMin = bigThreshold(flow.big);   // 그 이상이 5건 넘게 쌓이는 가장 높은 단계(국내와 같은 규칙)
   const bigs = flow.big.filter(b => b.amt >= bigMin).slice(0, 30);
   return (
@@ -204,6 +213,15 @@ function StockPanel({ s, inInfo, flow, kd, pastName, shortDays, hold, holdDate, 
         {pxNow != null && <b className="text-lg tabular-nums">${pxNow.toFixed(2)}</b>}
         {pct != null && <b className={`text-sm tabular-nums ${tone(pct)}`}>{pct >= 0 ? "+" : ""}{pct.toFixed(2)}%</b>}
         {flow.priceKrw ? <span className="text-[11px] text-gray-400 tabular-nums">{Math.round(flow.priceKrw).toLocaleString()}원</span> : null}
+        {split && (
+          <span className="self-center inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-yellow-400/60 bg-yellow-50 text-[11px] leading-tight whitespace-nowrap"
+                title={`큰 % = 전날 정규장 종가 대비(정규 + ${split.ses}) · 정규 = 최근 정규장 등락 · ${split.ses} = 정규장 종가 뒤 움직임`}>
+            <span className="text-gray-500">정규 마감</span>
+            <span className="text-gray-800 tabular-nums">${split.regPx.toFixed(2)}</span>
+            <b className={`tabular-nums ${tone(split.reg)}`}>{split.reg >= 0 ? "+" : ""}{split.reg.toFixed(2)}%</b>
+            <span className={`px-1 rounded text-white font-bold tabular-nums ${split.ext > 0 ? "bg-rose-500" : split.ext < 0 ? "bg-blue-500" : "bg-gray-400"}`}>{split.ses} {split.ext >= 0 ? "+" : ""}{split.ext.toFixed(2)}%</span>
+          </span>
+        )}
         <span className="ml-auto text-[11px] text-gray-500 truncate">{s.desc}</span>
       </div>
       {/* 오늘 체결 요약 */}

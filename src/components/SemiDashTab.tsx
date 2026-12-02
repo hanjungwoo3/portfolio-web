@@ -5,7 +5,8 @@
 //     · 코스피 투자자(네이버) 1분 / 선물 투자자(네이버) **20분 지연** / 선물 시세·옵션(한경) 실시간
 //   시세 카드는 지수 탭과 같은 쿼리키(yahoo-batch)라 캐시를 나눠 쓴다.
 //   신호 줄은 **숫자로 확인되는 사실만** — 매수·매도 추천 문장은 쓰지 않는다.
-import { krRegStart, krRegEnd, krSchedule } from "../lib/format";
+import { krRegStart, krRegEnd, krSchedule, isKrAfterWindow } from "../lib/format";
+import { fetchKrRegularPrices } from "../lib/api";
 import { usRegExtOf } from "../lib/avgMarket";
 import { fmtEok } from "../lib/eokFmt";
 import { fetchKisFutQuote, fetchKisFutDay, hasStockFutures, kisFutAvailable, fetchKisViToday, fetchKisKospi200Options, type KisOptionSummary } from "../lib/kisFutures";
@@ -509,7 +510,7 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
         {/* 원달러 환율 카드는 뺐다 — 선물 칸이 좁아 가격이 줄넘김(사용자 2026-11-02 "좁으면 원달러 환율 삭제") */}
         {/* 선물 칸 — 주식선물이 걸린 종목(201개)이고 앱에서 한국투자 연동이 켜졌을 때만, 종목 카드 바로 옆(사용자 2026-11-02) */}
         <div className={`grid grid-cols-3 gap-1.5 auto-rows-[118px] shrink-0 ${futOn ? "lg:grid-cols-[1.4fr_repeat(8,minmax(0,1fr))]" : "lg:grid-cols-[1.4fr_repeat(7,minmax(0,1fr))]"}`}>
-          <Card title={s0.name} price={qq?.price} pct={qq?.pct} unit="원" dim={!openStock} onTitle={() => openStockInfo(s0.code, s0.name)}
+          <Card title={s0.name} price={qq?.price} pct={qq?.pct} unit="원" krCode={s0.code} dim={!openStock} onTitle={() => openStockInfo(s0.code, s0.name)}
                 chart={histKr(s0.code) ?? <KrDaySparkline code={s0.code} fallback={[]} live={qq?.price} width={300} height={70} className="w-full h-full" volume />} />
           {futOn && <StockFutCard code={s0.code} spot={qq?.price} dim={!openStock} />}
           {marketCards}
@@ -568,7 +569,7 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
       <div className="grid grid-cols-2 lg:grid-cols-9 gap-1.5 auto-rows-[118px] shrink-0">
         {stocks.map(s => {
           const qq = sq(s.code);
-          return <Card key={s.code} title={s.name} price={qq?.price} pct={qq?.pct} unit="원" dim={!openStock} onTitle={() => openStockInfo(s.code, s.name)}
+          return <Card key={s.code} title={s.name} price={qq?.price} pct={qq?.pct} unit="원" krCode={s.code} dim={!openStock} onTitle={() => openStockInfo(s.code, s.name)}
                        chart={histKr(s.code) ?? <KrDaySparkline code={s.code} fallback={[]} live={qq?.price} width={300} height={70} className="w-full h-full" volume />} />;
         })}
         {marketCards}
@@ -672,7 +673,8 @@ function StockFutCard({ code, spot, dim }: { code: string; spot?: number; dim?: 
                                                             width={300} height={70} className="w-full h-full" strokeWidth={1.2} />} />;
 }
 
-function Card({ title, price, pct, sub, subHint, chart, unit, dim: dimIn, breadth, onTitle }: {
+function Card({ title, price, pct, sub, subHint, chart, unit, dim: dimIn, breadth, onTitle, krCode }: {
+  krCode?: string;   // 국내 종목 — 정규장 뒤엔 정규·애프터 노란 꼬리표(큰 % 는 어제 종가 대비 = 통합)
   onTitle?: () => void;   // 이름을 누르면(사용자 2026-11-24 "종목명 클릭되게") — 종목 = 종목정보 창, 지수·ETF·선물 = 토스 페이지
   title: string; price?: number; pct?: number; sub?: string; chart?: React.ReactNode; unit?: string;
   subHint?: string;   // 아래 작은 줄 툴팁(베이시스 설명 등)
@@ -680,10 +682,11 @@ function Card({ title, price, pct, sub, subHint, chart, unit, dim: dimIn, breadt
   dim?: boolean;   // 거래 시간이 아니면 흐리게(지수 탭 카드와 같은 '쉬는 중' 표시, 사용자 요청)
 }) {
   const dim = dimIn && getDimSleepingEnabled();   // 설정 "장 마감 시 종목 흐리게" 를 따른다(사용자 지적 2026-10-23)
+  const split = useKrRegSplit(krCode, price);
   return (
-    <div className={`pg-card relative rounded-lg border border-gray-200 overflow-hidden ${dim ? "bg-gray-50 opacity-60 grayscale-[60%]" : "bg-white"}`}
+    <div className={`pg-card relative rounded-lg border border-gray-200 ${split ? "" : "overflow-hidden"} ${dim ? "bg-gray-50 opacity-60 grayscale-[60%]" : "bg-white"}`}
          title={dim ? "지금은 거래 시간이 아닙니다" : undefined}>
-      <div className="absolute inset-x-0 bottom-0 top-[40%] pointer-events-none">{chart}</div>
+      <div className="absolute inset-x-0 bottom-0 top-[40%] pointer-events-none overflow-hidden rounded-b-lg">{chart}</div>
       <div className="relative px-2 pt-1.5">
         {/* 제목 + 오른쪽 위 오른·내린 수 — 한 줄 안에서 나눠 가진다(겹쳐 가리지 않게, 사용자 2026-11-13 "가려져서") */}
         <div className="flex items-center gap-1 min-w-0">
@@ -699,6 +702,13 @@ function Card({ title, price, pct, sub, subHint, chart, unit, dim: dimIn, breadt
           <span className={`text-[22px] leading-tight font-extrabold tabular-nums ${up(pct ?? 0)}`}>{pct != null ? `${sgn(pct)}%` : "-"}</span>
           <span className={`text-[12px] font-semibold tabular-nums ${up(pct ?? 0)}`}>{price != null ? fmtP(price) : "-"}{unit && price != null ? <span className="text-[10px]">{unit}</span> : null}</span>
         </div>
+        {split && (
+          <div className="absolute -top-2 right-1 z-20 inline-flex items-center gap-1 px-1 py-px rounded border border-yellow-400/60 bg-yellow-50 text-[10px] leading-tight tabular-nums whitespace-nowrap"
+               title={`정규 = 15:30 정규장 종가 ${Math.round(split.regPx).toLocaleString()}원·등락 · 애프터 = 그 뒤 움직임(NXT) · 큰 % = 어제 종가 대비(통합)`}>
+            <span className="text-gray-500">정규</span><b className={up(split.reg)}>{sgn2(split.reg)}</b>
+            <AftBadge ext={split.ext} />
+          </div>
+        )}
         {sub && <div className={`text-[10.5px] text-gray-500 tabular-nums leading-tight ${subHint ? "cursor-help pointer-events-auto" : ""}`} title={subHint}>{sub}</div>}
       </div>
     </div>
@@ -740,6 +750,19 @@ function CreditLine({ code }: { code: string }) {
       <span className="whitespace-nowrap"><span className="text-gray-500">잔고</span> <b className="text-gray-800">{wonAmt(d.rmndAmt)}</b> <span className="text-[10.5px] text-gray-400">({d.rmndRate.toFixed(2)}%)</span></span>
     </div>
   );
+}
+
+/** 국내 종목 정규장 뒤(15:30~다음 장 전) — 정규장 종가·등락 + 애프터(정규장 종가 뒤 움직임). 야후 15:30 종가로 확인될 때만(사용자 2026-12-02 "국내에도") */
+function useKrRegSplit(code: string | undefined, nowPx: number | undefined) {
+  const on = !!code && isKrAfterWindow();
+  const q = useQuery({ queryKey: ["kr-reg-close", code], queryFn: () => fetchKrRegularPrices([code!]).then(m => m.get(code!) ?? null), enabled: on, staleTime: 10 * 60_000, retry: 1 });
+  const kr = q.data;
+  return on && kr?.fromYahoo && kr.regularPrice > 0 && nowPx && Math.abs(nowPx / kr.regularPrice - 1) < 0.15
+    ? { reg: kr.regularPct, regPx: kr.regularPrice, ext: (nowPx / kr.regularPrice - 1) * 100 } : null;
+}
+const sgn2 = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
+function AftBadge({ ext }: { ext: number }) {
+  return <span className={`px-1 rounded text-white font-bold ${ext > 0 ? "bg-rose-500" : ext < 0 ? "bg-blue-500" : "bg-gray-400"}`}>애프터 {sgn2(ext)}</span>;
 }
 
 function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price, link, kospi, kospiBase, code, short }: { short?: { date: string; ratio: number }[]; code?: string; name: string; flow: TickFlow; day?: DayStrength; onTitle?: () => void; base?: number; prog?: ProgPt[]; inv?: Investor; price?: number; link?: TickLink; kospi?: { t: string; v: number }[]; kospiBase?: number }) {   // kospi = 배경 코스피 1분   // inv = 오늘 투자자 잠정치(토스)   // prog = 오늘 프로그램 누적(억원, 한투)   // base = 어제 종가(가격 글자 옆 등락률)
@@ -919,6 +942,10 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
   const mid = H / 2;
   const st1 = strength(ms, 1), st5 = strength(ms, 5), stAll = strength(ms);
   const bigThr = bigThreshold(flow.big);
+  // 정규장 뒤(15:30~다음 장 전) — 미국 카드처럼 정규장 종가·등락은 노란 꼬리표, 애프터 = 정규장 종가 뒤 움직임, 큰 % = 어제 종가 대비 통합(사용자 2026-12-02 "국내에도")
+  const nowPx = price ?? ms[ms.length - 1]?.close;
+  const krSplit = useKrRegSplit(code, nowPx);
+  const sumPct = krSplit && base && base > 0 && nowPx ? (nowPx / base - 1) * 100 : null;
   return (
     // min-w-0·overflow-hidden — 긴 숫자 줄이 칸을 화면보다 넓게 밀어 그래프가 잘렸다(모바일, 사용자 2026-11-13 "그래프 가로 길이도 화면에 맞춰")
     <div className="pg-card rounded-lg border border-gray-200 bg-white p-2 flex flex-col min-h-0 min-w-0 overflow-hidden">
@@ -926,6 +953,19 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
         {onTitle
           ? <button onClick={onTitle} title="크게 보기(팝업)" className="font-bold text-gray-800 hover:text-blue-700 hover:underline">{name} 실시간 체결 ⤢</button>
           : <span className="font-bold text-gray-800">{name} 실시간 체결</span>}
+        {krSplit && nowPx && (
+          <span className="self-center inline-flex items-center gap-1.5 text-[11px] whitespace-nowrap tabular-nums">
+            <b className="text-gray-800 text-[13px]">{Math.round(nowPx).toLocaleString()}</b>
+            {sumPct != null && <b className={`text-[13px] ${up(sumPct)}`} title="어제 종가 대비(정규 + 애프터)">{sumPct >= 0 ? "+" : ""}{sumPct.toFixed(2)}%</b>}
+            <span className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-yellow-400/60 bg-yellow-50 leading-tight"
+                  title="정규 = 15:30 정규장 종가·등락 · 애프터 = 정규장 종가 뒤 움직임(NXT)">
+              <span className="text-gray-500">정규 마감</span>
+              <span className="text-gray-800">{Math.round(krSplit.regPx).toLocaleString()}</span>
+              <b className={up(krSplit.reg)}>{krSplit.reg >= 0 ? "+" : ""}{krSplit.reg.toFixed(2)}%</b>
+              <AftBadge ext={krSplit.ext} />
+            </span>
+          </span>
+        )}
         <span className="text-[11px] text-gray-400">{flow.prevDay ? <b className="text-amber-600">{+flow.prevDay.slice(5, 7)}/{+flow.prevDay.slice(8, 10)} 기록 · 장 마감{flow.prevTicks ? "(그날 앱이 쌓은 체결 포함)" : "(1분봉만, 매수·매도 모름)"} </b> : null}{flow.since ? `${flow.since.slice(0, 5)}부터 · ${flow.last}` : flow.prevDay ? "" : "모으는 중…"}{flow.gaps ? ` · 빈 구간 ${flow.gaps}` : ""}{code && lsLastFail(`semi_tickflow_${code}`) ? <b className="text-rose-600" title={lsLastFail(`semi_tickflow_${code}`)}> · ⚠️ 체결 저장 실패(저장 공간 가득) — 새로고침하면 사라짐</b> : null}{flow.error ? ` · ⚠️ ${flow.error}` : ""}</span>
         {/* 기간 단추는 뺐다 — 휠·두 손가락으로 확대·축소, 두 번 클릭 = 하루 전체(사용자 2026-11-24 "버튼은 미국/국내 다 없애") */}
         {vis != null && <button type="button" onClick={() => { stick.current = true; setVis(null); }} className="text-[10.5px] text-gray-500 border border-gray-300 rounded px-1 hover:bg-gray-50" title="하루 전체를 한 화면으로">{vis}분 보기 · 전체로</button>}
