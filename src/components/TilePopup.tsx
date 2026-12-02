@@ -40,7 +40,7 @@ function TilePopup({ req: req0, onClose }: { req: TilePopupReq; onClose: () => v
     const hasReg = i.reg != null;
     // dim = 업종 표와 같은 흐림 판정(막대 회색)
     return { code, name: i.name, kr: !!k, lead: !k, dim: !!i.dim, ext: hasReg ? (i.aft ?? 0) : null, extLabel: i.ses,   // 정규장 값은 있는데 장외 값이 없으면 = 장외에서 안 움직였다 → 0(타일에 '변동 없음', 사용자 2026-11-27)
-             pct: hasReg ? i.reg! : p ? (dayChangePct(p) ?? i.pct ?? null) : (i.pct ?? null), price: p?.price ?? i.price ?? null, yen: !p && /\.T$/.test(i.sym), cap: tv ? (tv.marketCap || tv.aum) : undefined, logoid: tv?.logoid };
+             pct: hasReg ? i.reg! : p ? (dayChangePct(p) ?? i.pct ?? null) : (i.pct ?? null), price: p?.price ?? i.price ?? null, yen: !p && /\.T$/.test(i.sym), cap: tv ? (tv.marketCap || tv.aum) : undefined, logoid: tv?.logoid, vol: (k && p && p.volume > 0 ? p.volume : tv?.volume) || undefined, amt: (k && p && p.volume > 0 && p.price > 0 ? p.volume * p.price : tv?.valueTraded) || undefined };
   });
   return (
     <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/40 sm:p-4" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>

@@ -6,7 +6,7 @@ import { heatmapLogoUrl } from "../lib/api";
 import { openStockInfo } from "../lib/tickPopup";
 import { openTossStock } from "../lib/toss";
 import { canForeignInfo, openForeignStockInfo } from "../lib/foreignInfo";
-import { pickPct, type PctView } from "../lib/avgMarket";
+import { pickPct, comboPct, type PctView } from "../lib/avgMarket";
 
 export interface Tile {
   code: string; name: string;
@@ -19,6 +19,8 @@ export interface Tile {
   dim?: boolean;               // 흐림(장 안 열림·체결 멈춤)
   ext?: number | null;         // 정규장 뒤(프리·애프터·NXT) 정규장 종가 대비 % — 있으면 등락률 아래 꼬리표
   extLabel?: string;           // 그 구간 이름(애프터·프리·데이…)
+  vol?: number;                // 오늘 거래량(주)
+  amt?: number;                // 오늘 거래대금(국내 원 · 해외 달러)
   lead?: boolean;              // 해외 대장주 — 따로 묶고 보라 테두리(업종 카드와 같은 표시, 사용자 2026-11-10 "해외는 별도로, 테두리")
 }
 
@@ -26,6 +28,10 @@ const capText = (v: number | undefined, kr: boolean) => !v ? "" : kr
   ? (v >= 1e12 ? `${(v / 1e12).toFixed(v >= 1e14 ? 0 : 1)}조` : `${Math.round(v / 1e8).toLocaleString()}억`)
   : (v >= 1e12 ? `$${(v / 1e12).toFixed(1)}T` : `$${Math.round(v / 1e9)}B`);
 
+const volText = (v?: number) => !v ? "" : v >= 1e8 ? `${(v / 1e8).toFixed(1)}억주` : v >= 1e4 ? `${Math.round(v / 1e4).toLocaleString()}만주` : `${Math.round(v).toLocaleString()}주`;
+const amtText = (v: number | undefined, kr: boolean) => !v ? "" : kr
+  ? (v >= 1e12 ? `${(v / 1e12).toFixed(1)}조` : `${Math.round(v / 1e8).toLocaleString()}억`)
+  : (v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : `$${Math.round(v / 1e6)}M`);
 /** 타일 누름 기본 — 국내 = 종목정보, 미국·일본 = 해외 종목정보 창(사용자 2026-11-27), 그 밖 = 토스·야후 */
 const openTileDefault = (t: Tile) => (t.kr ? openStockInfo(t.code, t.name) : canForeignInfo(t.code) ? openForeignStockInfo(t.code, t.name) : openTossStock(t.code));
 export type TileSort = "cap" | "pct";
@@ -96,7 +102,7 @@ export function HeatTiles({ tiles, limit, cols = "grid-cols-2 sm:grid-cols-4 lg:
       {(() => {
         const leads = sorted.filter(t => t.lead), rest = sorted.filter(t => !t.lead);
         const grid = (ts: Tile[]) => (
-          <div className={`grid ${cols} gap-1.5`}>
+          <div className={`grid ${cols} ${ts.some(t => t.ext != null) ? "gap-x-1.5 gap-y-3 pt-1.5" : "gap-1.5"}`}>
             {ts.slice(0, limit ?? ts.length).map(tile)}
           </div>
         );
@@ -118,36 +124,42 @@ export function TileCard({ t, onOpen, className = "", view = "ext" }: { t: Tile;
 
     // 장외(프리·애프터·NXT)면 업종 한눈에처럼 — 위에 '정규 x%' 작게, 아래 그 구간 % 크게(사용자 2026-11-12 "정규장에 배경을… 이렇게 하던지")
     const ext = extOf(t), pct = shownPct(t, view), reg = ext != null ? t.pct : null, flat = ext != null && Math.abs(ext) < 0.005;
-    const alt = reg != null && view !== "ext";   // 정규·통합을 크게 — 작은 줄은 장외(정규 크게) / 정규·장외(통합 크게)
     const tone = (v: number | null) => v == null ? "text-gray-300" : v > 0 ? "text-rose-600" : v < 0 ? "text-blue-600" : "text-gray-500";
     const f = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(2)}%`;
     const bg = pct == null ? "bg-gray-50 border-gray-200" : pct >= 3 ? "bg-rose-100 border-rose-300" : pct > 0 ? "bg-rose-50 border-rose-200" : pct <= -3 ? "bg-blue-100 border-blue-300" : pct < 0 ? "bg-blue-50 border-blue-200" : "bg-gray-50 border-gray-200";
     return (
       <button type="button" title={`${t.name}${reg != null ? ` 정규 ${f(reg)} · ${t.extLabel ?? "애프터"} ${flat ? "변동 없음" : `${f(ext!)}(정규장 종가 대비)`}` : pct != null ? ` ${f(pct)}` : ""} · 누르면 종목정보`}
               onClick={() => open(t)}
-              className={`${className} pg-card text-left rounded-md border px-1.5 py-1 hover:brightness-95 ${bg} ${t.lead ? "ring-2 ring-violet-400 ring-inset" : ""} ${t.dim ? "opacity-50" : ""}`}>
+              className={`${className} pg-card relative text-left rounded-md border px-1.5 py-1 hover:brightness-95 ${bg} ${t.lead ? "ring-2 ring-violet-400 ring-inset" : ""} ${t.dim ? "opacity-50" : ""}`}>
+        {/* 3줄 — ① 로고·이름 · 시총 ② 현재가 · 큰 %(고른 기준, 기본 통합) ③ 나머지 둘(정규·장외) 작게 한 줄(사용자 2026-12-02 "공간을 잘 구성", "현재 금액과 통합% 크기를 키우고") */}
         <div className="flex items-center gap-1 min-w-0">
           {t.logoid && <img src={heatmapLogoUrl(t.logoid)} alt="" loading="lazy" className="w-4 h-4 rounded-full bg-white object-contain shrink-0" />}
-          <b className="truncate text-[12px] text-gray-900">{t.name}</b>
-          <span className="ml-auto shrink-0 text-right leading-tight tabular-nums">
-            {alt ? (<>
-              {/* 시간 순 고정: 정규 → 장외 → 통합, 고른 것만 크게(사용자 2026-11-30) */}
-              {view === "sum" && <span className={`block text-[9.5px] opacity-70 ${tone(reg)}`}>정규 {f(reg!)}</span>}
-              {view === "reg" && <span className={`block text-[12px] font-bold ${tone(pct)}`}>{pct == null ? "—" : f(pct)}</span>}
-              <span className={`block text-[9.5px] opacity-70 ${flat ? "text-gray-500" : tone(ext)}`}>{t.extLabel ?? "애프터"} {flat ? "변동 없음" : f(ext!)}</span>
-              {view === "sum" && <span className={`block text-[12px] font-bold ${tone(pct)}`}>{pct == null ? "—" : f(pct)}</span>}
-            </>) : (<>
-            {reg != null && <span className={`block text-[9.5px] opacity-70 ${tone(reg)}`}>정규 {f(reg)}</span>}
-            <span className="block text-[12px] font-bold">
-              {flat ? <span className="text-[11px] text-gray-500">{t.extLabel ?? "애프터"} 변동 없음</span> : <span className={tone(pct)}>{pct == null ? "—" : f(pct)}</span>}
-            </span>
-            </>)}
+          <b className={`truncate text-[12px] ${pct == null || pct === 0 ? "text-gray-900" : tone(pct)}`}>{t.name}</b>   {/* 이름 색 = 큰 %(기본 통합)와 같게(사용자 2026-12-02) */}
+          {t.cap ? <span className="shrink-0 text-[10px] text-gray-400 tabular-nums">({capText(t.cap, t.kr)})</span> : null}   {/* 시총은 이름 옆 괄호로(사용자 2026-12-02) */}
+        </div>
+        <div className="flex items-baseline justify-between gap-1 tabular-nums leading-tight mt-0.5">
+          <span className="text-[13px] font-semibold text-gray-800 truncate">{t.price == null || !(t.price > 0) ? "" : t.kr ? t.price.toLocaleString() : t.yen ? `¥${Math.round(t.price).toLocaleString()}` : `$${t.price.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}</span>
+          <span className={`shrink-0 text-[15px] font-bold ${tone(pct)}`}>{pct == null ? "—" : f(pct)}</span>
+        </div>
+        {(t.vol || t.amt) ? (
+          <div className="flex items-baseline justify-between gap-1 text-[10px] text-gray-500 tabular-nums leading-tight">
+            {/* 거래량 = 몇 주 / 금액(사용자 2026-12-02 "거래량은 몇주/금액") */}
+            <span>거래 {volText(t.vol)}</span><span>{amtText(t.amt, t.kr)}</span>
+          </div>
+        ) : null}
+        {/* 정규·장외는 카드 위 책갈피로(보유 카드 노란 마감 꼬리표와 같은 모양, 사용자 2026-12-02 "정규와 데이는 책갈피로") — 크게 보인 것은 뺀다 */}
+        {reg != null && (
+          <span className="absolute -top-2 right-1 z-10 px-1 rounded border bg-yellow-50 border-yellow-400/60 text-[9.5px] font-bold leading-tight tabular-nums whitespace-nowrap">
+            {(["reg", "ext", "sum"] as const).filter(k => k !== view).map(k => {
+              const v = k === "reg" ? reg : k === "ext" ? ext! : comboPct(reg, ext!);
+              const lab = k === "reg" ? "정규" : k === "ext" ? (t.extLabel ?? "애프터") : "통합";
+              if (k === "ext") return flat
+                ? <span key={k} className="ml-1 text-gray-500 font-medium">{lab} 변동 없음</span>
+                : <span key={k} className={`ml-1 px-0.5 rounded text-white ${v > 0 ? "bg-rose-600/60" : "bg-blue-600/60"}`}>{lab} {f(v)}</span>;
+              return <span key={k} className={tone(v)}>{lab} {f(v)}</span>;
+            })}
           </span>
-        </div>
-        <div className="flex items-baseline justify-between text-[10.5px] text-gray-500 tabular-nums">
-          <span>{t.price == null || !(t.price > 0) ? "" : t.kr ? t.price.toLocaleString() : t.yen ? `¥${Math.round(t.price).toLocaleString()}` : `$${t.price.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}</span>
-          <span>{capText(t.cap, t.kr)}</span>
-        </div>
+        )}
       </button>
     );
   }

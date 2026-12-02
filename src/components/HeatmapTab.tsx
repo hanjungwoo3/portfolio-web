@@ -488,7 +488,7 @@ export function HeatmapTab() {
         {/* 타일 판은 components/HeatTiles 한 벌(그룹 히트맵·업종 칸 팝업과 같이 쓴다) */}
         <HeatTiles limit={cardCount}
                    tiles={shown.map(it => ({ code: it.code, name: krName(it), pct: it.changePct, price: tossByCode.get(it.code)?.price ?? it.close,
-                                             kr: isKr, cap: it.marketCap || it.aum, logoid: it.logoid, dim: staleCodes.has(it.code) }))} />
+                                             kr: isKr, cap: it.marketCap || it.aum, logoid: it.logoid, dim: staleCodes.has(it.code), vol: it.volume || undefined, amt: it.valueTraded || undefined }))} />
         {cardHasMore && <div ref={cardSentinel} className="h-8" />}
       </>)}
 

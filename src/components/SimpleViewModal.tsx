@@ -2,7 +2,8 @@
 // 카드 본체는 SimplePriceCard 가 그린다 — 섹터(업종·테마) 팝업과 같은 컴포넌트다.
 // 두 곳이 각자 그리면 같은 숫자가 다르게 보이기 시작한다.
 import type { Stock, Price } from "../types";
-import { marketOfSymbol, isUsExtendedTradingOpen, isQuoteStale, isKrHoldingClosed, tradeSecOf, isEtfOrEtnByName, dayChangePct } from "../lib/format";
+import { marketOfSymbol, isUsExtendedTradingOpen, isQuoteStale, isKrHoldingClosed, tradeSecOf, isEtfOrEtnByName, dayChangePct, isMarketOpen, isKrAfterRegularClose } from "../lib/format";
+import { usSessionLabel } from "../lib/avgMarket";
 import { useQuery } from "@tanstack/react-query";
 import { fetchHeatmapForTickers } from "../lib/api";
 import { HeatTiles } from "./HeatTiles";
@@ -19,7 +20,7 @@ const save = (k: string, v: string) => { try { localStorage.setItem(k, v); } cat
 
 // 흐림 판정에 필요한 최소 형태만 — StockCard·MobileStockCard 가 각자 KrRegInfo 를
 //   로컬 선언해 둬서 가져올 곳이 없다. 여기서도 쓰는 필드만 구조적으로 받는다.
-interface KrRegLite { tradingEnd?: string; nextTradingStart?: string }
+interface KrRegLite { tradingEnd?: string; nextTradingStart?: string; regularPrice?: number; regularPct?: number; fromYahoo?: boolean }
 
 interface Props {
   isOpen: boolean;
@@ -109,7 +110,7 @@ export function SimpleViewModal({
             <HoldingsHeatmap stocks={stocks} priceMap={priceMap} krRegMap={krRegMap} sizeBy={sizeBy} colorBy={colorBy} groupBy={groupBy} sign={sign} hideFaint={hideFaint}
                              onOpen={onOpenValuation ? (t => { if (/^[\dA-Za-z]{6}$/.test(t)) onOpenValuation(t); }) : undefined} />
           ) : (
-            <HeatTiles cols="grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
+            <HeatTiles cols="grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5" view="sum"
                        onOpen={onOpenValuation ? (t => { if (t.kr) onOpenValuation(t.code); }) : undefined}
                        tiles={tickers.map(tk => {
                          const st = stocks.find(x => x.ticker === tk)!;
@@ -121,7 +122,21 @@ export function SimpleViewModal({
                          const sleeping = !p ? true : marketOfSymbol(tk) === "US"
                            ? (!isUsExtendedTradingOpen() || isQuoteStale(p.freshTime))
                            : isKrHoldingClosed(reg?.tradingEnd, reg?.nextTradingStart, p.singlePrice, tradeSecOf(p.trade_dt), isEtfOrEtnByName(st.name));
-                         return { code: tk, name: st.name, pct: p ? (dayChangePct(p) ?? null) : null, price: p?.price ?? null, kr,
+                         // 정규장 밖이면 정규·장외를 갈라 타일에 셋 다(정규·장외·통합, 통합 크게) — 보유 카드와 같은 값(사용자 2026-12-02)
+                         //   미국 = 토스 정규장 종가·등락(usRegClose·usRegPct) / 국내 = 15:30 뒤 야후로 확인된 정규장 종가(NXT 애프터)
+                         let split: { reg: number; ext: number; lab: string } | null = null;
+                         if (p && p.price > 0) {
+                           if (marketOfSymbol(tk) === "US" && !isMarketOpen("US_INDEX") && (p.usRegClose ?? 0) > 0 && p.usRegPct != null)
+                             split = { reg: p.usRegPct, ext: (p.price / p.usRegClose! - 1) * 100, lab: usSessionLabel() };
+                           else if (kr && reg?.fromYahoo && (reg.regularPrice ?? 0) > 0 && reg.regularPct != null && isKrAfterRegularClose())
+                             split = { reg: reg.regularPct, ext: (p.price / reg.regularPrice! - 1) * 100, lab: "애프터" };
+                           if (split && !(Math.abs(split.ext) < 15)) split = null;   // 15% 넘게 벌어지면 잘못 붙은 값
+                         }
+                         return { code: tk, name: st.name, pct: split ? split.reg : p ? (dayChangePct(p) ?? null) : null, price: !kr && p?.currency === "KRW" && p.priceUsd != null ? p.priceUsd : p?.price ?? null, kr,   // 해외는 달러 — 토스 원화값에 $ 가 붙어 '$965,598' 로 보였다
+                                  ext: split?.ext ?? null, extLabel: split?.lab,
+                                  // 거래량 — 국내는 토스 실시간(NXT 포함) 우선, 없으면 TradingView / 해외는 TradingView(정규장, 달러 대금)
+                                  vol: (kr && p && p.volume > 0 ? p.volume : tv?.volume) || undefined,
+                                  amt: (kr && p && p.volume > 0 && p.price > 0 ? p.volume * p.price : tv?.valueTraded) || undefined,
                                   cap: tv ? (tv.marketCap || tv.aum) : undefined, logoid: tv?.logoid, dim: sleeping && getDimSleepingEnabled() };
                        })} />
           )}
