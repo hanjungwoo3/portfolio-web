@@ -82,10 +82,14 @@ export function useUsDayView(stockCodes: string[]) {
     return 0;
   };
   const preReg = dayStart > 0 && lastAll < dayStart + 810 * 60_000;   // ET 20:00 + 13.5시간 = 다음 날 09:30
-  const prevOpen = preReg ? regOpenBefore(dayStart) : 0;
-  const viewStart = prevOpen || dayStart;
-  const regEnd = prevOpen ? prevOpen + 390 * 60_000 : 0;   // 그 정규장 끝(ET 16:00) — 그 전 봉의 % 는 자기 전일 종가 대비
-  const seriesToday = series.map(a => a.filter(p => p.t >= viewStart));
+  const prevOpen = dayStart ? regOpenBefore(dayStart) : 0;
+  // 자료는 늘 전날 정규장 시작부터(왼쪽으로 끌면 어제 정규장까지, 사용자 2026-12-02 "좌우로 이동 가능하면 어제꺼 있어도 괜찮지 않아?")
+  //   기본 화면만 — 정규장 전엔 전날 정규장 시작부터, 정규장이 열린 뒤엔 데이마켓 시작부터(너무 납작해지지 않게)
+  const dataStart = prevOpen || dayStart;
+  const viewStart = (preReg && prevOpen) || dayStart;
+  // 가장 최근에 끝난 정규장 끝(ET 16:00) — 그 전 봉의 % 는 자기 전일 종가 대비, 그 뒤는 정규장 종가 대비
+  const regEnd = preReg ? (prevOpen ? prevOpen + 390 * 60_000 : 0) : dayStart ? dayStart + 1200 * 60_000 : 0;
+  const seriesToday = series.map(a => a.filter(p => p.t >= dataStart));
   // 장 마감 뒤(최근 20분 동안 봉이 없음)엔 기본 화면 = 마지막 거래일 정규장(ET 09:15~16:15) — 빈 '최근 1시간' 대신(사용자 2026-11-21 "장마감 후에는 바로 전날 그래프")
   const nowMs = Date.now();
   const lastT = lastAll;
@@ -106,9 +110,9 @@ export function useUsDayView(stockCodes: string[]) {
   const view = viewS ?? autoView;
   const vT1 = view.end ?? nowMs, vT0 = vT1 - view.span;
   // 최대 = 오늘 데이터 전체(최대 12시간) — 그보다 넓히면 왼쪽이 비고 그래프가 오른쪽으로 쪼그라들었다(사용자 2026-11-24 "국내는 안 줄어드는데 미국은 계속 줄어들어")
-  const MIN_SPAN = 15 * 60_000, MAX_SPAN = Math.min(36 * 3600_000, Math.max(30 * 60_000, viewStart ? autoEnd - viewStart : 12 * 3600_000));
+  const MIN_SPAN = 15 * 60_000, MAX_SPAN = Math.min(36 * 3600_000, Math.max(30 * 60_000, dataStart ? autoEnd - dataStart : 12 * 3600_000));
   // 끝은 지금(따라가기)과 오늘 시작+길이 사이 — 어제로 못 넘어간다
-  const fixEnd = (end: number, span: number) => (end >= nowMs - 30_000 ? null : Math.max(end, (viewStart || nowMs - MAX_SPAN) + span));
+  const fixEnd = (end: number, span: number) => (end >= nowMs - 30_000 ? null : Math.max(end, (dataStart || nowMs - MAX_SPAN) + span));
   const zoom = (f: number, frac: number) => setView(v0 => {
     const v = v0 ?? autoView;
     const t1 = v.end ?? Date.now(), t0 = t1 - v.span, at = t0 + frac * v.span;
