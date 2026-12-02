@@ -1,7 +1,7 @@
 // 타일 보기 — 작은 칸에 로고·이름·등락률·값·시총(kospimap 증시 전광판처럼). 히트맵 탭·그룹 히트맵 팝업·업종 칸 팝업이 **한 벌**을 쓴다
 //   (사용자 2026-11-10 "그룹의 히트맵도 타일 보기를 기본으로", "기판을 클릭하면 관련 종목만 히트맵의 타일 보기로").
 //   맨 위 = 오른·내린 종목 수 막대 + [시총순 | 등락순]. 누르면 국내는 종목정보, 해외는 토스.
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { heatmapLogoUrl } from "../lib/api";
 import { openStockInfo } from "../lib/tickPopup";
 import { openTossStock } from "../lib/toss";
@@ -51,7 +51,9 @@ export function TileSortToggle({ sort, onSort }: { sort: TileSort; onSort: (s: T
   );
 }
 
-export function HeatTiles({ tiles, limit, cols = "grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 2xl:grid-cols-10", onOpen, sort: props_sort, view = "ext" }: {
+export function HeatTiles({ tiles, limit, cols = "grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 2xl:grid-cols-10", onOpen, sort: props_sort, view = "ext", leadFirst = true, blocks = false }: {
+  leadFirst?: boolean;         // 해외(대장주) 묶음을 먼저 — false 면 국내 먼저(그룹 히트맵 해외/국내 단추)
+  blocks?: boolean;            // 업종 탭처럼 묶음 상자(먼저 보이는 쪽 노란 배경), 해외 보라 테두리 없음, 등락순일 때만 나눔(그룹 히트맵, 사용자 2026-12-02)
   view?: PctView;              // 정규·장외·통합 중 크게·정렬(업종 한눈에 팝업)
   tiles: Tile[];
   limit?: number;              // 많을 때 앞에서부터만(내려가면 더 — 부모가 늘린다)
@@ -89,7 +91,7 @@ export function HeatTiles({ tiles, limit, cols = "grid-cols-2 sm:grid-cols-4 lg:
     );
   };
   const open = onOpen ?? openTileDefault;
-  const tile = (t: Tile) => <TileCard key={t.code} t={t} onOpen={open} view={view} />;
+  const tile = (t: Tile) => <TileCard key={t.code} t={t} onOpen={open} view={view} noRing={blocks} />;
 
   return (
     <div>
@@ -100,18 +102,34 @@ export function HeatTiles({ tiles, limit, cols = "grid-cols-2 sm:grid-cols-4 lg:
         </div>
       )}
       {(() => {
-        const leads = sorted.filter(t => t.lead), rest = sorted.filter(t => !t.lead);
+        // blocks 면 시총순은 한 판(해외·국내 섞어 시총 큰 순) — 나누기는 등락순일 때만(사용자 2026-12-02)
+        const leads = blocks && sort === "cap" ? [] : sorted.filter(t => t.lead), rest = blocks && sort === "cap" ? sorted : sorted.filter(t => !t.lead);
         const grid = (ts: Tile[]) => (
           <div className={`grid ${cols} ${ts.some(t => t.ext != null) ? "gap-x-1.5 gap-y-3 pt-1.5" : "gap-1.5"}`}>
             {ts.slice(0, limit ?? ts.length).map(tile)}
           </div>
         );
         if (!leads.length) return grid(rest);
-        return (<>
-          <div className="mb-1">{bar(leads, "해외", "text-violet-700", leads.length / Math.max(leads.length, rest.length))}</div>
-          {grid(leads)}
-          {rest.length > 0 && <div className="mt-2.5 mb-1">{bar(rest, "국내", "text-gray-600", rest.length / Math.max(leads.length, rest.length))}</div>}
-          {rest.length > 0 && grid(rest)}
+        const mx = Math.max(leads.length, rest.length);
+        const ov = <div className="mb-1">{bar(leads, "해외", "text-violet-700", leads.length / mx)}</div>;
+        const kr = rest.length > 0 ? <div className="mb-1">{bar(rest, "국내", "text-gray-600", rest.length / mx)}</div> : null;
+        if (blocks) {
+          // 업종 탭 묶음 상자와 같은 꼴 — 먼저 보이는 쪽 노란 배경·흰 테두리(사용자 2026-12-02 "해외먼저일 때 업종처럼 배경을 노랗게, 국내도")
+          const box = (first: boolean, head: ReactNode, ts: Tile[]) => (
+            <div className={`p-1.5 rounded-xl border pg-mktgroup ${first ? "bg-yellow-50 border-white" : "bg-white border-white"}`}>{head}{grid(ts)}</div>
+          );
+          const a = leadFirst ? [ov, leads] as const : [kr, rest] as const, b = leadFirst ? [kr, rest] as const : [ov, leads] as const;
+          return (<div className="space-y-2">
+            {a[1].length > 0 && box(true, a[0], a[1])}
+            {b[1].length > 0 && box(a[1].length === 0, b[0], b[1])}
+          </div>);
+        }
+        return leadFirst ? (<>
+          {ov}{grid(leads)}
+          {kr && <div className="mt-2.5">{kr}{grid(rest)}</div>}
+        </>) : (<>
+          {kr && <>{kr}{grid(rest)}</>}
+          <div className={kr ? "mt-2.5" : ""}>{ov}{grid(leads)}</div>
         </>);
       })()}
     </div>
@@ -119,7 +137,7 @@ export function HeatTiles({ tiles, limit, cols = "grid-cols-2 sm:grid-cols-4 lg:
 }
 
 /** 타일 한 장 — 판(HeatTiles) 밖에서도 같은 모양으로(최신공시 왼쪽 등, 사용자 2026-11-10 "여기도 종목 카드 말고 타일로") */
-export function TileCard({ t, onOpen, className = "", view = "ext" }: { t: Tile; onOpen?: (t: Tile) => void; className?: string; view?: PctView }) {
+export function TileCard({ t, onOpen, className = "", view = "ext", noRing = false }: { t: Tile; onOpen?: (t: Tile) => void; className?: string; view?: PctView; noRing?: boolean }) {
   const open = onOpen ?? openTileDefault;
 
     // 장외(프리·애프터·NXT)면 업종 한눈에처럼 — 위에 '정규 x%' 작게, 아래 그 구간 % 크게(사용자 2026-11-12 "정규장에 배경을… 이렇게 하던지")
@@ -130,7 +148,7 @@ export function TileCard({ t, onOpen, className = "", view = "ext" }: { t: Tile;
     return (
       <button type="button" title={`${t.name}${reg != null ? ` 정규 ${f(reg)} · ${t.extLabel ?? "애프터"} ${flat ? "변동 없음" : `${f(ext!)}(정규장 종가 대비)`}` : pct != null ? ` ${f(pct)}` : ""} · 누르면 종목정보`}
               onClick={() => open(t)}
-              className={`${className} pg-card relative text-left rounded-md border px-1.5 py-1 hover:brightness-95 ${bg} ${t.lead ? "ring-2 ring-violet-400 ring-inset" : ""} ${t.dim ? "opacity-50" : ""}`}>
+              className={`${className} pg-card relative text-left rounded-md border px-1.5 py-1 hover:brightness-95 ${bg} ${t.lead && !noRing ? "ring-2 ring-violet-400 ring-inset" : ""} ${t.dim ? "opacity-50" : ""}`}>
         {/* 3줄 — ① 로고·이름 · 시총 ② 현재가 · 큰 %(고른 기준, 기본 통합) ③ 나머지 둘(정규·장외) 작게 한 줄(사용자 2026-12-02 "공간을 잘 구성", "현재 금액과 통합% 크기를 키우고") */}
         <div className="flex items-center gap-1 min-w-0">
           {t.logoid && <img src={heatmapLogoUrl(t.logoid)} alt="" loading="lazy" className="w-4 h-4 rounded-full bg-white object-contain shrink-0" />}
