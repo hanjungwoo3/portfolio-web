@@ -53,7 +53,7 @@ export function TileSortToggle({ sort, onSort }: { sort: TileSort; onSort: (s: T
 
 export function HeatTiles({ tiles, limit, cols = "grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 2xl:grid-cols-10", onOpen, sort: props_sort, view = "ext", leadFirst = true, blocks = false }: {
   leadFirst?: boolean;         // 해외(대장주) 묶음을 먼저 — false 면 국내 먼저(그룹 히트맵 해외/국내 단추)
-  blocks?: boolean;            // 업종 탭처럼 묶음 상자(먼저 보이는 쪽 노란 배경), 해외 보라 테두리 없음, 등락순일 때만 나눔(그룹 히트맵, 사용자 2026-12-02)
+  blocks?: boolean;            // 업종 탭처럼 묶음 상자(먼저 보이는 쪽 노란 배경), 해외 보라 테두리 없음(그룹 히트맵, 사용자 2026-12-02)
   view?: PctView;              // 정규·장외·통합 중 크게·정렬(업종 한눈에 팝업)
   tiles: Tile[];
   limit?: number;              // 많을 때 앞에서부터만(내려가면 더 — 부모가 늘린다)
@@ -102,8 +102,7 @@ export function HeatTiles({ tiles, limit, cols = "grid-cols-2 sm:grid-cols-4 lg:
         </div>
       )}
       {(() => {
-        // blocks 면 시총순은 한 판(해외·국내 섞어 시총 큰 순) — 나누기는 등락순일 때만(사용자 2026-12-02)
-        const leads = blocks && sort === "cap" ? [] : sorted.filter(t => t.lead), rest = blocks && sort === "cap" ? sorted : sorted.filter(t => !t.lead);
+        const leads = sorted.filter(t => t.lead), rest = sorted.filter(t => !t.lead);   // 시총순도 해외·국내 나눠서(원래대로, 사용자 2026-12-02)
         const grid = (ts: Tile[]) => (
           <div className={`grid ${cols} ${ts.some(t => t.ext != null) ? "gap-x-1.5 gap-y-3 pt-1.5" : "gap-1.5"}`}>
             {ts.slice(0, limit ?? ts.length).map(tile)}

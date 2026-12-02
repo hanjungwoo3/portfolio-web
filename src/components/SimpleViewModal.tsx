@@ -46,7 +46,7 @@ export function SimpleViewModal({
   const [view, setView] = useState<"tile" | "heat">("tile");
   // 정규·장외·통합 — 업종 탭 단추와 같은 값(한 곳에서 바꾸면 같이, 사용자 2026-12-02 "여기도 이거 적용")
   const pctView = usePctView();
-  const [tileSort, setTileSort] = useState<TileSort>("pct");   // 시총순 | 등락순 — 머리로 올림(해외/국내 단추는 등락순일 때만, 사용자 2026-12-02)
+  const [tileSort, setTileSort] = useState<TileSort>("pct");   // 시총순 | 등락순 — 머리로 올림(사용자 2026-12-02)
   const mkt = useAvgMarket();   // 해외 먼저(US) | 국내 먼저(KR) — 둘 다 보이고 순서만(사용자 2026-12-02 "해외 먼저 국내 먼저, 전체는 없어도")
   // 타일의 로고·시총 — 히트맵(HoldingsHeatmap)과 같은 조회·같은 캐시 키
   const tickers = [...new Set(stocks.map(s => s.ticker))];
@@ -79,7 +79,7 @@ export function SimpleViewModal({
           </span>
           {/* 해외 먼저 | 국내 먼저 — 업종 탭 해외/국내 단추와 같은 값(한쪽에서 바꾸면 같이, 사용자 2026-12-02 "업종과 동일하게 같이 적용") */}
           {view === "tile" && <span className="ml-3"><TileSortToggle sort={tileSort} onSort={setTileSort} /></span>}
-          {view === "tile" && tileSort === "pct" && stocks.some(x => isKrTk(x.ticker)) && stocks.some(x => !isKrTk(x.ticker)) && <AvgMarketToggle className="ml-3" />}
+          {view === "tile" && stocks.some(x => isKrTk(x.ticker)) && stocks.some(x => !isKrTk(x.ticker)) && <AvgMarketToggle className="ml-3" />}
           {view === "tile" && <PctViewToggle className="ml-3" />}
           {view === "heat" && (
             <span className="ml-3 inline-flex items-center gap-1.5 text-[12px] text-gray-600">
