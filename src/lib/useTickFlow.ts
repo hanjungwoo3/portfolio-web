@@ -6,7 +6,8 @@
 //   중복 제거: 체결마다 붙는 누적 거래량(cum)이 단조 증가라 마지막 cum 보다 큰 것만 새 체결로 본다.
 //   두 번 받는 사이 300건을 넘게 체결되면 빈 구간이 생긴다 → gaps 로 세어 화면에 알린다.
 import { useEffect, useState } from "react";
-import { fetchTossTicks, fetchTossMinuteLatest } from "./api";
+import { fetchTossTicks, fetchTossMinuteLatest, fetchTossMinutePrevDay } from "./api";
+import { krRegStart } from "./format";
 import { kisWsLive, subscribeKisTicks } from "./kisWs";
 import { tickBox, ingestTicks, onBox, prevBox, BIG_STEPS, type MinuteFlow, type BigTrade } from "./tickStore";
 import { backfillTickMinutes, backfillPct } from "./kisTickBackfill";
@@ -15,7 +16,8 @@ import { backfillTickMinutes, backfillPct } from "./kisTickBackfill";
 export type { MinuteFlow, BigTrade } from "./tickStore";
 export { BIG_STEPS } from "./tickStore";
 // prevDay = 오늘 1분봉이 없어(주말·장 전) 마지막 거래일 1분봉을 보여 주는 중 — 그 날짜(YYYY-MM-DD)
-export interface TickFlow { prevDay?: string; prevBase?: number; prevTicks?: boolean; minutes: MinuteFlow[]; big: BigTrade[]; gaps: number; since?: string; last?: string; error?: string; backfilling?: boolean; syncPct?: number | null }
+// prevMs = 오늘 분 앞에 붙일 바로 전 거래일(정규장 시작부터) — 그날 % 기준은 prevMsBase(사용자 2026-12-03 "국내도 어제 시작가부터")
+export interface TickFlow { prevMs?: MinuteFlow[]; prevMsDay?: string; prevMsBase?: number; prevDay?: string; prevBase?: number; prevTicks?: boolean; minutes: MinuteFlow[]; big: BigTrade[]; gaps: number; since?: string; last?: string; error?: string; backfilling?: boolean; syncPct?: number | null }
 
 const POLL_MS = 5_000;
 const BIG_MIN = BIG_STEPS[BIG_STEPS.length - 1];
@@ -56,6 +58,24 @@ export function useTickFlow(code: string, enabled = true): TickFlow {
     const id = setInterval(load, 5 * 60_000);   // 창을 닫았다 다시 연 사이의 빈칸도 메운다
     return () => { alive = false; clearInterval(id); };
   }, [code, enabled]);
+  // 오늘 분이 있을 때 — 바로 전 거래일(정규장 시작부터)을 앞에 붙인다. 앱이 그날 쌓은 매수·매도가 있으면 그것, 없는 분은 1분봉(매수·매도 모름)
+  const [yd, setYd] = useState<{ date: string; base?: number; ms: MinuteFlow[] }>();
+  useEffect(() => {
+    if (!enabled || !/^[\dA-Za-z]{6}$/.test(code)) return;
+    let alive = true;
+    const load = () => fetchTossMinutePrevDay(code).then(({ date, base, bars }) => {
+      if (!alive || !date || !bars.length) return;
+      const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+      const from = hm(krRegStart());
+      const box = prevBox(code, date);
+      const by = new Map<string, MinuteFlow>((box?.minutes ?? []).map(m => [m.t, m]));
+      for (const c of bars) if (!by.has(c.t)) by.set(c.t, { t: c.t, buyVol: 0, sellVol: 0, buyAmt: 0, sellAmt: 0, close: c.close, vol: c.volume, est: true });
+      setYd({ date, base, ms: [...by.values()].filter(m => m.t >= from).sort((a, b) => a.t.localeCompare(b.t)) });
+    }).catch(() => { /* 없으면 오늘만 */ });
+    void load();
+    const id = setInterval(load, 60 * 60_000);
+    return () => { alive = false; clearInterval(id); };
+  }, [code, enabled]);
   const [error, setError] = useState<string>();
   useEffect(() => {
     if (!enabled) return;
@@ -84,7 +104,8 @@ export function useTickFlow(code: string, enabled = true): TickFlow {
   const merged = new Map(pv ? pv.minutes.map(m => [m.t, m] as const) : s.minutes);
   const lastReal = s.last?.slice(0, 5);
   for (const [t, m] of fill) if (!merged.has(t) && (pv || !lastReal || t < lastReal)) merged.set(t, m);
-  return { prevTicks: !!pv?.minutes.length, prevDay: s.minutes.size ? undefined : prevDay, prevBase: s.minutes.size ? undefined : prevBase, minutes: [...merged.values()].sort((a, b) => a.t.localeCompare(b.t)), big: pv ? pv.big : s.big, gaps: s.gaps, since: s.since, last: s.last, error, backfilling, syncPct: backfillPct(code) };
+  const withYd = !pv && merged.size > 0 && yd && yd.ms.length ? yd : undefined;
+  return { prevMs: withYd?.ms, prevMsDay: withYd?.date, prevMsBase: withYd?.base, prevTicks: !!pv?.minutes.length, prevDay: s.minutes.size ? undefined : prevDay, prevBase: s.minutes.size ? undefined : prevBase, minutes: [...merged.values()].sort((a, b) => a.t.localeCompare(b.t)), big: pv ? pv.big : s.big, gaps: s.gaps, since: s.since, last: s.last, error, backfilling, syncPct: backfillPct(code) };
 }
 
 /** 최근 n분의 체결강도(매수 체결량 ÷ 매도 체결량 × 100) */

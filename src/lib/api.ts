@@ -6345,6 +6345,33 @@ export async function fetchTossMinuteLatest(code: string): Promise<{ date: strin
   return { date, base, bars: out.sort((a, b) => a.t.localeCompare(b.t)) };
 }
 
+/** 오늘 말고 **바로 전 거래일** 1분봉(토스) — 체결 그래프 앞에 어제를 붙일 때(사용자 2026-12-03 "국내도 어제 시작가부터").
+ *  base = 그날의 전일 종가(그날 % 기준). 오늘 봉(최대 720)을 지나야 하니 4쪽까지 */
+export async function fetchTossMinutePrevDay(code: string): Promise<{ date: string; base?: number; bars: { t: string; close: number; volume: number }[] }> {
+  const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+  let date = "", base: number | undefined;
+  const out: { t: string; close: number; volume: number }[] = [];
+  let from: string | undefined;
+  for (let page = 0; page < 4; page++) {
+    const r = await fetchProxied(`https://wts-info-api.tossinvest.com/api/v1/c-chart/kr-s/A${code}/min:1?count=450${from ? `&from=${encodeURIComponent(from)}` : ""}`);
+    if (!r.ok) break;
+    const res = ((await r.json()) as { result?: { candles?: { dt?: string; close?: number; volume?: number; base?: number }[]; nextDateTime?: string } }).result;
+    const cs = res?.candles ?? [];
+    let older = false;
+    for (const c of cs) {
+      if (!c.dt || !(c.close! > 0)) continue;
+      const d = c.dt.slice(0, 10);
+      if (d >= today) continue;
+      if (!date) { date = d; base = c.base; }
+      if (d !== date) { older = true; continue; }
+      out.push({ t: c.dt.slice(11, 16), close: c.close!, volume: c.volume ?? 0 });
+    }
+    if (older || !cs.length || !res?.nextDateTime) break;
+    from = res.nextDateTime;
+  }
+  return { date, base, bars: out.sort((a, b) => a.t.localeCompare(b.t)) };
+}
+
 export async function fetchTossMinuteToday(code: string): Promise<{ t: string; close: number; volume: number }[]> {
   const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
   const out: { t: string; close: number; volume: number }[] = [];

@@ -783,7 +783,15 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
   // 지난 거래일을 보여 줄 땐(주말·장 전) 그날의 전일 종가가 기준(사용자 2026-11-21) — 아니면 어제 종가
   const base = flow.prevDay && flow.prevBase ? flow.prevBase : baseProp;
   // 최근 1시간만 한 화면 폭에, 그 전은 왼쪽으로 스크롤(사용자 2026-11-04 "1시간으로, 지난 건 스크롤로") — 오늘 켠 뒤 전부 그린다
-  const ms = flow.minutes;
+  // 어제(바로 전 거래일, 정규장 시작부터)를 오늘 앞에 붙인다 — pn = 어제 분 수. 어제 봉의 % 는 그날 기준(prevMsBase)(사용자 2026-12-03 "국내도 어제 시작가부터")
+  const tms = flow.minutes;
+  const pms = flow.prevMs ?? [];
+  const pn = pms.length;
+  const ms = useMemo(() => (pn ? [...pms, ...tms] : tms), [pms, tms, pn]);
+  const kOf = (i: number) => (i < pn ? `P${ms[i].t}` : ms[i].t);   // 마우스 분 열쇠 — 어제·오늘 같은 시각이 겹치지 않게
+  const bOf = (i: number) => (i < pn ? (flow.prevMsBase ?? base) : base);
+  const dayLab = flow.prevMsDay ? `${+flow.prevMsDay.slice(5, 7)}/${+flow.prevMsDay.slice(8, 10)}` : "";
+  // 기본 화면 = 오늘만(프리장 08:00부터) — 어제는 왼쪽으로 끌거나 휠로 줄이면(사용자 2026-12-03 "오늘 화면은 오늘 프리장부터")
   // 한 화면 분 수 — 기본 1시간, 마우스 휠로 확대(10분까지)·축소(켠 뒤 전부까지)(사용자 2026-11-04 "휠로 확대 축소")
   //   기본 = 켠 뒤 전부 한 화면(사용자 2026-11-04 "전체를 보여주는 걸 기본으로") — null 이면 전체
   //   두 종목 칸은 확대·축소와 좌우 위치가 같이 움직인다(사용자 2026-11-04 "두 개가 같이 연동") — 부모가 vis 를 쥐면 그걸 쓴다
@@ -813,7 +821,8 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
   const vis = link ? link.vis : visLocal;
   const setVis = link ? link.setVis : setVisLocal;
   const ALL = Math.max(10, ms.length);   // 전체 = 켠 뒤 분 수 그대로 폭을 채운다(처음엔 넓게, 쌓이면서 좁아짐 — 사용자 2026-11-05)
-  const VIS = vis == null ? ALL : Math.min(vis, ALL);
+  const DEF = pn ? Math.max(10, tms.length) : ALL;   // 기본(vis = null). Infinity = 어제까지 전부
+  const VIS = vis == null ? DEF : Math.min(vis, ALL);
   const sc = Math.max(1, ms.length / VIS);              // 그래프 폭 배율(1 = 한 화면)
   const W = 600 * sc, H = 220, PAD = 4;
   const scRef = useRef<HTMLDivElement>(null);
@@ -823,7 +832,7 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
   const [hovLocal, setHovLocal] = useState<string | null>(null);
   const hovT = link ? link.hovT : hovLocal;
   const setHovT = link ? link.setHovT : setHovLocal;
-  const hovI = hovT ? ms.findIndex(m => m.t === hovT) : -1;
+  const hovI = hovT ? ms.findIndex((_, i) => kOf(i) === hovT) : -1;
   const hov = hovI >= 0 ? { i: hovI } : null;   // 마우스로 끌기 시작점                           // 오른쪽 끝(지금)에 붙어 있나 — 사용자가 지난 쪽을 보는 중이면 새 분이 와도 안 끌고 간다
   // 오른쪽 끝(지금)에 붙이기 — 기본이 2시간이 되면서(사용자 2026-11-21) 처음 그릴 때 왼쪽(아침)부터 보였다 → 그린 다음 프레임에 한 번 더
   // 지금 보이는 가로 범위(0~1) — 최고·최저를 화면 안에서 찾는다(사용자 2026-11-21 "최고가가 현재 그래프 상에서 최고가로", 국내도)
@@ -852,6 +861,7 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
     return () => window.removeEventListener(TICK_SCROLL, on);
   }, [name]);
   const msLen = useRef(ms.length); msLen.current = ms.length;
+  const defRef = useRef(DEF); defRef.current = DEF;
   const hasChart = ms.length > 0;
   useEffect(() => {
     const el = scRef.current;
@@ -863,8 +873,8 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
       zoomAt.current = { fx: (px + el.scrollLeft) / el.scrollWidth, px };
       setVis(v => {
         const all = Math.max(10, msLen.current);
-        const n = Math.max(10, Math.round((v ?? all) * (e.deltaY > 0 ? 1.2 : 1 / 1.2)));
-        return n >= all ? null : n;   // 끝까지 줄이면 다시 '전체'(새 분이 와도 계속 전체)
+        const n = Math.max(10, Math.round(Math.min(v ?? defRef.current, all) * (e.deltaY > 0 ? 1.2 : 1 / 1.2)));
+        return n >= all ? Infinity : n;   // 끝까지 줄이면 '전체'(어제까지, 새 분이 와도 계속 전체)
       });
     };
     el.addEventListener("wheel", on, { passive: false });
@@ -879,20 +889,20 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
   }, [vis]);
   const nets = ms.map(m => m.buyAmt - m.sellAmt);
   let acc = 0;
-  const cum = nets.map(v => (acc += v));
+  const cum = nets.map((v, i) => (acc = (i === pn ? 0 : acc) + v));   // 오늘 첫 분에서 0 부터 다시
   // 프로그램 순매수(한투, 사용자 2026-11-04 "실시간 체결 그래프에 프로그램 매매도") — 그래프 왼쪽 끝 분을 0으로 맞춰 주황 누적(켠 뒤 합계)과 **같은 축**(원)에.
   //   둘이 같이 가면 프로그램이 끄는 흐름, 엇갈리면 다른 주체(개인·일반 외국인)가 반대로 사는 흐름
   const progAt = (t: string) => { if (!prog?.length) return null; let v: number | null = null; for (const p of prog) { if (p.t <= t) v = p.v; else break; } return v; };
-  const p0 = ms.length ? (progAt(ms[0].t) ?? prog?.[0]?.v ?? null) : null;
-  const progLine = p0 == null ? [] : ms.map(m => { const v = progAt(m.t); return v == null ? null : (v - p0) * 1e8; });
+  const p0 = tms.length ? (progAt(tms[0].t) ?? prog?.[0]?.v ?? null) : null;   // 프로그램은 오늘 기록만 — 어제 칸은 비운다
+  const progLine = p0 == null ? [] : ms.map((m, i) => { if (i < pn) return null; const v = progAt(m.t); return v == null ? null : (v - p0) * 1e8; });
   // 누적(주황)·프로그램(보라)은 **축 따로** — 프로그램이 수천억이라 같은 축이면 켠 뒤 누적(수백억)이 0선에 붙어 안 움직였다(사용자 2026-11-04)
   const mxCum = Math.max(1, ...cum.map(Math.abs));
   // 프로그램 매수(위)·매도(아래) — 화면 시작 시각부터 늘어난 양(원). 순매수(보라)와 같은 축(사용자 2026-11-05 "매수/매도 같이")
   const progBS = (k: "b" | "s") => {
     if (!prog?.some(p => p[k] != null)) return [] as (number | null)[];
     const at = (t: string) => { let v: number | null = null; for (const p of prog) { if (p.t <= t) v = p[k] ?? v; else break; } return v; };
-    const z = ms.length ? (at(ms[0].t) ?? prog.find(p => p[k] != null)?.[k] ?? null) : null;
-    return z == null ? [] : ms.map(m => { const v = at(m.t); return v == null ? null : (v - z) * 1e8; });
+    const z = tms.length ? (at(tms[0].t) ?? prog.find(p => p[k] != null)?.[k] ?? null) : null;
+    return z == null ? [] : ms.map((m, i) => { if (i < pn) return null; const v = at(m.t); return v == null ? null : (v - z) * 1e8; });
   };
   const progBuy = progBS("b"), progSell = progBS("s");
   // 프로그램 1분 막대 — 분마다 늘어난 매수·매도(원)(사용자 2026-11-05 "프로그램 매도/매수도 1분봉으로"). 앞 분 값이 없으면 비운다
@@ -911,7 +921,9 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
   //   → 멀면 눈금에서 빼고(가격 움직임이 납작해졌다, 사용자 2026-11-23) 위·아래 끝에 '전일 종가 ↑' 로만 표시
   const pRaw = (Math.max(...prices) - Math.min(...prices)) || Math.max(...prices) * 0.004;
   const baseNear = !!(base && base > 0 && base >= Math.min(...prices) - pRaw * 1.5 && base <= Math.max(...prices) + pRaw * 1.5);
-  const pv = baseNear ? [...prices, base!] : prices;
+  const yb = pn && flow.prevMsBase && flow.prevMsBase > 0 ? flow.prevMsBase : 0;
+  const ybNear = !!(yb && yb >= Math.min(...prices) - pRaw * 1.5 && yb <= Math.max(...prices) + pRaw * 1.5);
+  const pv = [...prices, ...(baseNear ? [base!] : []), ...(ybNear ? [yb] : [])];
   const pMid = (Math.min(...pv) + Math.max(...pv)) / 2;
   const pR = Math.max(Math.max(...pv) - Math.min(...pv), pMid * 0.004) * 1.45, pMin = pMid - pR / 2;
   // 오른쪽 여백 — 선 끝 글자(지금 가격·누적)가 선 **오른쪽**에 붙을 자리(사용자 2026-11-04 "금액이 선 오른쪽에, 오른쪽을 여유 있게")
@@ -925,9 +937,17 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
   const sessMarks = ([[sched.regStart, "정규 시작"], [sched.regEnd, "정규 끝"]] as [number | undefined, string][])
     .flatMap(([m, label]) => {
       if (m == null) return [];
-      const i = ms.findIndex(x => toMin(x.t) >= m);
-      return i > 0 ? [{ x: xOf(i) - bw / 2, label, main: label.startsWith("정규") }] : [];
+      const i = ms.findIndex((x, k) => k >= pn && toMin(x.t) >= m);
+      const yi = pn && label === "정규 끝" ? ms.findIndex((x, k) => k < pn && toMin(x.t) >= m) : -1;   // 어제 — 첫 분이 정규 시작이라 끝선만
+      return [
+        ...(yi > 0 ? [{ x: xOf(yi) - bw / 2, label: `${label}`, main: true }] : []),
+        ...(i > pn ? [{ x: xOf(i) - bw / 2, label, main: true }] : []),
+      ];
     });
+  const dayCut = pn && pn < ms.length ? xOf(pn) - bw / 2 : null;   // 어제 | 오늘 경계
+  // 어제 종가 점선은 어제 정규장 끝(15:30)부터 — 그 앞은 잇지 않는다(사용자 2026-12-03 "어제 정규끝까지만 연결")
+  const yEndI = pn ? ms.findIndex((x, k) => k < pn && toMin(x.t) >= sched.regEnd) : -1;
+  const yEndX = dayCut == null ? null : yEndI > 0 ? xOf(yEndI) - bw / 2 : dayCut;
   // 선 끝 글자 셋(지금 가격·누적·프로그램) — 각자 선 높이를 따르되 겹치면 순서대로 쌓는다(사용자 2026-11-04 "안 겹치게 순서대로")
   // 그래프 칸 실제 높이(px) — 선 끝 글자 간격을 %가 아니라 글자 높이(px)로 잡으려고. 띠가 늘면 칸이 줄어 9%로는 겹쳤다(사용자 2026-11-05)
   const plotRef = useRef<HTMLDivElement>(null);
@@ -954,7 +974,7 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
     return out;
   })();
   const mid = H / 2;
-  const st1 = strength(ms, 1), st5 = strength(ms, 5), stAll = strength(ms);
+  const st1 = strength(tms, 1), st5 = strength(tms, 5), stAll = strength(tms);
   const bigThr = bigThreshold(flow.big);
   // 정규장 뒤(15:30~다음 장 전) — 미국 카드처럼 정규장 종가·등락은 노란 꼬리표, 애프터 = 정규장 종가 뒤 움직임, 큰 % = 어제 종가 대비 통합(사용자 2026-12-02 "국내에도")
   const nowPx = price ?? ms[ms.length - 1]?.close;
@@ -982,14 +1002,14 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
         )}
         <span className="text-[11px] text-gray-400">{flow.prevDay ? <b className="text-amber-600">{+flow.prevDay.slice(5, 7)}/{+flow.prevDay.slice(8, 10)} 기록 · 장 마감{flow.prevTicks ? "(그날 앱이 쌓은 체결 포함)" : "(1분봉만, 매수·매도 모름)"} </b> : null}{flow.since ? `${flow.since.slice(0, 5)}부터 · ${flow.last}` : flow.prevDay ? "" : "모으는 중…"}{flow.gaps ? ` · 빈 구간 ${flow.gaps}` : ""}{code && lsLastFail(`semi_tickflow_${code}`) ? <b className="text-rose-600" title={lsLastFail(`semi_tickflow_${code}`)}> · ⚠️ 체결 저장 실패(저장 공간 가득) — 새로고침하면 사라짐</b> : null}{flow.error ? ` · ⚠️ ${flow.error}` : ""}</span>
         {/* 기간 단추는 뺐다 — 휠·두 손가락으로 확대·축소, 두 번 클릭 = 하루 전체(사용자 2026-11-24 "버튼은 미국/국내 다 없애") */}
-        {vis != null && <button type="button" onClick={() => { stick.current = true; setVis(null); }} className="text-[10.5px] text-gray-500 border border-gray-300 rounded px-1 hover:bg-gray-50" title="하루 전체를 한 화면으로">{vis}분 보기 · 전체로</button>}
+        {vis != null && <button type="button" onClick={() => { stick.current = true; setVis(null); }} className="text-[10.5px] font-bold text-gray-600 border border-gray-300 rounded px-1.5 bg-white hover:bg-gray-100" title={`${Number.isFinite(vis) ? `${vis}분 보기` : "어제부터 전부"} 중 — 오늘 한 화면으로(오늘 프리장부터). 그래프 두 번 클릭도 같음`}>오늘 한 화면으로</button>}
         <KisWsBadge sync={flow.syncPct} />
       </div>
       <div className="flex flex-wrap gap-x-3 tabular-nums my-1">
         <Stat label="체결강도 1분" v={st1} />
         <Stat label="5분" v={st5} />
         <Stat label="켠 뒤 전체" v={stAll} />
-        <span className="ml-auto">5분 <b className={up(netAmt(ms, 5))}>{netWord(netAmt(ms, 5))}</b> · 켠 뒤 <b className={up(netAmt(ms))}>{netWord(netAmt(ms))}</b>
+        <span className="ml-auto">5분 <b className={up(netAmt(tms, 5))}>{netWord(netAmt(tms, 5))}</b> · 켠 뒤 <b className={up(netAmt(tms))}>{netWord(netAmt(tms))}</b>
           {(() => { const pl = prog?.[prog.length - 1]; return pl ? <> · <span className="text-violet-700">프로그램</span> <b className={up(pl.v)} title="오늘 프로그램 누적 순매수(한투) — 그래프의 보라 점선은 화면 시작 시각부터">{netWord(pl.v * 1e8)}</b>
             {pl.b != null && pl.s != null && <span className="text-[10.5px] text-gray-500" title="오늘 프로그램 누적 매수·매도(한투)"> (매수 <b className="text-rose-600">{Math.round(pl.b).toLocaleString()}</b> · 매도 <b className="text-blue-600">{Math.round(pl.s).toLocaleString()}</b>억)</span>}</> : null; })()}
         </span>
@@ -1051,7 +1071,7 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
                    const f = pinch.current / d;
                    if (Math.abs(f - 1) < 0.06) return;
                    pinch.current = d;
-                   setVis(v => { const all = Math.max(10, msLen.current); const n = Math.max(10, Math.round((v ?? all) * f)); return n >= all ? null : n; });
+                   setVis(v => { const all = Math.max(10, msLen.current); const n = Math.max(10, Math.round(Math.min(v ?? defRef.current, all) * f)); return n >= all ? Infinity : n; });
                  }}
                  onTouchEnd={() => { pinch.current = 0; }}
                  // 스크롤바는 숨기고 마우스로 끌어서 옮긴다(사용자 2026-11-04 "스크롤바가 아니라 마우스로 클릭해서 이동") — 터치는 그냥 밀면 된다
@@ -1074,9 +1094,11 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
                    const r = el.getBoundingClientRect();
                    const gx = ((e.clientX - r.left + el.scrollLeft) / el.scrollWidth) * W;
                    const i = Math.round((gx - PAD - bw / 2) / bw);
-                   setHovT(i >= 0 && i < ms.length ? ms[i].t : null);
+                   setHovT(i >= 0 && i < ms.length ? kOf(i) : null);
                  }}
                  onPointerLeave={() => setHovT(null)}
+                 onDoubleClick={e => { stick.current = true; setVis(null); const el = e.currentTarget; requestAnimationFrame(() => { el.scrollLeft = el.scrollWidth; }); }}   /* 두 번 클릭 = 오늘 한 화면(미국 탭처럼, 사용자 2026-12-03) */
+                 title="끌기 = 좌우 이동 · 휠·두 손가락 = 확대·축소 · 두 번 클릭 = 오늘 한 화면"
                  onPointerUp={e => { drag.current = null; e.currentTarget.releasePointerCapture(e.pointerId); }}>
             <div className="h-full flex flex-col relative" style={{ width: `${sc * 100}%` }}>
             {/* 마우스 분 세로선 + 정보 상자 */}
@@ -1085,16 +1107,16 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
             {hov && (() => { const m = ms[hov.i]; return (
               <div className="absolute top-0 z-30 pointer-events-none text-[10.5px] tabular-nums px-1 rounded bg-gray-800 text-white whitespace-nowrap"
                    style={{ left: `${(xOf(hov.i) / W) * 100}%`, transform: "translateX(-50%)" }}>
-                {m.t} · {m.close.toLocaleString()}{base && base > 0 ? ` (${m.close >= base ? "+" : ""}${((m.close / base - 1) * 100).toFixed(2)}%)` : ""}
+                {hov.i < pn ? `${dayLab} ` : ""}{m.t} · {m.close.toLocaleString()}{(() => { const b = bOf(hov.i); return b && b > 0 ? ` (${m.close >= b ? "+" : ""}${((m.close / b - 1) * 100).toFixed(2)}%)` : ""; })()}
               </div>); })()}
             <div ref={plotRef} className="relative flex-1 min-h-0">
-            {ms.length < 5 && <div className="absolute inset-x-0 bottom-1 text-center text-[11px] text-gray-400">켠 뒤 {ms.length}분째 — 10분쯤 지나면 흐름이 보입니다</div>}
+            {ms.length < 5 && !pn && <div className="absolute inset-x-0 bottom-1 text-center text-[11px] text-gray-400">켠 뒤 {ms.length}분째 — 10분쯤 지나면 흐름이 보입니다</div>}
             <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full h-full">
               {/* 배경 코스피 — 같은 분에 맞춰 연한 면(전일 종가 위 빨강·아래 파랑, 축 따로)(사용자 2026-11-05) */}
               {(() => {
                 if (!kospi?.length) return null;
                 const km = new Map(kospi.map(p => [p.t.slice(0, 5), p.v]));
-                const pts = ms.map((m, i) => ({ i, v: km.get(m.t) })).filter((p): p is { i: number; v: number } => p.v != null && p.v > 0);
+                const pts = ms.map((m, i) => ({ i, v: i < pn ? undefined : km.get(m.t) })).filter((p): p is { i: number; v: number } => p.v != null && p.v > 0);
                 if (pts.length < 2) return null;
                 const vals = [...pts.map(p => p.v), ...(kospiBase && kospiBase > 0 ? [kospiBase] : [])];
                 const lo = Math.min(...vals), hi = Math.max(...vals), r = hi - lo || 1;
@@ -1109,33 +1131,46 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
               {(() => {
                 if (futPts.length < 2) return null;
                 const fm = new Map(futPts.map(p => [p.t, p.v]));
-                const pts = ms.map((m, i) => ({ i, v: fm.get(m.t) })).filter((p): p is { i: number; v: number } => p.v != null && p.v > 0);
+                const pts = ms.map((m, i) => ({ i, v: i < pn ? undefined : fm.get(m.t) })).filter((p): p is { i: number; v: number } => p.v != null && p.v > 0);
                 if (pts.length < 2) return null;
                 const vals = pts.map(p => p.v), lo = Math.min(...vals), hi = Math.max(...vals), r = hi - lo || hi * 0.004 || 1;
                 const fy = (v: number) => H * 0.08 + (1 - (v - lo) / r) * H * 0.84;
                 return <path d={pts.map((p, k) => `${k ? "L" : "M"} ${xOf(p.i)} ${fy(p.v)}`).join(" ")} fill="none" stroke="#059669" strokeOpacity={0.85} strokeWidth={1.2} strokeDasharray="5 3" vectorEffect="non-scaling-stroke" />;
               })()}
               <line x1={0} x2={W} y1={mid} y2={mid} stroke="#cbd5e1" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
-              {sessMarks.map(m => <line key={m.label} x1={m.x} x2={m.x} y1={0} y2={H} stroke="#6366f1" strokeOpacity={m.main ? 0.75 : 0.4} strokeDasharray="3 3" strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
+              {dayCut != null && <line x1={dayCut} x2={dayCut} y1={0} y2={H} stroke="#475569" strokeOpacity={0.7} strokeWidth={1.2} vectorEffect="non-scaling-stroke" />}
+              {sessMarks.map((m, k) => <line key={k} x1={m.x} x2={m.x} y1={0} y2={H} stroke="#6366f1" strokeOpacity={m.main ? 0.75 : 0.4} strokeDasharray="3 3" strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
               {/* 가격 — 전일 종가 위 빨강·아래 파랑(미국 탭·일반 카드처럼, 사용자 2026-11-21 "국내도 전날 종가 대비 그래프 색상") */}
               {(() => {
                 const yP = (p: number) => PAD + (1 - (p - pMin) / pR) * (H - PAD * 2);
-                const line = prices.map((p, i) => `${i ? "L" : "M"} ${xOf(i)} ${yP(p)}`).join(" ");
-                if (!(base && base > 0)) return <path d={line} fill="none" stroke="#334155" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />;
-                const by = Math.max(0, Math.min(H, yP(base)));
-                const area = `${line} L ${xOf(prices.length - 1)} ${by} L ${xOf(0)} ${by} Z`;
-                const cid = `tp-${name}`;
+                // 어제·오늘 따로 — 각자 그날 전일 종가 위 빨강·아래 파랑(선은 이어서 그린다)
+                const seg = (a: number, b: number, bb: number | undefined, id: string, x0: number, x1: number, lx0 = x0, faint = false) => {
+                  if (b - a < 1) return null;
+                  const idx = Array.from({ length: b - a }, (_, k) => a + k);
+                  const st = a > 0 ? [a - 1, ...idx] : idx;   // 앞 칸 마지막 점에서 잇는다
+                  const line = st.map((i, k) => `${k ? "L" : "M"} ${xOf(i)} ${yP(prices[i])}`).join(" ");
+                  if (!(bb && bb > 0)) return <path key={id} d={line} fill="none" stroke="#334155" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />;
+                  const by = Math.max(0, Math.min(H, yP(bb)));
+                  const area = `${line} L ${xOf(b - 1)} ${by} L ${xOf(st[0])} ${by} Z`;
+                  const cid = `tp-${name}-${id}`;
+                  return (<g key={id}>
+                    <defs>
+                      <clipPath id={`${cid}u`}><rect x={x0} y={0} width={x1 - x0} height={by} /></clipPath>
+                      <clipPath id={`${cid}d`}><rect x={x0} y={by} width={x1 - x0} height={Math.max(0, H - by)} /></clipPath>
+                    </defs>
+                    <path d={area} clipPath={`url(#${cid}u)`} fill="#f43f5e" fillOpacity={0.12} />
+                    <path d={area} clipPath={`url(#${cid}d)`} fill="#3b82f6" fillOpacity={0.12} />
+                    <path d={line} clipPath={`url(#${cid}u)`} fill="none" stroke="#e11d48" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
+                    <path d={line} clipPath={`url(#${cid}d)`} fill="none" stroke="#2563eb" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
+                    {/* 전일 종가 점선 — 화면 밖이면 그쪽 끝에 붙인다(글자는 아래 HTML) */}
+                    {/* 어제 종가(오늘 기준)는 어제 칸까지 그래프 전체에 — 어제 어디서 끝났는지 보이게(사용자 2026-12-03 "어제 종가 가로 점선은?"). 그저께 종가(어제 칸 기준)는 어제 칸에만 연하게 */}
+                    <line x1={lx0} x2={x1} y1={Math.max(1, Math.min(H - 1, by))} y2={Math.max(1, Math.min(H - 1, by))} stroke={faint ? "#cbd5e1" : "#6b7280"} strokeDasharray={faint ? "2 3" : "4 3"} vectorEffect="non-scaling-stroke" />
+                  </g>);
+                };
+                const cx = dayCut ?? 0;
                 return (<>
-                  <defs>
-                    <clipPath id={`${cid}u`}><rect x={0} y={0} width={W} height={by} /></clipPath>
-                    <clipPath id={`${cid}d`}><rect x={0} y={by} width={W} height={Math.max(0, H - by)} /></clipPath>
-                  </defs>
-                  <path d={area} clipPath={`url(#${cid}u)`} fill="#f43f5e" fillOpacity={0.12} />
-                  <path d={area} clipPath={`url(#${cid}d)`} fill="#3b82f6" fillOpacity={0.12} />
-                  <path d={line} clipPath={`url(#${cid}u)`} fill="none" stroke="#e11d48" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
-                  <path d={line} clipPath={`url(#${cid}d)`} fill="none" stroke="#2563eb" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
-                  {/* 전일 종가 점선 — 화면 밖이면 그쪽 끝에 붙인다(글자는 아래 HTML) */}
-                  <line x1={0} x2={W} y1={Math.max(1, Math.min(H - 1, by))} y2={Math.max(1, Math.min(H - 1, by))} stroke="#9ca3af" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+                  {pn > 0 && seg(0, Math.min(pn, prices.length), flow.prevMsBase ?? base, "y", 0, cx, 0, true)}
+                  {seg(pn, prices.length, base, "t", cx, W, yEndX ?? cx)}
                 </>);
               })()}
               <path d={cum.map((c, i) => `${i ? "L" : "M"} ${xOf(i)} ${mid - (c / mxCum) * (mid - PAD)}`).join(" ")}
@@ -1148,7 +1183,7 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
             </svg>
             {/* 시각 글자 — svg 는 칸 크기로 늘어나(preserveAspectRatio none) 글자가 찌그러진다 → HTML 로(팝업에서 크게 깨졌다) */}
             {ms.map((m, i) => (Number(m.t.slice(3, 5)) % (VIS > 150 ? 60 : VIS > 90 ? 30 : VIS < 25 ? 5 : 10) === 0 ? (   /* 시각 글자 간격 — 확대·축소에 맞춰 */
-              <span key={m.t} className="absolute bottom-0 -translate-x-1/2 text-[10px] text-gray-400 pointer-events-none" style={{ left: `${(xOf(i) / W) * 100}%` }}>{m.t}</span>
+              <span key={kOf(i)} className="absolute bottom-0 -translate-x-1/2 text-[10px] text-gray-400 pointer-events-none" style={{ left: `${(xOf(i) / W) * 100}%` }}>{m.t}</span>
             ) : null))}
             {/* 프로그램 끝값 — 보라 */}
             {(() => {
@@ -1169,7 +1204,13 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
               </>);
             })()}
             {/* 장 구간 세로선 이름 — 아래 끝 */}
-            {sessMarks.map(m => <span key={m.label} className={`absolute bottom-0 pointer-events-none text-[9.5px] whitespace-nowrap px-0.5 rounded bg-white/80 ${m.main ? "text-indigo-600 font-bold" : "text-indigo-400"}`} style={{ left: `${(m.x / W) * 100}%`, transform: "translateX(-50%)" }}>{m.label}</span>)}
+            {dayCut != null && base && base > 0 && baseNear && (() => {
+              const y = ((PAD + (1 - (base - pMin) / pR) * (H - PAD * 2)) / H) * 100;
+              return <span className="absolute pointer-events-none text-[10px] tabular-nums px-1 rounded bg-white/85 border border-gray-300 text-gray-600 whitespace-nowrap"
+                           style={{ left: `${((yEndX ?? dayCut) / W) * 100}%`, top: `${y}%`, transform: "translate(4px, -50%)" }}>어제 종가 {Math.round(base).toLocaleString()}원</span>;
+            })()}
+            {dayCut != null && <span className="absolute top-0 pointer-events-none text-[10px] font-bold whitespace-nowrap px-1 rounded bg-slate-600 text-white" style={{ left: `${(dayCut / W) * 100}%`, transform: "translateX(-50%)" }}>{dayLab} │ 오늘</span>}
+            {sessMarks.map((m, k) => <span key={k} className={`absolute bottom-0 pointer-events-none text-[9.5px] whitespace-nowrap px-0.5 rounded bg-white/80 ${m.main ? "text-indigo-600 font-bold" : "text-indigo-400"}`} style={{ left: `${(m.x / W) * 100}%`, transform: "translateX(-50%)" }}>{m.label}</span>)}
             {/* 전일 종가가 멀어 눈금 밖 — 위(또는 아래) 끝에 있다는 표시만(사용자 2026-11-23 "그냥 상단에 있다는 정도로") */}
             {base && base > 0 && !baseNear && prices.length > 0 && (() => {
               const up = base > Math.max(...prices), last = prices[prices.length - 1], gap = (base / last - 1) * 100;
@@ -1190,7 +1231,8 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
               const hi = prices[hiI], lo = prices[loI], last = prices[prices.length - 1];
               const lab = "absolute pointer-events-none text-[10px] tabular-nums px-0.5 rounded bg-white/80 whitespace-nowrap";
               const lx = (xOf(prices.length - 1) / W) * 100;
-              const pc = (p: number) => base && base > 0 ? ` ${p >= base ? "+" : ""}${((p / base - 1) * 100).toFixed(2)}%` : "";   // 어제 종가 대비(사용자 2026-11-04 "%등락율도 같이")
+              const pc = (p: number, b = base) => b && b > 0 ? ` ${p >= b ? "+" : ""}${((p / b - 1) * 100).toFixed(2)}%` : "";   // 어제 종가 대비(사용자 2026-11-04 "%등락율도 같이") — 어제 칸 봉은 그날 기준
+
               return (<>
                 {/* 최고·최저는 그 자리에 — 고: 점 위 ▼ 위에 글자, 저: 점 아래 ▲ 아래 글자(현물 그래프와 같은 모양, 사용자 2026-11-04).
                     화살표는 점에 정확히, 글자는 화면 끝에서 안 잘리게(왼쪽 끝이면 오른쪽으로, 끝 쪽이면 왼쪽으로) */}
@@ -1199,11 +1241,12 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
                   // 왼쪽 끝 쪽이면 점에서 오른쪽으로, 오른쪽 끝 쪽이면 왼쪽으로 — 화면 밖으로 잘리지 않게(사용자 2026-11-12 "최고가가 왼쪽에 잘려").
                   //   예전엔 12%/배율 안쪽만 봐서, 그래프가 넓어지면(배율↑) 왼쪽 끝 글자가 잘렸다
                   const tx = xp < 25 ? "-6px" : (xp > 75 || i >= prices.length - 8) ? "calc(-100% + 6px)" : "-50%";
-                  const col = base && base > 0 ? (v > base ? "text-rose-600" : v < base ? "text-blue-600" : "text-gray-600") : isHi ? "text-rose-600" : "text-blue-600";   // 색은 전일 종가 대비 부호대로(사용자 2026-11-21 "-인데 빨간색")
+                  const bb = bOf(i);
+                  const col = bb && bb > 0 ? (v > bb ? "text-rose-600" : v < bb ? "text-blue-600" : "text-gray-600") : isHi ? "text-rose-600" : "text-blue-600";   // 색은 전일 종가 대비 부호대로(사용자 2026-11-21 "-인데 빨간색")
                   return (
                     <span key={isHi ? "hi" : "lo"}>
                       <span className={`absolute pointer-events-none text-[8px] leading-none ${col}`} style={{ left: `${xp}%`, top: `${y}%`, transform: isHi ? "translate(-50%, -115%)" : "translate(-50%, 15%)" }}>{isHi ? "▼" : "▲"}</span>
-                      <span className={`${lab} ${col}`} style={{ left: `${xp}%`, top: `${y}%`, transform: `translate(${tx}, ${isHi ? "calc(-100% - 9px)" : "9px"})` }}>{isHi ? "최고" : "최저"} {v.toLocaleString()}{pc(v)}</span>
+                      <span className={`${lab} ${col}`} style={{ left: `${xp}%`, top: `${y}%`, transform: `translate(${tx}, ${isHi ? "calc(-100% - 9px)" : "9px"})` }}>{i < pn ? `${dayLab} ` : ""}{isHi ? "최고" : "최저"} {v.toLocaleString()}{pc(v, bb)}</span>
                     </span>
                   );
                 })}
@@ -1234,7 +1277,7 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
                 rows: ms.map(m => ({ b: m.buyAmt, s: m.sellAmt })) as ({ b: number; s: number } | null)[] },
               ...(hasProgMin ? [{ k: "prog", label: "프로그램", col: "#e11d48", colDn: "#2563eb", rows: progMin }] : []),
               // 주식선물 1분 매수·매도 체결(원 = 계약 × 10주 × 가격) — 한투 실시간, 켠 뒤부터(사용자 2026-12-01 "프로그램처럼 아래 막대로")
-              ...(Object.keys(futMin).length ? [{ k: "fut", label: "선물", col: "#e11d48", colDn: "#2563eb", rows: ms.map(m => futMin[m.t] ?? null) as ({ b: number; s: number; est?: boolean } | null)[] }] : []),
+              ...(Object.keys(futMin).length ? [{ k: "fut", label: "선물", col: "#e11d48", colDn: "#2563eb", rows: ms.map((m, i) => (i < pn ? null : futMin[m.t] ?? null)) as ({ b: number; s: number; est?: boolean } | null)[] }] : []),
             ].map((st, _i, all) => {
               // 기본 = 누적(띠 구간 합), 마우스를 올리면 그 분 값(사용자 2026-11-05 "기본은 누적, hover 시 각 분봉 값")
               // 마우스 전엔 가장 최근 1분(사용자 2026-11-05 "hover 전에는 최근걸로")
@@ -1259,7 +1302,7 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
                   {/* 제목·합계는 오른쪽 빈칸(선 끝 글자 자리)에 — 사용자 2026-11-05 */}
                   <div className="absolute right-1 top-[2px] text-right tabular-nums leading-tight pointer-events-none z-10">
                     {/* 띠 합계 = 막대가 있는 구간만(언제부터인지 같이) — 위 '프로그램(오늘)'은 장 시작부터라 다를 수 있다(사용자 2026-11-05) */}
-                    <div className="text-[10.5px] font-bold" style={{ color: st.k === "prog" ? "#6d28d9" : st.k === "fut" ? "#047857" : "#374151" }}>{st.label} <span className="font-normal text-gray-400">{hi >= 0 ? (hx ? `${ms[hi].t} 1분` : `${ms[hi].t} 기록 없음`) : ""}</span></div>
+                    <div className="text-[10.5px] font-bold" style={{ color: st.k === "prog" ? "#6d28d9" : st.k === "fut" ? "#047857" : "#374151" }}>{st.label} <span className="font-normal text-gray-400">{hi >= 0 ? (hx ? `${hi < pn ? `${dayLab} ` : ""}${ms[hi].t} 1분` : `${hi < pn ? `${dayLab} ` : ""}${ms[hi].t} 기록 없음`) : ""}</span></div>
                     {/* "-208억" 처럼 부호로(사용자 2026-11-05) — 1분 값은 작아서 10억 밑이면 소수 한 자리 */}
                     <div className={`text-[11px] font-bold ${up(tb - ts)}`}>{wonSigned(tb - ts)}</div>
                     <div className="text-[10px] text-gray-500"><span className="text-rose-500">+{wonAmt(tb)}</span> <span className="text-blue-500">−{wonAmt(ts)}</span></div>
@@ -1297,7 +1340,7 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
               return (
                 <div className="relative shrink-0 border-t border-gray-100" style={{ height: SH + 6 }}>
                   <div className="absolute right-1 top-[2px] text-right tabular-nums leading-tight pointer-events-none z-10">
-                    <div className="text-[10.5px] font-bold text-gray-700">거래량 <span className="font-normal text-gray-400">{hi >= 0 ? `${ms[hi].t} 1분` : ""}</span></div>
+                    <div className="text-[10.5px] font-bold text-gray-700">거래량 <span className="font-normal text-gray-400">{hi >= 0 ? `${hi < pn ? `${dayLab} ` : ""}${ms[hi].t} 1분` : ""}</span></div>
                     <div className="text-[11px] font-bold text-gray-700">{fmt(v)}{avg > 0 && v > 0 && <span className="ml-1 text-[10px] font-normal text-gray-500">평균 ×{(v / avg).toFixed(1)}</span>}</div>
                   </div>
                   <svg viewBox={`0 0 ${W} ${SH}`} preserveAspectRatio="none" className="w-full mt-[3px]" style={{ height: SH }}>
