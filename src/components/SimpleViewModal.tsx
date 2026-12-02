@@ -3,7 +3,8 @@
 // 두 곳이 각자 그리면 같은 숫자가 다르게 보이기 시작한다.
 import type { Stock, Price } from "../types";
 import { marketOfSymbol, isUsExtendedTradingOpen, isQuoteStale, isKrHoldingClosed, tradeSecOf, isEtfOrEtnByName, dayChangePct, isMarketOpen, isKrAfterRegularClose } from "../lib/format";
-import { usSessionLabel } from "../lib/avgMarket";
+import { usSessionLabel, usePctView } from "../lib/avgMarket";
+import { PctViewToggle } from "./SectorSummaryBoard";
 import { useQuery } from "@tanstack/react-query";
 import { fetchHeatmapForTickers } from "../lib/api";
 import { HeatTiles } from "./HeatTiles";
@@ -41,6 +42,8 @@ export function SimpleViewModal({
   useEscClose(isOpen, onClose);
   // 열 때는 늘 타일부터(사용자 2026-11-10 "그룹의 히트맵도 타일 보기를 기본으로", "카드 빼고 타일 넣고") — 히트맵은 전환 버튼으로
   const [view, setView] = useState<"tile" | "heat">("tile");
+  // 정규·장외·통합 — 업종 탭 단추와 같은 값(한 곳에서 바꾸면 같이, 사용자 2026-12-02 "여기도 이거 적용")
+  const pctView = usePctView();
   // 타일의 로고·시총 — 히트맵(HoldingsHeatmap)과 같은 조회·같은 캐시 키
   const tickers = [...new Set(stocks.map(s => s.ticker))];
   const tvQ = useQuery({
@@ -70,6 +73,7 @@ export function SimpleViewModal({
             <button onClick={() => setView("tile")} className={seg(view === "tile")}>타일</button>
             <button onClick={() => setView("heat")} className={seg(view === "heat")}>히트맵</button>
           </span>
+          {view === "tile" && <PctViewToggle className="ml-3" />}
           {view === "heat" && (
             <span className="ml-3 inline-flex items-center gap-1.5 text-[12px] text-gray-600">
               크기
@@ -110,7 +114,7 @@ export function SimpleViewModal({
             <HoldingsHeatmap stocks={stocks} priceMap={priceMap} krRegMap={krRegMap} sizeBy={sizeBy} colorBy={colorBy} groupBy={groupBy} sign={sign} hideFaint={hideFaint}
                              onOpen={onOpenValuation ? (t => { if (/^[\dA-Za-z]{6}$/.test(t)) onOpenValuation(t); }) : undefined} />
           ) : (
-            <HeatTiles cols="grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5" view="sum"
+            <HeatTiles cols="grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5" view={pctView}
                        onOpen={onOpenValuation ? (t => { if (t.kr) onOpenValuation(t.code); }) : undefined}
                        tiles={tickers.map(tk => {
                          const st = stocks.find(x => x.ticker === tk)!;
@@ -132,7 +136,9 @@ export function SimpleViewModal({
                              split = { reg: reg.regularPct, ext: (p.price / reg.regularPrice! - 1) * 100, lab: "애프터" };
                            if (split && !(Math.abs(split.ext) < 15)) split = null;   // 15% 넘게 벌어지면 잘못 붙은 값
                          }
-                         return { code: tk, name: st.name, pct: split ? split.reg : p ? (dayChangePct(p) ?? null) : null, price: !kr && p?.currency === "KRW" && p.priceUsd != null ? p.priceUsd : p?.price ?? null, kr,   // 해외는 달러 — 토스 원화값에 $ 가 붙어 '$965,598' 로 보였다
+                         // 해외·국내 따로 묶기(오른·내린 막대도 따로) — 국내와 섞여 있을 때만(사용자 2026-12-02 "해외 국내 나누고")
+                         const lead = !kr && tickers.some(x => /^[\dA-Za-z]{6}$/.test(x) && /\d/.test(x));
+                         return { code: tk, name: st.name, lead, pct: split ? split.reg : p ? (dayChangePct(p) ?? null) : null, price: !kr && p?.currency === "KRW" && p.priceUsd != null ? p.priceUsd : p?.price ?? null, kr,   // 해외는 달러 — 토스 원화값에 $ 가 붙어 '$965,598' 로 보였다
                                   ext: split?.ext ?? null, extLabel: split?.lab,
                                   // 거래량 — 국내는 토스 실시간(NXT 포함) 우선, 없으면 TradingView / 해외는 TradingView(정규장, 달러 대금)
                                   vol: (kr && p && p.volume > 0 ? p.volume : tv?.volume) || undefined,
