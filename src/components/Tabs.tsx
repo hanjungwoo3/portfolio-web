@@ -622,6 +622,8 @@ function aggregateHoldings(holdings: Stock[]): Stock[] {
 //   기본 <select> 는 호버로 못 연다. 탭 줄(nav)이 overflow-x-auto 라 absolute 메뉴는 잘리므로
 //   body 에 포털로 띄우고 탭 위치(getBoundingClientRect)에 fixed 로 붙인다.
 //   탭 자체를 누르면 메뉴 대신 바로 이동한다(지수 = 시간에 맞는 페이지).
+// 열 수 — 12개 넘으면 반반 두 줄(열)로 고르게(사용자 2026-12-02 "히트맵만 오른쪽에 있으니까 없는 줄 알았어, 2줄로 반반"), 24개 넘으면 12개씩
+const menuCols = (n: number) => (n <= 12 ? 1 : Math.max(2, Math.ceil(n / 12)));
 function HoverMenu({ title, on, trigger, items, onPick, onTriggerClick }: {
   title: string;
   on: boolean;
@@ -664,16 +666,16 @@ function HoverMenu({ title, on, trigger, items, onPick, onTriggerClick }: {
       {pos && createPortal(
         <div ref={el => { menuRef.current = el; if (el) { const r = el.getBoundingClientRect(); if (r.right > window.innerWidth - 8) el.style.left = `${Math.max(8, window.innerWidth - 8 - r.width)}px`; } }}   /* 여러 열이라 오른쪽으로 넘치면 왼쪽으로 당김 */
              onMouseEnter={cancelClose} onMouseLeave={closeSoon}
-             className="fixed z-[1000] min-w-[10rem] rounded-lg border border-gray-200 bg-white shadow-lg py-1 overflow-y-auto overscroll-contain"
+             className="fixed z-[1000] min-w-[10rem] rounded-lg border border-indigo-200 bg-indigo-50 shadow-xl pb-1 overflow-hidden overflow-y-auto overscroll-contain"
              style={{ left: pos.left, top: pos.top, maxHeight: `calc(100vh - ${Math.round(pos.top) + 12}px)` }}>   {/* 화면 아래로 넘치면 안에서 스크롤(사용자 2026-11-20 "화면 밖으로 내려가면 선택을 못 해") */}
-          <div className="px-3 pt-1 pb-1 text-[11px] font-bold text-gray-400">{title}</div>
+          <div className="px-3 py-1.5 mb-1 text-[11.5px] font-bold text-indigo-800 bg-indigo-200">{title}</div>
           {/* 많으면 여러 줄(열)로 — 12개마다 한 열, 화면 아래로 길게 내려가지 않게(사용자 2026-11-20 "레이어로, 여러 줄로") */}
-          <div className="grid grid-flow-col gap-x-1" style={{ gridTemplateRows: `repeat(${Math.min(items.length, Math.max(12, Math.ceil(items.length / 4)))}, auto)` }}>
+          <div className="grid grid-flow-col gap-x-1" style={{ gridTemplateRows: `repeat(${Math.ceil(items.length / menuCols(items.length))}, auto)` }}>
           {items.map(it => (
             <button key={it.key}
                     onClick={() => { onPick(it.key); setPos(null); }}
                     className={`w-full flex items-center gap-1.5 px-3 py-1.5 text-sm text-left whitespace-nowrap
-                                ${it.active ? "bg-blue-50 text-blue-700 font-bold" : "text-gray-700 hover:bg-gray-100"}`}>
+                                ${it.active ? "bg-indigo-200 text-indigo-800 font-bold" : "text-gray-800 hover:bg-white hover:text-indigo-700"}`}>
               {it.label}
             </button>
           ))}
