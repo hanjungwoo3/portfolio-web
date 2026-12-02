@@ -30,6 +30,12 @@ export const US_SEMI_MORE: { sym: string; name: string; g: string; hint: string 
   { sym: "SOXX", name: "반도체ETF", g: "업종", hint: "미국 반도체 전체(SOXX, ICE 반도체 지수 — 필반과 비슷하지만 같진 않음) — 데이·프리·애프터에도 거래" },
 ];
 
+/** 반도체 수급(미국) 칩 줄 — '미국 반도체(간밤)' 자리에 한국 반도체(미국 종목은 아래 칸·카드에 이미 있다, 사용자 2026-12-02) */
+export const KR_SEMI_CHIPS: { code: string; name: string }[] = [
+  { code: "005930", name: "삼성전자" }, { code: "000660", name: "SK하이닉스" }, { code: "042700", name: "한미반도체" },
+  { code: "058470", name: "리노공업" }, { code: "039030", name: "이오테크닉스" }, { code: "091160", name: "KODEX 반도체" },
+];
+
 export interface UsMinute { t: string; buyVol: number; sellVol: number; buyAmt: number; sellAmt: number; close: number; est?: boolean; amt?: number; kis?: boolean }   // kis = 한투 누적으로 정확히 나눈 분   // t = ET "HH:MM", 금액 = 원 · est = 1분봉으로 채운 분(매수·매도 모름, amt = 거래대금)
 export interface UsBig { time: string; side: "BUY" | "SELL"; amt: number; price: number; volume: number }   // time = ET "HH:MM:SS"
 // kisDay = 한투 당일 누적(장 시작부터, 앱+한투만) — vpow = 당일 체결강도, buy·sell = 주

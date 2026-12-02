@@ -136,7 +136,7 @@ export function UsSemiDashTab() {
       </div>
       {/* 국내 탭과 같은 글자 크기(12px) — 바깥이 기본 14px 라 칩·카드 글자가 컸다(사용자 2026-12-02 "폰트가 왜 이래") */}
       <div className="flex flex-col gap-1.5 text-[12px]">
-        <SemiChipRow />
+        <SemiChipRow krInstead />
         <UsSemiMoreCards />
       </div>
       <div className="flex items-center gap-2 text-[11px] text-gray-500">

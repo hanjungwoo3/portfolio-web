@@ -8,7 +8,7 @@
 import { krRegStart, krRegEnd, krSchedule, isKrAfterWindow, isMarketOpen } from "../lib/format";
 import { fetchKrRegularPrices } from "../lib/api";
 import { usRegExtOf, comboPct } from "../lib/avgMarket";
-import { US_SEMI_MORE } from "../lib/usTickFlow";
+import { US_SEMI_MORE, KR_SEMI_CHIPS } from "../lib/usTickFlow";
 import { openForeignStockInfo } from "../lib/foreignInfo";
 import { fmtEok } from "../lib/eokFmt";
 import { fetchKisFutQuote, fetchKisFutDay, hasStockFutures, kisFutAvailable, fetchKisViToday, fetchKisKospi200Options, type KisOptionSummary } from "../lib/kisFutures";
@@ -1717,7 +1717,22 @@ function InvTable({ inv, price }: { inv: Investor; price?: number }) {
 
 /** 해외 선물(24h)·메모리 현물·미국 반도체(간밤) 칩 세 상자 — 국내·미국 반도체 수급 탭 공용(사용자 2026-12-02 "그대로 넣고").
  *  quotes·perps 를 안 주면 스스로 받는다(지수 탭과 같은 캐시 키) */
-export function SemiChipRow({ quotes: qIn, perps: pIn }: { quotes?: Map<string, UsIndex>; perps?: Map<string, unknown> } = {}) {
+export function SemiChipRow({ quotes: qIn, perps: pIn, krInstead }: { quotes?: Map<string, UsIndex>; perps?: Map<string, unknown>; krInstead?: boolean } = {}) {
+  // 미국 탭 — 세 번째 상자 = 한국 반도체(정규장 뒤엔 NXT 애프터 % 크게, 정규장 ( )) — 국내 칩과 같은 꼴
+  const krCodes = KR_SEMI_CHIPS.map(x => x.code);
+  const krPx = useQuery({ queryKey: ["semi-kr-chips-px"], queryFn: () => fetchTossPrices(krCodes), refetchInterval: 60_000, staleTime: 30_000, retry: 1, enabled: !!krInstead });
+  const krAft = !!krInstead && isKrAfterWindow();
+  const krReg = useQuery({ queryKey: ["semi-kr-chips-reg"], queryFn: () => fetchKrRegularPrices(krCodes), refetchInterval: 10 * 60_000, staleTime: 5 * 60_000, retry: 1, enabled: krAft });
+  const krItems = KR_SEMI_CHIPS.map(x => {
+    const t = krPx.data?.find(p => p.ticker === x.code);
+    const r = krReg.data?.get(x.code);
+    if (krAft && t && r?.fromYahoo && r.regularPrice > 0) {
+      const ext = (t.price / r.regularPrice - 1) * 100;
+      if (Math.abs(ext) >= 0.005 && Math.abs(ext) < 15) return { k: x.code, name: x.name, pct: ext, reg: r.regularPct };
+      return { k: x.code, name: x.name, pct: r.regularPct };
+    }
+    return { k: x.code, name: x.name, pct: t && t.prevClose > 0 ? (t.price / t.prevClose - 1) * 100 : undefined };
+  });
   const REFRESH_MS = useAdaptiveRefreshMs(5_000);
   const yahooSymbols = allYahooSymbols();
   const own = useQuery({ queryKey: ["yahoo-batch", yahooSymbols.length], queryFn: () => fetchYahooBatch(yahooSymbols), refetchInterval: REFRESH_MS, enabled: !qIn });
@@ -1736,10 +1751,10 @@ export function SemiChipRow({ quotes: qIn, perps: pIn }: { quotes?: Map<string, 
           return e && Math.abs(e.aft) >= 0.005 ? { k: x.symbol, name: x.name.replace(/\(.*\)/, ""), pct: e.aft, reg: e.reg } : { k: x.symbol, name: x.name.replace(/\(.*\)/, ""), pct: x.symbol === "DRAM" ? (x.regularPct ?? x.pct) : x.pct };
         })} />
         {/* 장 밖이면 애프터·프리 %(정규장 종가 대비)를 크게, 정규장은 ( ) 안에(사용자 2026-11-12 "여기 애프터도 넣자, 정규장을 () 안에") */}
-        <ChipBox title="미국 반도체 (간밤)" items={US_ROW.map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => {
+        {krInstead ? <ChipBox title={krAft ? "한국 반도체 (애프터)" : "한국 반도체"} items={krItems} /> : <ChipBox title="미국 반도체 (간밤)" items={US_ROW.map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => {
           const e = usRegExtOf(x.symbol, x);
           return e && Math.abs(e.aft) >= 0.005 ? { k: x.symbol, name: x.name.replace(/\(.*\)/, ""), pct: e.aft, reg: e.reg } : { k: x.symbol, name: x.name.replace(/\(.*\)/, ""), pct: x.regularPct ?? x.pct };
-        })} />
+        })} />}
       </div>
   );
 }
