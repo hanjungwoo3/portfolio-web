@@ -241,7 +241,7 @@ function StockPanel({ s, inInfo, flow, kd, pastName, shortDays, hold, holdDate, 
         <div className="sm:flex-1 sm:min-w-0">
           <div className="relative">
             <div className={pastName ? "opacity-45" : undefined}>
-              <FlowChart ms={ms} etDate={flow.etDate} kd={kd} price={price48} bg={bg} base={pxBase} T0={t0} T1={t1} onZoom={onZoom} onPan={onPan} onReset={onReset} />
+              <FlowChart ms={ms} etDate={flow.etDate} kd={kd} price={price48} bg={bg} base={pxBase} T0={t0} T1={t1} onZoom={onZoom} onPan={onPan} onReset={onReset} regRef={split?.regPx} />
             </div>
             {pastName && <span className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 rounded bg-white/90 border border-gray-300 px-1.5 py-0.5 text-[11px] font-bold text-gray-600">{pastName} 거래(미국 날짜) — 오늘 아님</span>}
           </div>
@@ -291,10 +291,10 @@ const etEpoch = (date: string, t: string, kstDiff: number) =>
   Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10), +t.slice(0, 2), +t.slice(3, 5)) - (540 - kstDiff) * 60_000;
 const kstLabel = (ms: number, withDay = false) => { const d = new Date(ms + 9 * 3600_000); const hm = d.toISOString().slice(11, 16); return withDay ? `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${hm}` : hm; };
 
-function FlowChart({ ms, etDate, kd, price, bg, base, T0, T1, onZoom, onPan, onReset }: {
+function FlowChart({ ms, etDate, kd, price, bg, base, T0, T1, onZoom, onPan, onReset, regRef }: {
   ms: { t: string; buyAmt: number; sellAmt: number; close: number; est?: boolean }[]; etDate: string; kd: number;
   price?: { t: number; close: number; base?: number; volume?: number }[]; bg?: { t: number; close: number; base?: number }[]; base?: number;
-  T0: number; T1: number; onZoom: (f: number, frac: number) => void; onPan: (d: number) => void; onReset: () => void;
+  T0: number; T1: number; onZoom: (f: number, frac: number) => void; onPan: (d: number) => void; onReset: () => void; regRef?: number;   // 정규장 밖 — 최고·최저·현재가 % 를 최근 정규장 종가 대비로(노란 꼬리표 데이·프리·애프터와 같은 기준, 사용자 2026-12-02 "1로")
 }) {
   const BIN = binOf((T1 - T0) / 3600_000);
   // 휠 = 확대·축소(마우스 자리 기준), 가로 휠·shift+휠 = 좌우, 끌기 = 좌우 — React onWheel 은 passive 라 직접 등록(페이지 스크롤을 막아야)
@@ -472,11 +472,11 @@ function FlowChart({ ms, etDate, kd, price, bg, base, T0, T1, onZoom, onPan, onR
       {hi > lo && [{ p: hiP, up: true }, { p: loP, up: false }].map(({ p, up }) => {
         const xp = lx(p.t), y = ly(py(p.close));
         const tx = xp < 25 ? "-6px" : xp > 70 ? "calc(-100% + 6px)" : "-50%";
-        const col = pcTone(p.close, p.base ?? base);
+        const col = pcTone(p.close, regRef ?? p.base ?? base);
         return (
           <span key={up ? "hi" : "lo"}>
             <span className={`absolute pointer-events-none text-[8px] leading-none ${col}`} style={{ left: `${xp}%`, top: `${y}%`, transform: up ? "translate(-50%, -115%)" : "translate(-50%, 15%)" }}>{up ? "▼" : "▲"}</span>
-            <span className={`${lab} ${col}`} style={{ left: `${xp}%`, top: `${y}%`, transform: `translate(${tx}, ${up ? "calc(-100% - 9px)" : "9px"})` }}>{up ? "최고" : "최저"} ${p.close.toFixed(2)}{pc(p.close, p.base ?? base)}</span>
+            <span className={`${lab} ${col}`} style={{ left: `${xp}%`, top: `${y}%`, transform: `translate(${tx}, ${up ? "calc(-100% - 9px)" : "9px"})` }}>{up ? "최고" : "최저"} ${p.close.toFixed(2)}{pc(p.close, regRef ?? p.base ?? base)}</span>
           </span>
         );
       })}
@@ -484,7 +484,7 @@ function FlowChart({ ms, etDate, kd, price, bg, base, T0, T1, onZoom, onPan, onR
       <span className="absolute pointer-events-none text-[10.5px] font-bold bg-slate-100 text-slate-700 border border-slate-300 px-1 py-px rounded-sm whitespace-nowrap tabular-nums"
             style={{ left: `${lx(lastP.t)}%`, top: `${yPrice}%`, transform: "translate(6px, -50%)" }}>
         현재가 ${lastP.close.toFixed(2)}
-        {pc(lastP.close) && <span className={`block text-right text-[10px] ${base && lastP.close > base ? "text-rose-600" : base && lastP.close < base ? "text-blue-600" : ""}`}>{pc(lastP.close).trim()}</span>}
+        {(() => { const b = regRef ?? base; return pc(lastP.close, b) && <span className={`block text-right text-[10px] ${b && lastP.close > b ? "text-rose-600" : b && lastP.close < b ? "text-blue-600" : ""}`}>{pc(lastP.close, b).trim()}</span>; })()}
       </span>
       {/* 체결 누적(주황) 이름표 */}
       {cums.some(c => c !== 0) && (
