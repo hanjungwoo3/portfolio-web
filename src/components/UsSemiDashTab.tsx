@@ -468,8 +468,19 @@ function FlowChart({ ms, etDate, kd, price, bg, base, T0, T1, onZoom, onPan, onR
   const nowC = live && lastP.t >= Date.now() - 15 * 60_000 ? live : lastP.close;
   const cLast = cums[cums.length - 1] ?? 0;
   let yPrice = ly(py(nowC)), yCum = cums.length ? ly(cy(cLast)) : -99;
-  if (Math.abs(yPrice - yCum) < 11) { if (yPrice <= yCum) { yPrice -= 6; yCum += 6; } else { yPrice += 6; yCum -= 6; } }
-  yPrice = Math.max(5, Math.min(92, yPrice)); yCum = Math.max(5, Math.min(92, yCum));
+  // 현재가(두 줄)·체결(한 줄) 이름표가 겹치지 않게 — 위·아래 끝에 몰려 잘려 붙어도 간격을 지킨다(사용자 2026-12-02 "가격은 겹치지 않게")
+  yPrice = Math.max(7, Math.min(92, yPrice)); yCum = Math.max(5, Math.min(94, yCum));
+  if (cums.length) {
+    const NEED = 15;   // 두 이름표 가운데 사이 최소 간격(그래프 높이 %)
+    const priceTop = yPrice <= yCum;
+    let a = priceTop ? yPrice : yCum, b = priceTop ? yCum : yPrice;   // a = 위, b = 아래
+    if (b - a < NEED) {
+      const m = (a + b) / 2; a = m - NEED / 2; b = m + NEED / 2;
+      if (a < 6) { a = 6; b = a + NEED; }
+      if (b > 93) { b = 93; a = b - NEED; }
+    }
+    if (priceTop) { yPrice = a; yCum = b; } else { yCum = a; yPrice = b; }
+  }
   const lab = "absolute pointer-events-none text-[10px] tabular-nums px-0.5 rounded bg-white/80 whitespace-nowrap";
   return (
     <div {...boxProps} className="relative mt-1 cursor-grab active:cursor-grabbing select-none touch-pan-y">
