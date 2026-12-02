@@ -629,6 +629,7 @@ async function resolveTossCodes(tickers: string[]): Promise<void> {
   }
 }
 
+const usRegPctCache = new Map<string, { v: number; at: number }>();
 export async function fetchUsHoldingPrices(tickers: string[]): Promise<Price[]> {
   if (tickers.length === 0) return [];
   await resolveTossCodes(tickers);
@@ -676,6 +677,20 @@ export async function fetchUsHoldingPrices(tickers: string[]): Promise<Price[]> 
       }
     } catch {
       for (const c of coded) uncoded.push(c.ticker);
+    }
+    // 주간거래·오버나잇·프리엔 토스에 그저께 종가가 없어 정규장 등락(usRegPct)이 빈다 → 야후 묶음 1콜로 채운다(10분 기억).
+    //   보유 카드 노란 마감 꼬리표 '+6.03%' 와 큰 숫자 '어제 종가 대비 %'(업종 카드와 같게, 사용자 2026-12-02 "B로")에 쓴다.
+    const need = out.filter(p => p.usRegPct == null && (p.usRegClose ?? 0) > 0).map(p => p.ticker);
+    if (need.length) {
+      const now = Date.now();
+      const miss = need.filter(t => !(usRegPctCache.get(t) && now - usRegPctCache.get(t)!.at < 10 * 60_000));
+      if (miss.length) {
+        try {
+          const ym = await fetchYahooBatch(miss.map(t => ({ symbol: t, name: t })));
+          for (const t of miss) { const v = ym.get(t)?.regularPct; if (v != null && Number.isFinite(v)) usRegPctCache.set(t, { v, at: now }); }
+        } catch { /* 다음 번에 */ }
+      }
+      for (const p of out) if (p.usRegPct == null) { const c = usRegPctCache.get(p.ticker); if (c) p.usRegPct = c.v; }
     }
   }
   // ── Yahoo 폴백 (토스코드 없거나 토스 실패분) — USD 그대로(환율 변환 없음)

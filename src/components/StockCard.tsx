@@ -7,7 +7,7 @@ import { isSyncedHolding, linkedGroupByName } from "../lib/linkedGroups";
 const fmtSyncedAt = (iso?: string) => iso ? new Date(iso).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 import type { Stock, Price, Investor, Consensus, Memo } from "../types";
 import { twoDayTodayX, TWO_DAY_HALF, type PricePoint, type DaySeries } from "../lib/api";
-import { formatSigned, signColor, formatVolume, isKrHoldingClosed, isEtfByName, etfActiveType, holdingYesterdayBaseSum, nowKstDateStr, krCloseTimeLabel, krCloseImminentMin, krFinalCloseHHMM, krSinglePriceSession, fmtAgo, marketOfSymbol, isUsExtendedTradingOpen, isQuoteStale, tradeSecOf, isEtfOrEtnByName, isKrAfterRegularClose } from "../lib/format";
+import { formatSigned, signColor, formatVolume, isKrHoldingClosed, isEtfByName, etfActiveType, holdingYesterdayBaseSum, nowKstDateStr, krCloseTimeLabel, krCloseImminentMin, krFinalCloseHHMM, krSinglePriceSession, fmtAgo, marketOfSymbol, isUsExtendedTradingOpen, isQuoteStale, tradeSecOf, isEtfOrEtnByName, isKrAfterRegularClose, isMarketOpen } from "../lib/format";
 import { getDimSleepingEnabled } from "../lib/proxyConfig";
 import { useEtfCount } from "../lib/etfIndex";
 import { memoTagClass } from "../lib/memoColor";
@@ -569,15 +569,25 @@ export function StockCard({
   const showCloseTag = !!(krReg && price.price > 0 && Math.abs(krReg.regularPrice - price.price) / price.price < 0.15
     && (krReg.fromYahoo ? (sleeping || (!isUsHolding && isKrAfterRegularClose()))
                         : (sleeping && krReg.regularPrice !== price.price)));
+  // 미국 보유 — 정규장 밖이면 업종 카드처럼: 노란 마감 꼬리표($정규장 종가·정규장 등락·지금 차이) + 큰 숫자 % = 정규장 전날 종가 대비(사용자 2026-12-02 "B로")
+  //   그전엔 % 기준이 정규장 종가라(토스식) 정규장에서 +6% 오른 날 애프터·주간에 −1% 만 보였다. 손익 계산(price.base)은 그대로 — 화면 표시만.
+  const usTag = isUsHolding && !isMarketOpen("US_INDEX") && (price.usRegClose ?? 0) > 0 && price.usRegPct != null && price.price > 0
+    && Math.abs(price.usRegClose! - price.price) / price.price < 0.15
+    ? { reg: price.usRegClose!, pct: price.usRegPct!, prior: price.usRegClose! / (1 + price.usRegPct! / 100),
+        usd: price.currency === "KRW" && price.priceUsd != null && price.price > 0 ? price.usRegClose! * (price.priceUsd / price.price) : price.currency === "USD" ? price.usRegClose! : undefined }
+    : null;
+  const closeTag = usTag ? { reg: usTag.reg, pct: usTag.pct, usd: usTag.usd, yellow: true }
+    : showCloseTag ? { reg: krReg!.regularPrice, pct: krReg!.regularPct, usd: undefined as number | undefined, yellow: false } : null;
+  const dispBase = usTag ? usTag.prior : price.base, dispPrev = usTag ? usTag.prior : price.prevClose;
 
   // 어제보다 — base (비거래일엔 price 와 동일) 기반. UI 표시용
-  const dayDiff = price.price - price.base;
-  const dayPct = price.base > 0 ? (dayDiff / price.base) * 100 : 0;
+  const dayDiff = price.price - dispBase;
+  const dayPct = dispBase > 0 ? (dayDiff / dispBase) * 100 : 0;
   // 색 결정용 — 직전 거래일 종가 대비 (장마감 기준).
   // 비거래일엔 dayDiff=0 이지만 색은 마지막 거래일의 실제 변화 반영.
   // (sparkline 색은 차트 자체 추세로 별도 자동 판정 — 가격 색과 분리)
-  const colorDiff = price.price - (price.prevClose || price.price);
-  const colorPct = price.prevClose > 0 ? (colorDiff / price.prevClose) * 100 : 0;
+  const colorDiff = price.price - (dispPrev || price.price);
+  const colorPct = dispPrev > 0 ? (colorDiff / dispPrev) * 100 : 0;
   // 표시용 오늘 변동 — 거래일엔 base==prevClose 라 dayDiff==colorDiff.
   // 비거래일(자정 롤오버)엔 base 가 현재가로 리셋돼 dayDiff=0 → 마지막 거래일 변동(colorDiff)으로 '어제%' 유지.
   const dispDiff = dayDiff !== 0 ? dayDiff : colorDiff;
@@ -594,8 +604,8 @@ export function StockCard({
     : "text-gray-900";
   // 현재가 호버 — 직전 거래일 종가 대비 현재 상태 + 결과 색
   const priceColorName = colorDiff > 0 ? "빨강" : colorDiff < 0 ? "파랑" : "검정";
-  const priceTip = price.prevClose > 0
-    ? `직전 거래일 종가 ${price.prevClose.toLocaleString()}원 대비 ${formatSigned(colorDiff)}원 (${colorPct >= 0 ? "+" : ""}${colorPct.toFixed(2)}%) — 현재가 금액색은 ${priceColorName} 입니다`
+  const priceTip = dispPrev > 0
+    ? `직전 거래일 종가 ${Math.round(dispPrev).toLocaleString()}원 대비 ${formatSigned(colorDiff)}원 (${colorPct >= 0 ? "+" : ""}${colorPct.toFixed(2)}%) — 현재가 금액색은 ${priceColorName} 입니다`
     : "";
 
   // 메모 — 목표가/손절가 도달 여부 (현재가 ≥ 목표가 / 현재가 ≤ 손절가)
@@ -1085,7 +1095,7 @@ export function StockCard({
         {/* 책갈피 — 마감 종목: 마감가 / 거래중 종목: 마감 예정 시간(토스 tradingEnd).
             마감가는 15% 이상 차이면 잘못된 데이터로 판단해 숨김. */}
         {/* 갱신 책갈피 — 잠자는 종목 마지막 거래 상대시각. 좌상단(보유주수 대칭), 마감 책갈피 없을 때만 */}
-        {agoLabel && !showCloseTag && (
+        {agoLabel && !closeTag && (
           <div className="absolute -top-2 left-1 z-10 bg-white/70 border border-gray-200
                           rounded px-1.5 py-0.5 text-[10px] leading-tight whitespace-nowrap
                           text-gray-900">
@@ -1093,25 +1103,26 @@ export function StockCard({
           </div>
         )}
         {/* 마감 책갈피는 보유 주수 상자(z-10) **위**(z-20)·불투명 — 좁은 카드에선 주수 상자를 가려도 된다(사용자 결정 2026-10-20) */}
-        {showCloseTag && (
+        {closeTag && (
           <div className={`absolute -top-2 left-1 z-20 px-1.5 py-0
                            border rounded text-[10px] leading-tight whitespace-nowrap
-                           ${krReg!.regularPct > 0 ? "bg-rose-50 border-rose-300/60"
-                             : krReg!.regularPct < 0 ? "bg-blue-50 border-blue-300/60"
+                           ${closeTag.yellow ? "bg-yellow-50 border-yellow-400/60"
+                             : closeTag.pct > 0 ? "bg-rose-50 border-rose-300/60"
+                             : closeTag.pct < 0 ? "bg-blue-50 border-blue-300/60"
                              : "bg-white border-gray-300/60"}`}>
             <span className="text-gray-500">마감 </span>
             <span className="text-gray-800 tabular-nums">
-              {Math.round(krReg!.regularPrice).toLocaleString()}
+              {closeTag.usd != null ? `$${closeTag.usd.toFixed(2)}` : Math.round(closeTag.reg).toLocaleString()}
             </span>
             <span className={`tabular-nums ml-1 font-bold
-                              ${krReg!.regularPct > 0 ? "text-rose-600"
-                                : krReg!.regularPct < 0 ? "text-blue-600"
+                              ${closeTag.pct > 0 ? "text-rose-600"
+                                : closeTag.pct < 0 ? "text-blue-600"
                                 : "text-gray-700"}`}>
-              ({krReg!.regularPct >= 0 ? "+" : ""}{krReg!.regularPct.toFixed(2)}%)
+              ({closeTag.pct >= 0 ? "+" : ""}{closeTag.pct.toFixed(2)}%)
             </span>
             {/* 정규장 종가 → 지금(큰 숫자) 차이 — NXT 애프터·다음 날 프리에서 얼마나 더 움직였나(사용자 요청 2026-10-20) */}
             {(() => {
-              const gap = (price.price / krReg!.regularPrice - 1) * 100;
+              const gap = (price.price / closeTag.reg - 1) * 100;
               if (!Number.isFinite(gap) || Math.abs(gap) < 0.005) return null;
               return (
                 <span className={`tabular-nums ml-1 font-bold text-white px-1 rounded ${gap > 0 ? "bg-rose-600/60" : "bg-blue-600/60"}`}
