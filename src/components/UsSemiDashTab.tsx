@@ -67,7 +67,24 @@ export function useUsDayView(stockCodes: string[]) {
     }
     return d0;
   })();
-  const seriesToday = series.map(a => a.filter(p => p.t >= dayStart));
+  // 정규장 열리기 전(데이·프리)엔 전날 정규장 시작(한국 밤 11:30 무렵)부터 — 정규장 종가가 어떻게 나왔는지까지 한 화면(사용자 2026-12-02 "전날 시작(밤 11시 30분)부터")
+  //   주말·휴장은 건너 거래가 있던 마지막 평일 09:30(ET). 정규장이 열린 뒤엔 예전처럼 데이마켓 시작부터
+  const regOpenBefore = (t0: number) => {
+    const e = etNow(t0);
+    for (let k = 0; k < 7; k++) {
+      const ds = new Date(Date.parse(`${e.date}T12:00:00Z`) - k * 86400_000).toISOString().slice(0, 10);
+      const wd = new Date(`${ds}T12:00:00Z`).getUTCDay();
+      if (wd === 0 || wd === 6) continue;
+      const at = etEpoch(ds, "09:30", e.kstDiff);
+      if (at < t0 && series.some(a => a.some(p => p.t >= at && p.t < at + 390 * 60_000))) return at;
+    }
+    return 0;
+  };
+  const preReg = dayStart > 0 && lastAll < dayStart + 810 * 60_000;   // ET 20:00 + 13.5시간 = 다음 날 09:30
+  const prevOpen = preReg ? regOpenBefore(dayStart) : 0;
+  const viewStart = prevOpen || dayStart;
+  const regEnd = prevOpen ? prevOpen + 390 * 60_000 : 0;   // 그 정규장 끝(ET 16:00) — 그 전 봉의 % 는 자기 전일 종가 대비
+  const seriesToday = series.map(a => a.filter(p => p.t >= viewStart));
   // 장 마감 뒤(최근 20분 동안 봉이 없음)엔 기본 화면 = 마지막 거래일 정규장(ET 09:15~16:15) — 빈 '최근 1시간' 대신(사용자 2026-11-21 "장마감 후에는 바로 전날 그래프")
   const nowMs = Date.now();
   const lastT = lastAll;
@@ -77,7 +94,7 @@ export function useUsDayView(stockCodes: string[]) {
   const endOf = () => (closed ? lastT + 5 * 60_000 : null);
   // 기본 = 오늘 거래일 시작부터 지금(또는 마지막 봉)까지 한 화면, 최대 12시간 — 빈 왼쪽 없이(사용자 2026-11-24 "기본 12시간, 항상 기본은 한 화면에 다 보이게")
   const autoEnd = endOf() ?? nowMs;
-  const autoView = { span: Math.min(12 * 3600_000, Math.max(30 * 60_000, dayStart ? autoEnd - dayStart : 12 * 3600_000)), end: endOf() as number | null };
+  const autoView = { span: Math.min(36 * 3600_000, Math.max(30 * 60_000, viewStart ? autoEnd - viewStart : 12 * 3600_000)), end: endOf() as number | null };
   void kd0;
   // 지난 거래일을 보여 주는 중이면 흐리게 + 날짜(사용자 2026-11-26 "오늘꺼가 아니면 흐리게? 그래프 날짜도")
   const pastDay = dayStart > 0 && dayStart < dayStartOf(nowMs);
@@ -88,9 +105,9 @@ export function useUsDayView(stockCodes: string[]) {
   const view = viewS ?? autoView;
   const vT1 = view.end ?? nowMs, vT0 = vT1 - view.span;
   // 최대 = 오늘 데이터 전체(최대 12시간) — 그보다 넓히면 왼쪽이 비고 그래프가 오른쪽으로 쪼그라들었다(사용자 2026-11-24 "국내는 안 줄어드는데 미국은 계속 줄어들어")
-  const MIN_SPAN = 15 * 60_000, MAX_SPAN = Math.min(12 * 3600_000, Math.max(30 * 60_000, dayStart ? autoEnd - dayStart : 12 * 3600_000));
+  const MIN_SPAN = 15 * 60_000, MAX_SPAN = Math.min(36 * 3600_000, Math.max(30 * 60_000, viewStart ? autoEnd - viewStart : 12 * 3600_000));
   // 끝은 지금(따라가기)과 오늘 시작+길이 사이 — 어제로 못 넘어간다
-  const fixEnd = (end: number, span: number) => (end >= nowMs - 30_000 ? null : Math.max(end, (dayStart || nowMs - MAX_SPAN) + span));
+  const fixEnd = (end: number, span: number) => (end >= nowMs - 30_000 ? null : Math.max(end, (viewStart || nowMs - MAX_SPAN) + span));
   const zoom = (f: number, frac: number) => setView(v0 => {
     const v = v0 ?? autoView;
     const t1 = v.end ?? Date.now(), t0 = t1 - v.span, at = t0 + frac * v.span;
@@ -101,14 +118,14 @@ export function useUsDayView(stockCodes: string[]) {
   const pan = (dfrac: number) => setView(v0 => { const v = v0 ?? autoView; return { span: v.span, end: fixEnd((v.end ?? Date.now()) + dfrac * v.span, v.span) }; });
   const resetView = () => setView(null);
   const spanLabel = view.span >= 3600_000 ? `${+(view.span / 3600_000).toFixed(1)}시간` : `${Math.round(view.span / 60_000)}분`;
-  return { seriesToday, vT0, vT1, zoom, pan, resetView, pastDay, dayName, autoLabel, viewS, view, spanLabel, closed, nowMs };
+  return { seriesToday, vT0, vT1, zoom, pan, resetView, pastDay, dayName, autoLabel, viewS, view, spanLabel, closed, nowMs, regEnd };
 }
 
 export function UsSemiDashTab() {
   const flows = [useUsTickFlow(STOCKS[0].toss), useUsTickFlow(STOCKS[1].toss), useUsTickFlow(STOCKS[2].toss), useUsTickFlow(STOCKS[3].toss)];   // 칸 수 고정(훅 순서)
   const short = useQuery({ queryKey: ["us-short-volume"], queryFn: loadShort, staleTime: 3 * 3600_000, retry: 1 });
   const seohak = useSeohak();
-  const { seriesToday, vT0, vT1, zoom, pan, resetView, pastDay, dayName, autoLabel, viewS, view, spanLabel, closed } = useUsDayView(STOCKS.map(s => s.toss));
+  const { seriesToday, vT0, vT1, zoom, pan, resetView, pastDay, dayName, autoLabel, viewS, view, spanLabel, closed, regEnd } = useUsDayView(STOCKS.map(s => s.toss));
   const kd = etNow().kstDiff;
   return (
     <div className="space-y-1.5 p-1">
@@ -138,7 +155,7 @@ export function UsSemiDashTab() {
         {STOCKS.map((s, i) => (
           <StockPanel key={s.ticker} s={s} flow={flows[i]} kd={kd}
                       shortDays={short.data?.days.flatMap(d => d.rows[s.ticker] ? [{ date: d.date, sv: d.rows[s.ticker][0], tv: d.rows[s.ticker][1] }] : [])}
-                      pastName={pastDay ? dayName : undefined} bg={seriesToday[STOCKS.length]} price48={seriesToday[i]} t0={vT0} t1={vT1} onZoom={zoom} onPan={pan} onReset={resetView}
+                      pastName={pastDay ? dayName : undefined} bg={seriesToday[STOCKS.length]} price48={seriesToday[i]} regEnd={regEnd} t0={vT0} t1={vT1} onZoom={zoom} onPan={pan} onReset={resetView}
                       hold={seohak?.hold.find(h => h.t === s.ticker)} holdDate={seohak?.meta.holdDate}
                       dayNet={seohak?.day.net.find(h => h.t === s.ticker)?.net ?? seohak?.day.sell.find(h => h.t === s.ticker)?.net} />
         ))}
@@ -167,7 +184,7 @@ export function UsStockLive({ ticker, toss, name, desc }: { ticker: string; toss
       </div>
       <StockPanel s={{ ticker, toss, name, desc: desc ?? "" }} inInfo flow={flow} kd={kd}
                   shortDays={short.data?.days.flatMap(d => d.rows[ticker] ? [{ date: d.date, sv: d.rows[ticker][0], tv: d.rows[ticker][1] }] : [])}
-                  pastName={v.pastDay ? v.dayName : undefined} bg={v.seriesToday[1]} price48={v.seriesToday[0]} t0={v.vT0} t1={v.vT1} onZoom={v.zoom} onPan={v.pan} onReset={v.resetView}
+                  pastName={v.pastDay ? v.dayName : undefined} bg={v.seriesToday[1]} price48={v.seriesToday[0]} regEnd={v.regEnd} t0={v.vT0} t1={v.vT1} onZoom={v.zoom} onPan={v.pan} onReset={v.resetView}
                   hold={seohak?.hold.find(h => h.t === ticker)} holdDate={seohak?.meta.holdDate}
                   dayNet={seohak?.day.net.find(h => h.t === ticker)?.net ?? seohak?.day.sell.find(h => h.t === ticker)?.net} />
       <div className="text-[10.5px] text-gray-400">체결은 이 창을 켠 동안만 쌓입니다(반도체 수급(미국) 네 종목은 앱이 배경에서도 쌓음). 공매도 비중은 FINRA 자료에 있는 종목만.</div>
@@ -175,7 +192,8 @@ export function UsStockLive({ ticker, toss, name, desc }: { ticker: string; toss
   );
 }
 
-function StockPanel({ s, inInfo, flow, kd, pastName, shortDays, hold, holdDate, dayNet, bg, price48, t0, t1, onZoom, onPan, onReset }: {
+function StockPanel({ s, inInfo, flow, kd, pastName, shortDays, hold, holdDate, dayNet, bg, price48, t0, t1, onZoom, onPan, onReset, regEnd }: {
+  regEnd?: number;
   s: { ticker: string; toss: string; name: string; desc: string }; inInfo?: boolean; flow: UsTickFlow; kd: number; pastName?: string; t0: number; t1: number; onZoom: (f: number, frac: number) => void; onPan: (d: number) => void; onReset: () => void; bg?: { t: number; close: number; base?: number }[]; price48?: { t: number; close: number; base?: number; volume?: number }[];
   shortDays?: { date: string; sv: number; tv: number }[];
   hold?: { amt: number; rank: number; prevRank?: number; prevAmt?: number }; holdDate?: string;
@@ -241,7 +259,7 @@ function StockPanel({ s, inInfo, flow, kd, pastName, shortDays, hold, holdDate, 
         <div className="sm:flex-1 sm:min-w-0">
           <div className="relative">
             <div className={pastName ? "opacity-45" : undefined}>
-              <FlowChart ms={ms} etDate={flow.etDate} kd={kd} price={price48} bg={bg} base={pxBase} T0={t0} T1={t1} onZoom={onZoom} onPan={onPan} onReset={onReset} regRef={split?.regPx} live={flow.price} />
+              <FlowChart ms={ms} etDate={flow.etDate} kd={kd} price={price48} bg={bg} base={pxBase} T0={t0} T1={t1} onZoom={onZoom} onPan={onPan} onReset={onReset} regRef={split?.regPx} regEnd={regEnd} live={flow.price} />
             </div>
             {pastName && <span className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 rounded bg-white/90 border border-gray-300 px-1.5 py-0.5 text-[11px] font-bold text-gray-600">{pastName} 거래(미국 날짜) — 오늘 아님</span>}
           </div>
@@ -291,10 +309,20 @@ const etEpoch = (date: string, t: string, kstDiff: number) =>
   Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10), +t.slice(0, 2), +t.slice(3, 5)) - (540 - kstDiff) * 60_000;
 const kstLabel = (ms: number, withDay = false) => { const d = new Date(ms + 9 * 3600_000); const hm = d.toISOString().slice(11, 16); return withDay ? `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${hm}` : hm; };
 
-function FlowChart({ ms, etDate, kd, price, bg, base, T0, T1, onZoom, onPan, onReset, regRef, live }: {
+// 마우스 시각 공유 — 미국 칸들이 같은 시간 축(useUsDayView)이라 시각 하나로 모두 세로선·말풍선
+let hovNow: number | null = null;
+const hovSubs = new Set<(t: number | null) => void>();
+function setHovT(t: number | null) { hovNow = t; hovSubs.forEach(f => f(t)); }
+function useHovT() {
+  const [t, setT] = useState(hovNow);
+  useEffect(() => { hovSubs.add(setT); return () => { hovSubs.delete(setT); }; }, []);
+  return t;
+}
+
+function FlowChart({ ms, etDate, kd, price, bg, base, T0, T1, onZoom, onPan, onReset, regRef, regEnd, live }: {
   ms: { t: string; buyAmt: number; sellAmt: number; close: number; est?: boolean }[]; etDate: string; kd: number;
   price?: { t: number; close: number; base?: number; volume?: number }[]; bg?: { t: number; close: number; base?: number }[]; base?: number;
-  T0: number; T1: number; onZoom: (f: number, frac: number) => void; onPan: (d: number) => void; onReset: () => void; regRef?: number; live?: number;   // 정규장 밖 — 최고·최저·현재가 % 를 최근 정규장 종가 대비로(노란 꼬리표 데이·프리·애프터와 같은 기준, 사용자 2026-12-02 "1로")
+  T0: number; T1: number; onZoom: (f: number, frac: number) => void; onPan: (d: number) => void; onReset: () => void; regRef?: number; regEnd?: number; live?: number;   // 정규장 밖 — 최고·최저·현재가 % 를 최근 정규장 종가 대비로(노란 꼬리표 데이·프리·애프터와 같은 기준, 사용자 2026-12-02 "1로")
 }) {
   const BIN = binOf((T1 - T0) / 3600_000);
   // 휠 = 확대·축소(마우스 자리 기준), 가로 휠·shift+휠 = 좌우, 끌기 = 좌우 — React onWheel 은 passive 라 직접 등록(페이지 스크롤을 막아야)
@@ -313,17 +341,23 @@ function FlowChart({ ms, etDate, kd, price, bg, base, T0, T1, onZoom, onPan, onR
     return () => el.removeEventListener("wheel", on);
   });   // 매번 다시 단다 — 자료가 오기 전(빈 칸)과 뒤(그래프)의 상자가 다르다
   const drag = useRef<number | null>(null);
+  // 마우스를 올린 시각 — 칸 넷이 같이 움직인다(시각 공유, 국내 반도체 수급처럼, 사용자 2026-12-02 "마우스 오버시 시간이 안 나와" · "모든 그래프 같이 움직이게")
+  const hovT = useHovT();
   const pinchD = useRef(0);   // 두 손가락 거리
   const boxProps = {
     ref: boxRef,
     onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => { drag.current = e.clientX; (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId); },
     onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
-      if (drag.current == null) return;
+      if (drag.current == null) {
+        if (e.pointerType === "mouse") { const r = (e.currentTarget as HTMLDivElement).getBoundingClientRect(); if (r.width) setHovT(T0 + (((e.clientX - r.left) / r.width) * 600 - 4) / (600 - 92 - 8) * (T1 - T0)); }
+        return;
+      }
       const w = (e.currentTarget as HTMLDivElement).getBoundingClientRect().width * ((600 - 92 - 8) / 600);
       const dx = e.clientX - drag.current; drag.current = e.clientX;
       if (w) onPan(-dx / w);   // 끌기 = 좌우 이동 — 국내처럼(사용자 2026-11-24, 예전 2026-11-21 오른쪽 끝 고정 확대에서 바꿈)
     },
     onPointerUp: () => { drag.current = null; },
+    onPointerLeave: () => setHovT(null),
     onDoubleClick: onReset,
     "data-noswipe": true,   // 모바일: 그래프 위 손짓은 탭 넘기기 말고 그래프만(사용자 2026-11-24)
     // 두 손가락 = 오른쪽 끝 고정 확대·축소(사용자 2026-11-24 "모바일에서 확대/축소가 안 돼")
@@ -411,6 +445,8 @@ function FlowChart({ ms, etDate, kd, price, bg, base, T0, T1, onZoom, onPan, onR
   }
   const lx = (t: number) => (x(t) / W) * 100, ly = (y: number) => (y / H) * 100;
   // % = 그 시점이 속한 날의 전일 종가 대비(색칠 기준과 같게) — 글자색도 부호대로(사용자 2026-11-21 "최고가 -2.55 인데 빨간색?")
+  // 정규장 밖 기준(regRef)은 그 정규장이 끝난 뒤 봉에만 — 앞쪽 정규장 봉은 자기 전일 종가 대비(정규장 등락 그대로)
+  const refAt = (t: number, own?: number) => (regRef && (!regEnd || t > regEnd) ? regRef : own ?? base);
   const pc = (p: number, b = base) => (b && b > 0 ? ` ${p >= b ? "+" : ""}${((p / b - 1) * 100).toFixed(2)}%` : "");
   const pcTone = (p: number, b = base) => (b && b > 0 ? (p > b ? "text-rose-600" : p < b ? "text-blue-600" : "text-gray-600") : "text-gray-600");
   // 최고·최저 = 전일 종가 이후(오늘 구간, 지금 기준가가 같은 봉들)만(사용자 2026-11-21 "최고를 전일 종가 이후로")
@@ -474,11 +510,11 @@ function FlowChart({ ms, etDate, kd, price, bg, base, T0, T1, onZoom, onPan, onR
       {hi > lo && [{ p: hiP, up: true }, { p: loP, up: false }].map(({ p, up }) => {
         const xp = lx(p.t), y = ly(py(p.close));
         const tx = xp < 25 ? "-6px" : xp > 70 ? "calc(-100% + 6px)" : "-50%";
-        const col = pcTone(p.close, regRef ?? p.base ?? base);
+        const col = pcTone(p.close, refAt(p.t, p.base));
         return (
           <span key={up ? "hi" : "lo"}>
             <span className={`absolute pointer-events-none text-[8px] leading-none ${col}`} style={{ left: `${xp}%`, top: `${y}%`, transform: up ? "translate(-50%, -115%)" : "translate(-50%, 15%)" }}>{up ? "▼" : "▲"}</span>
-            <span className={`${lab} ${col}`} style={{ left: `${xp}%`, top: `${y}%`, transform: `translate(${tx}, ${up ? "calc(-100% - 9px)" : "9px"})` }}>{up ? "최고" : "최저"} ${p.close.toFixed(2)}{pc(p.close, regRef ?? p.base ?? base)}</span>
+            <span className={`${lab} ${col}`} style={{ left: `${xp}%`, top: `${y}%`, transform: `translate(${tx}, ${up ? "calc(-100% - 9px)" : "9px"})` }}>{up ? "최고" : "최저"} ${p.close.toFixed(2)}{pc(p.close, refAt(p.t, p.base))}</span>
           </span>
         );
       })}
@@ -488,6 +524,27 @@ function FlowChart({ ms, etDate, kd, price, bg, base, T0, T1, onZoom, onPan, onR
         현재가 ${nowC.toFixed(2)}
         {(() => { const b = regRef ?? base; return pc(nowC, b) && <span className={`block text-right text-[10px] ${b && nowC > b ? "text-rose-600" : b && nowC < b ? "text-blue-600" : ""}`}>{pc(nowC, b).trim()}</span>; })()}
       </span>
+      {/* 마우스 자리 — 세로선 + 말풍선(시각 KST · 가격·% · 그 묶음 매수·매도 · 나스닥100) */}
+      {hovT != null && drag.current == null && (() => {
+        const tAt = hovT;
+        if (tAt < T0 || tAt > T1) return null;
+        const near = <Q extends { t: number }>(a: Q[]) => a.reduce<Q | undefined>((b, q) => (!b || Math.abs(q.t - tAt) < Math.abs(b.t - tAt) ? q : b), undefined);
+        const pp = near(P); if (!pp) return null;
+        const bk = Math.floor(tAt / BIN) * BIN, bb = bins.get(bk);
+        const qq = near(B);
+        const ref = refAt(pp.t, pp.base);
+        const xp = lx(tAt), right = xp > 55;
+        return (<>
+          <span className="absolute pointer-events-none top-0 bottom-0 border-l border-dashed border-gray-500/70" style={{ left: `${xp}%` }} />
+          <span className="absolute pointer-events-none z-10 top-1 text-[10.5px] tabular-nums bg-white/95 border border-gray-300 rounded px-1.5 py-0.5 shadow-sm whitespace-nowrap leading-snug"
+                style={{ left: `${xp}%`, transform: right ? "translateX(calc(-100% - 6px))" : "translateX(6px)" }}>
+            <b className="text-gray-800">{kstLabel(pp.t, true)}</b> <span className="text-gray-400">(ET {new Date(pp.t + (540 - kd) * 60_000).toISOString().slice(11, 16)})</span><br />
+            ${pp.close.toFixed(2)}<span className={pcTone(pp.close, ref)}>{pc(pp.close, ref)}</span>
+            {bb && (bb.buy > 0 || bb.sell > 0) && <><br /><span className="text-rose-600">매수 {won(bb.buy)}</span> · <span className="text-blue-600">매도 {won(bb.sell)}</span> <span className="text-gray-400">({BIN / 60_000}분)</span></>}
+            {qq && bBase ? <><br /><span className="text-violet-600">QQQ {(qq.close / bBase - 1) * 100 >= 0 ? "+" : ""}{((qq.close / bBase - 1) * 100).toFixed(2)}%</span></> : null}
+          </span>
+        </>);
+      })()}
       {/* 체결 누적(주황) 이름표 */}
       {cums.some(c => c !== 0) && (
         <span className="absolute pointer-events-none text-[10.5px] font-bold bg-orange-100 text-orange-700 border border-orange-300 px-1 py-px rounded-sm whitespace-nowrap tabular-nums"
