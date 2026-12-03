@@ -1695,10 +1695,10 @@ function OptionBox({ opt, vk, dim: dimIn }: { opt?: Awaited<ReturnType<typeof fe
 const sesShort = (s: string) => (/오버나잇|데이/.test(s) ? "데이" : /프리/.test(s) ? "프리" : /애프터/.test(s) ? "애프터" : s);
 //   sort = 큰 %(통합) 높은 순(사용자 2026-12-03 "종목 정렬도 전체 % 기준으로") — 값 없는 건 끝
 //   table = 제목 한 줄 + 두 칸 표(줄 맞춤) — 정렬 상자는 늘 표(사용자 2026-12-03 "해외 선물이랑 메모리 현물도 각 항목 라인 맞추고")
-function ChipBox({ title, hint, items: raw, sort, table: tableIn, cols = 2 }: { title: string; hint?: string; items: { k: string; name: string; pct?: number; reg?: number; ses?: string }[]; sort?: boolean; table?: boolean; cols?: 2 | 3 }) {
+function ChipBox({ title, hint, items: raw, sort, table: tableIn, cols = 2 }: { title: string; hint?: string; items: { k: string; name: string; pct?: number; reg?: number; ses?: string; wide?: boolean }[]; sort?: boolean; table?: boolean; cols?: 2 | 3 }) {
   const table = tableIn || sort;
   const bigOf = (x: { pct?: number; reg?: number }) => (x.pct != null && x.reg != null ? comboPct(x.reg, x.pct) : x.pct);
-  const anyBoth = raw.some(x => x.reg != null && x.pct != null);
+  const anyBoth = raw.some(x => !x.wide && x.reg != null && x.pct != null);   // 한 줄 다 쓰는 항목(wide)은 따로
   const items = sort ? [...raw].sort((a, b) => (bigOf(b) ?? -Infinity) - (bigOf(a) ?? -Infinity)) : raw;
   return (
     // 정렬 상자는 제목 한 줄 + 아래 두 칸(왼쪽·오른쪽 사이 세로줄)(사용자 2026-12-03 "(간밤) 다음 한 줄 내리고 한 줄에 2개씩 좌우 구분되게")
@@ -1711,10 +1711,10 @@ function ChipBox({ title, hint, items: raw, sort, table: tableIn, cols = 2 }: { 
         const both = x.reg != null && x.pct != null;
         if (table) return (
           // 칸 안도 줄을 맞춘다 — 이름 · 큰 % · (정규 · 장외) 자리를 고정 폭으로(사용자 2026-12-03 "각 항목 줄도 맞추자")
-          <span key={x.k} className={`tabular-nums whitespace-nowrap min-w-0 overflow-hidden grid ${anyBoth ? "grid-cols-[5.6em_4.4em_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)_4.4em]"} items-baseline ${i % cols !== cols - 1 ? "pr-2 border-r border-gray-200" : ""} ${i % cols !== 0 ? "pl-2" : ""}`}>
+          <span key={x.k} className={`tabular-nums whitespace-nowrap min-w-0 overflow-hidden grid ${(x.wide ? both : anyBoth) ? "grid-cols-[5.6em_4.4em_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)_4.4em]"} items-baseline ${x.wide ? "col-span-full" : `${i % cols !== cols - 1 ? "pr-2 border-r border-gray-200" : ""} ${i % cols !== 0 ? "pl-2" : ""}`}`}>
             <span className={`truncate ${big == null ? "text-gray-600" : up(big)}`} title={x.name}>{x.name}</span>
             <b className={`text-right ${big == null ? "text-gray-300" : up(big)}`} title={x.reg != null ? "통합 = 어제 종가 대비(정규 + 장외)" : undefined}>{big == null ? "-" : `${sgn(big)}%`}</b>
-            {both ? <span className="ml-1 text-[10.5px] text-gray-400 truncate" title="정규 = 정규장 등락(전일 종가 대비) · 장외 = 정규장 종가 뒤 움직임">(정규 <span className={`inline-block w-[3.7em] text-right ${up(x.reg!)}`}>{sgn(x.reg!)}%</span> · {x.ses ?? "장외"} <span className={`inline-block w-[3.7em] text-right ${up(x.pct!)}`}>{sgn(x.pct!)}%</span>)</span> : anyBoth ? <span /> : null}
+            {both ? <span className="ml-1 text-[10.5px] text-gray-400 truncate" title="정규 = 정규장 등락(전일 종가 대비) · 장외 = 정규장 종가 뒤 움직임">(정규 <span className={`inline-block w-[3.7em] text-right ${up(x.reg!)}`}>{sgn(x.reg!)}%</span> · {x.ses ?? "장외"} <span className={`inline-block w-[3.7em] text-right ${up(x.pct!)}`}>{sgn(x.pct!)}%</span>)</span> : (x.wide ? both : anyBoth) ? <span /> : null}
           </span>
         );
         return (
@@ -1821,7 +1821,8 @@ export function SemiChipRow({ quotes: qIn, perps: pIn, krInstead }: { quotes?: M
         <ChipBox table title="메모리" hint="메모리 현물 가격 — D램지수(DRAM 현물 종합)·DDR5 16Gb·DDR4 8Gb·NAND 웨이퍼 + DRAM ETF(Roundhill)" items={MEM_ROW.map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => {
           const e = usRegExtOf(x.symbol, x);   // DRAM ETF(미국 상장)만 해당 — 현물 가격은 null
           const name = MEM_NAME[x.symbol] ?? x.name.replace(/\(.*\)/, "");
-          return e && Math.abs(e.aft) >= 0.005 ? { k: x.symbol, name, pct: e.aft, reg: e.reg, ses: sesShort(e.ses) } : { k: x.symbol, name, pct: x.symbol === "DRAM" ? (x.regularPct ?? x.pct) : x.pct };
+          const wide = x.symbol === "DRAM";   // ETF 는 아래 두 칸 다(괄호 정규·장외가 안 잘리게, 사용자 2026-12-03)
+          return e && Math.abs(e.aft) >= 0.005 ? { k: x.symbol, name, pct: e.aft, reg: e.reg, ses: sesShort(e.ses), wide } : { k: x.symbol, name, pct: x.symbol === "DRAM" ? (x.regularPct ?? x.pct) : x.pct, wide };
         })} />
         {/* 장 밖이면 애프터·프리 %(정규장 종가 대비)를 크게, 정규장은 ( ) 안에(사용자 2026-11-12 "여기 애프터도 넣자, 정규장을 () 안에") */}
         {krInstead ? <ChipBox sort title="한국 반도체" hint={krAft ? "한국 반도체 — 정규장 뒤(NXT 애프터)" : "한국 반도체"} items={krItems} /> : <ChipBox sort title="반도체" hint="미국 반도체(간밤) — 큰 % = 통합, ( ) = 정규 · 장외" items={US_ROW.map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => {
