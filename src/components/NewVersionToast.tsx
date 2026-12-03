@@ -1,10 +1,14 @@
-// 새 버전 감지 토스트 — dist/version.json 폴링 → 자기 hash 와 비교
-// 상단 작은 카드, "새로고침" 클릭 시 캐시 초기화 + reload
+// 새 버전 감지 — dist/version.json 폴링 → 자기 hash 와 비교
+//   웹은 스스로 새로고침해 적용한다(사용자 2026-12-03 "웹은 그냥 적용해도 되잖아?") — 단 보는 도중엔 끼어들지 않게:
+//     ① 켠 직후(15초 안) ② 다른 앱·탭에 갔다 돌아올 때 ③ 켜 둔 채면 1분간 손 안 대고·입력 중 아니고·창(대화상자) 안 열렸을 때
+//   같은 버전은 한 번만 시도(캐시가 늦게 풀려 옛 버전이 또 뜨면 무한 새로고침) — 실패하면 예전처럼 토스트 단추.
+//   로컬 개발 서버는 자동 안 함(public/version.json 이 기동 시점 해시와 달라 계속 새로고침된다).
 
 import { useEffect, useState } from "react";
 
 const POLL_MS = 5 * 60_000;     // 5분 주기 폴링
 const STORAGE_DISMISS_KEY = "portfolio-version-dismissed-commit";
+const AUTO_TRIED_KEY = "portfolio-version-auto-tried";   // sessionStorage — 이 탭에서 자동 적용 시도한 버전
 
 async function fetchLatestCommit(): Promise<string | null> {
   try {
@@ -42,19 +46,53 @@ export function NewVersionToast() {
 
   useEffect(() => {
     let stop = false;
-    const check = async () => {
+    const bootAt = Date.now();
+    let lastInput = Date.now();
+    let pending: string | null = null;   // 새 버전이 있는데 아직 손대는 중이라 미룬 것
+    const onInput = () => { lastInput = Date.now(); };
+    const INPUT_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart", "scroll"] as const;
+    for (const e of INPUT_EVENTS) window.addEventListener(e, onInput, { passive: true, capture: true });
+
+    // 자동 적용 — 같은 버전은 탭마다 한 번만
+    const tryAuto = (latest: string): boolean => {
+      if (import.meta.env.DEV) return false;
+      try {
+        if (sessionStorage.getItem(AUTO_TRIED_KEY) === latest) return false;
+        sessionStorage.setItem(AUTO_TRIED_KEY, latest);
+      } catch { return false; }   // 기록 못 하면 무한 새로고침 위험 — 토스트로
+      void applyNewVersion();
+      return true;
+    };
+    const busy = () => {
+      const a = document.activeElement as HTMLElement | null;
+      if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return true;
+      return !!document.querySelector('[role="dialog"], [aria-modal="true"], dialog[open]');
+    };
+    const found = (latest: string, returning: boolean) => {
+      if (returning || Date.now() - bootAt < 15_000) { if (tryAuto(latest)) return; }
+      else pending = latest;   // 보는 중 — 손 뗄 때까지 미룬다(아래 idle 검사)
+      setLatestCommit(latest);
+    };
+    const check = async (returning = false) => {
       const latest = await fetchLatestCommit();
       if (stop) return;
-      if (latest && latest !== __COMMIT_HASH__) setLatestCommit(latest);
+      if (latest && latest !== __COMMIT_HASH__) found(latest, returning);
     };
     void check();
-    const id = setInterval(check, POLL_MS);
+    const id = setInterval(() => void check(), POLL_MS);
+    const idleId = setInterval(() => {
+      if (!pending || document.visibilityState === "hidden") return;
+      if (Date.now() - lastInput < 60_000 || busy()) return;
+      const p = pending; pending = null;
+      tryAuto(p);
+    }, 10_000);
     // 모바일 재진입 커버 — setInterval 은 백그라운드에서 throttle/정지되므로
-    // 다양한 "다시 보임" 이벤트마다 즉시 재검사
+    // 다양한 "다시 보임" 이벤트마다 즉시 재검사 — 돌아온 순간이라 바로 적용해도 된다
+    let wasHidden = false;
     const recheck = () => {
-      // 숨김 상태에서 발생한 visibilitychange 는 무시 (보일 때만)
-      if (document.visibilityState === "hidden") return;
-      void check();
+      if (document.visibilityState === "hidden") { wasHidden = true; return; }
+      const returning = wasHidden; wasHidden = false;
+      void check(returning);
     };
     window.addEventListener("focus", recheck);
     document.addEventListener("visibilitychange", recheck);
@@ -69,6 +107,8 @@ export function NewVersionToast() {
     return () => {
       stop = true;
       clearInterval(id);
+      clearInterval(idleId);
+      for (const e of INPUT_EVENTS) window.removeEventListener(e, onInput, { capture: true });
       window.removeEventListener("focus", recheck);
       document.removeEventListener("visibilitychange", recheck);
       window.removeEventListener("pageshow", recheck);
