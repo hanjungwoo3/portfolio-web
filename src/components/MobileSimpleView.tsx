@@ -2357,7 +2357,9 @@ export function MobileSimpleView() {
         return (
           <div className="px-3 py-2 space-y-3">
             {isSectorPage
-              ? <div className="space-y-1">
+              ? <div style={{ top: idxStickyTop }}
+                     className="pg-menu sticky z-[35] -mx-3 px-3 -mt-2 pt-2 pb-1 space-y-1 bg-white/95 backdrop-blur border-b border-gray-200">
+                  {/* 업종 탭 줄까지 위에 고정, 아래만 세로 스크롤(사용자 2026-12-03) */}
                   {/* 해외/국내 단추는 탭 줄 위 한 줄 — 탭 줄 끝에 붙어 너무 오른쪽이라 안 보였다(사용자 2026-11-18) */}
                   <div className="flex items-center gap-1.5 text-[11px] text-gray-500"><AvgMarketToggle /><PctViewToggle /><span>기준으로 평균·정렬</span></div>
                   <SectorTabBar sections={sectorTabsOf(pageSecs)} active={sectorTabM} onChange={setSectorTabM} compact
