@@ -1825,7 +1825,7 @@ export function SemiChipRow({ quotes: qIn, perps: pIn, krInstead }: { quotes?: M
           return e && Math.abs(e.aft) >= 0.005 ? { k: x.symbol, name, pct: e.aft, reg: e.reg, ses: sesShort(e.ses), wide } : { k: x.symbol, name, pct: x.symbol === "DRAM" ? (x.regularPct ?? x.pct) : x.pct, wide };
         })} />
         {/* 장 밖이면 애프터·프리 %(정규장 종가 대비)를 크게, 정규장은 ( ) 안에(사용자 2026-11-12 "여기 애프터도 넣자, 정규장을 () 안에") */}
-        {krInstead ? <ChipBox sort title="한국 반도체" hint={krAft ? "한국 반도체 — 정규장 뒤(NXT 애프터)" : "한국 반도체"} items={krItems} /> : <ChipBox sort title="반도체" hint="미국 반도체(간밤) — 큰 % = 통합, ( ) = 정규 · 장외" items={US_ROW.map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => {
+        {krInstead ? <ChipBox sort title="반도체" hint={krAft ? "한국 반도체 — 정규장 뒤(NXT 애프터)" : "한국 반도체"} items={krItems} /> : <ChipBox sort title="반도체" hint="미국 반도체(간밤) — 큰 % = 통합, ( ) = 정규 · 장외" items={US_ROW.map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => {
           const e = usRegExtOf(x.symbol, x);
           return e && Math.abs(e.aft) >= 0.005 ? { k: x.symbol, name: US_ROW_NAME[x.symbol] ?? x.name.replace(/\(.*\)/, ""), pct: e.aft, reg: e.reg, ses: sesShort(e.ses) } : { k: x.symbol, name: US_ROW_NAME[x.symbol] ?? x.name.replace(/\(.*\)/, ""), pct: x.regularPct ?? x.pct };
         })} />}
