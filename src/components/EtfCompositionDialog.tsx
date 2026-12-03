@@ -1042,7 +1042,7 @@ export function StockCard({ i, item, price: priceProp, chart = [], krReg, groups
                 </span>
                 {/* 해외 종목 — 이 숫자가 '지금 어느 장' 값인지. 왼쪽 위 '마감' 책갈피와 짝이다.
                     (마감 9/19 12,345 (+1.07%)  ←→  12,500원 [프리장] +1.24%) */}
-                {usSess && (
+                {usSess && !isForeignCode && (   /* 미국은 뺐다 — 마감 꼬리표의 애프터·프리·데이 배지와 겹친다(사용자 2026-12-03 "금액 옆에 애프터 글자도 삭제") */
                   <span className="text-[9px] font-bold leading-none px-1 py-0.5 rounded
                                    border border-gray-300 bg-white/70 text-gray-600 whitespace-nowrap">
                     {usSess}
