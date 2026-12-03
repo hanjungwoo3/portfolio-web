@@ -1373,13 +1373,13 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
         </div>
       </div>
       <div className="flex flex-wrap gap-x-3 gap-y-0 text-[10.5px] text-gray-500 mt-0.5 [&>span]:whitespace-nowrap">
-        <span><i className="inline-block w-2 h-2 bg-rose-500 mr-0.5" /><i className="inline-block w-2 h-2 bg-blue-500 mr-0.5" />아래 띠: 1분 매수(빨강 위)·매도(파랑 아래) — 큰 쪽만 진하게 · 체결·프로그램·선물은 같은 높이 기준(띠별 상위 5% 값의 평균, 넘으면 잘리고 끝선 짙게) · 거래량(평균 2배↑ 진하게) · 실시간 체결 전 구간은 1분봉(가격·거래량만)</span>
-        <span><i className="inline-block w-2 h-2 bg-rose-200 mr-0.5" /><i className="inline-block w-2 h-2 bg-blue-200 mr-0.5" />가격(전일 종가 위 빨강·아래 파랑)</span>
-        {kospi && kospi.length > 1 && <span><i className="inline-block w-3 h-0.5 bg-violet-400 mr-0.5 align-middle" />배경 코스피(선)</span>}
-        <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dotted border-orange-600" />체결(켠 뒤 누적, 축 따로)</span>
-        {futPts.length > 1 && <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dashed border-emerald-600" />선물 근월물(축 따로, 한투)</span>}
+        <span><i className="inline-block w-2 h-2 bg-rose-500 mr-0.5" /><i className="inline-block w-2 h-2 bg-blue-500 mr-0.5" />아래 띠: 1분 <span className="text-rose-600">매수(빨강 위)</span>·<span className="text-blue-600">매도(파랑 아래)</span> — 큰 쪽만 진하게 · 체결·프로그램·선물은 같은 높이 기준(띠별 상위 5% 값의 평균, 넘으면 잘리고 끝선 짙게) · 거래량(평균 2배↑ 진하게) · 실시간 체결 전 구간은 1분봉(가격·거래량만)</span>
+        <span><i className="inline-block w-2 h-2 bg-rose-200 mr-0.5" /><i className="inline-block w-2 h-2 bg-blue-200 mr-0.5" />가격(전일 종가 위 <span className="text-rose-600">빨강</span>·아래 <span className="text-blue-600">파랑</span>)</span>
+        {kospi && kospi.length > 1 && <span><i className="inline-block w-3 h-0.5 bg-violet-400 mr-0.5 align-middle" /><span className="text-violet-500">배경 코스피(선)</span></span>}
+        <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dotted border-orange-600" /><span className="text-orange-600">체결(켠 뒤 누적, 축 따로)</span></span>
+        {futPts.length > 1 && <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dashed border-emerald-600" /><span className="text-emerald-600">선물 근월물(축 따로, 한투)</span></span>}
         {Object.values(futMin).some(x => x.est) && <span className="text-gray-400">선물 막대 연한 분 = 앱 켜기 전(1분봉 거래량, 오르면 매수·내리면 매도로 추정)</span>}
-        {prog && prog.length > 0 && <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dotted border-violet-600" />프로그램 누적(축 따로, 한투)</span>}
+        {prog && prog.length > 0 && <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dotted border-violet-600" /><span className="text-violet-700">프로그램 누적(축 따로, 한투)</span></span>}
         {/* 프로그램 기록 상태 — 멈추면 이유(사용자 2026-11-24 "프로그램 거래는 없어?" — 09:31 에 조용히 멈춰 있었다) */}
         {code && (() => {
           const st = progStatus[code]; if (!st || flow.prevDay) return null;

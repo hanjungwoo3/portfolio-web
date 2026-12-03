@@ -17,6 +17,7 @@ import { EtfReturnsTag } from "./EtfStatsBox";
 import { requestValuation } from "../lib/valuationNav";
 import { useEscClose } from "../lib/useEscClose";
 import type { Price } from "../types";
+import { usePctView, pickPct, PCT_VIEW_LABEL } from "../lib/avgMarket";
 
 // 현재가·일간% (+선택적 추세 스파크라인) 미니 카드 — 검색 드롭다운·비교표 공용
 function MiniPriceCard({ price, chart, showTrend = true }:
@@ -850,6 +851,17 @@ export function StockCard({ i, item, price: priceProp, chart = [], krReg, groups
     : usRegTagShown ? regPctResolved : null;
   const nameColorCls = regNamePct == null ? priceColorCls
     : regNamePct > 0 ? "text-rose-600" : regNamePct < 0 ? "text-blue-600" : "text-gray-900";
+  // 정규·장외·통합(사용자 2026-12-03 "ETF 구성에도 정규장 애프터 통합") — 정규장 밖이면 마감 책갈피 옆에 장외(애프터·프리·데이) 꼬리표,
+  //   큰 % 는 업종 탭 단추(정규·장외·통합, 기본 통합)를 따른다. 한국 = NXT(정규 종가 뒤), 미국 = 정규장 종가 뒤 움직임
+  const pctView = usePctView();
+  const split: { reg: number; ext: number; label: string } | null = leftTag || !price ? null
+    : showRegTag && krReg && krReg.regularPrice > 0
+      ? { reg: krReg.regularPct, ext: (price.price / krReg.regularPrice - 1) * 100, label: new Date(Date.now() + 9 * 3600_000).getUTCHours() < 9 ? "프리" : "애프터" }
+    : usRegTagShown && regPctResolved != null
+      ? { reg: regPctResolved, ext: (price.price / price.usRegClose! - 1) * 100, label: usSess === "오버나잇" ? "데이" : usSess === "프리장" ? "프리" : usSess === "애프터" ? "애프터" : "장외" }
+    : null;
+  const bigPct = split ? pickPct(split.reg, split.ext, pctView) : dayPct;
+  const bigDiff = split && price ? price.price - price.price / (1 + bigPct / 100) : dayDiff;
   const isHeld = groups.length > 0;
   const shownGroups = groups.length >= 3 ? groups.slice(0, 2) : groups;
   const moreGroups = groups.length - shownGroups.length;
@@ -894,6 +906,8 @@ export function StockCard({ i, item, price: priceProp, chart = [], krReg, groups
             {/* 이름이 길면 줄바꿈 대신 … — 책갈피가 두 줄이 되면 카드 위가 어긋난다.
                 전체 이름은 title(호버)로 본다. */}
             <span className="truncate">{item.name}</span>
+            {/* 비중 — 이름 옆 ( ) 로(사용자 2026-12-03 "비중을 종목 옆()으로 비중 글자 빼고") */}
+            {!hideRatio && !rightTag && <span className="ml-1 shrink-0 tabular-nums" style={{ color: PIE_PALETTE[i % PIE_PALETTE.length][2] }}>({item.ratio.toFixed(1)}%)</span>}
           </button>
           {/* 시장조치 뱃지 — 누르면 거래소 공시 모달(종목 카드와 동일 동작) */}
           {warning && krCode && (
@@ -945,6 +959,10 @@ export function StockCard({ i, item, price: priceProp, chart = [], krReg, groups
               <span className={`tabular-nums ml-1 font-bold ${signColor(krReg.regularPct)}`}>
                 ({krReg.regularPct >= 0 ? "+" : ""}{krReg.regularPct.toFixed(2)}%)
               </span>
+              {split && (
+                <span className={`ml-1 px-1 rounded text-white font-bold ${split.ext > 0 ? "bg-rose-500" : split.ext < 0 ? "bg-blue-500" : "bg-gray-400"}`}
+                      title={`${split.label} = 정규장 종가 뒤 움직임`}>{split.label} {split.ext >= 0 ? "+" : ""}{split.ext.toFixed(2)}%</span>
+              )}
             </div>
           ) : isForeignCode && usSess !== "정규장" && price && (price.usRegClose ?? 0) > 0 ? (
             // ★ 정규장 중엔 안 띄운다 — 그때 usRegClose 는 '전일 종가' 이고, 큰 숫자의 등락률이
@@ -966,6 +984,10 @@ export function StockCard({ i, item, price: priceProp, chart = [], krReg, groups
                     <span className={`tabular-nums ml-1 font-bold ${signColor(regPct)}`}>
                       ({regPct >= 0 ? "+" : ""}{regPct.toFixed(2)}%)
                     </span>
+                  )}
+                  {split && (
+                    <span className={`ml-1 px-1 rounded text-white font-bold ${split.ext > 0 ? "bg-rose-500" : split.ext < 0 ? "bg-blue-500" : "bg-gray-400"}`}
+                          title={`${split.label} = 정규장 종가 뒤 움직임`}>{split.label} {split.ext >= 0 ? "+" : ""}{split.ext.toFixed(2)}%</span>
                   )}
                 </div>
               );
@@ -989,19 +1011,7 @@ export function StockCard({ i, item, price: priceProp, chart = [], krReg, groups
           {/* 우상단 책갈피 — rightTag 우선, 없으면 비중 태그(hideRatio 면 생략) */}
           {rightTag ? (
             <div className="absolute -top-2 right-1 z-10">{rightTag}</div>
-          ) : !hideRatio ? (() => {
-            const [pLight, pBase, pDark] = PIE_PALETTE[i % PIE_PALETTE.length];
-            return (
-              <div className="absolute -top-2 right-1 z-10 border rounded px-1.5 py-0
-                              leading-tight flex items-baseline gap-0.5"
-                   style={{ backgroundColor: `${pLight}33`, borderColor: `${pBase}66` }}>
-                <span className="text-[9px]" style={{ color: pBase }}>비중</span>
-                <span className="font-bold text-xs tabular-nums" style={{ color: pDark }}>
-                  {item.ratio.toFixed(1)}%
-                </span>
-              </div>
-            );
-          })() : null}
+          ) : null}
           {/* 상단 가운데 책갈피 */}
           {centerTag && (
             <div className="absolute -top-2 left-1/2 -translate-x-1/2 z-10">{centerTag}</div>
@@ -1039,10 +1049,11 @@ export function StockCard({ i, item, price: priceProp, chart = [], krReg, groups
                   </span>
                 )}
               </div>
-              <div className={`flex items-baseline gap-1 pl-5 font-bold ${signColor(dayDiff)}`}>
+              <div className={`flex items-baseline gap-1 pl-5 font-bold ${signColor(split ? bigPct : dayDiff)}`}
+                   title={split ? `큰 % = ${PCT_VIEW_LABEL[pctView]} · 정규 ${split.reg.toFixed(2)}% · ${split.label} ${split.ext.toFixed(2)}% (업종 탭 정규·장외·통합 단추를 따름)` : undefined}>
                 <span className={`${pctSize} leading-tight rounded px-1 tabular-nums
                                   ${highlightDay ? "bg-white border border-gray-300 shadow-sm" : "bg-yellow-100"}`}>
-                  {dayPct >= 0 ? "+" : ""}{dayPct.toFixed(2)}%
+                  {bigPct >= 0 ? "+" : ""}{bigPct.toFixed(2)}%
                 </span>
                 <span className="text-[10px] font-normal text-gray-700 tabular-nums">
                   {/* 큰 숫자는 원화 환산값. 괄호 안은 **현지 통화 현재가** — 환산 전 원값을 같이
@@ -1051,7 +1062,7 @@ export function StockCard({ i, item, price: priceProp, chart = [], krReg, groups
                       엉뚱한 표기가 된다(실측). 반드시 priceNative 를 쓴다. */}
                   {price?.nativeCurrency && price.priceNative != null
                     ? `(${nativeText(price.priceNative, price.nativeCurrency)})`
-                    : `(${formatSigned(dayDiff)}원)`}
+                    : `(${formatSigned(Math.round(bigDiff))}원)`}
                 </span>
               </div>
               {noteRow && <div className="pl-5 mt-0.5">{noteRow}</div>}
