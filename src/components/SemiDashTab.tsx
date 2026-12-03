@@ -1814,7 +1814,7 @@ export function SemiChipRow({ quotes: qIn, perps: pIn, krInstead }: { quotes?: M
   return (
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1.6fr)] gap-1.5 shrink-0">
         {/* 선물(세 칸 표)·메모리(짧은 이름)·반도체(두 칸 표) — 메모리는 이름을 줄여 좁게(사용자 2026-12-03 "메모리 가격 다시 살리는데 이름을 줄이자") */}
-        <ChipBox table cols={3} title="선물" hint="해외 선물(24시간) — SOX·나스닥 선물 + 하이퍼리퀴드 무기한 선물" items={[
+        <ChipBox sort cols={3} title="선물" hint="해외 선물(24시간) — SOX·나스닥 선물 + 하이퍼리퀴드 무기한 선물" items={[
           ...(["SOX=F", "NQ=F"].map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => ({ k: x.symbol, name: x.symbol === "SOX=F" ? "SOX선물" : "나스닥선물", pct: x.pct }))),
           ...PERPS.map(([c, n]) => ({ k: c, name: n, pct: (perps?.get(c) as HlPerp | undefined)?.changePct })),
         ]} />
