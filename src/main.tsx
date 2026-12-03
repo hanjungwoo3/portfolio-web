@@ -10,6 +10,7 @@ import { startKrSchedule } from './lib/krSchedule'
 import { pruneMarketCache } from './lib/marketCache'
 import { installSystemBars } from './lib/systemBars'
 import { startFuturesTape } from './lib/futuresTape'
+import { initBigStore } from './lib/bigStore'
 import { startKisRadar } from './lib/kisRadar'
 import { startKisVi } from './lib/kisVi'
 import { routePreview } from './lib/previewMode'
@@ -28,7 +29,9 @@ installSystemBars()
 // 기기 시세 캐시 — 이틀 넘은 줄 정리(어차피 다시 받는다)
 pruneMarketCache()
 // 코스피200 선물 장중 기록(미결제약정·외국인) — 어느 탭이든 앱이 켜져 있으면 1분마다(외국인 K200 선물 패널용)
-startFuturesTape()
+// 오늘 체결·선물·프로그램 기록은 IndexedDB(bigStore) — 먼저 다 읽어 둔 뒤 기록기·화면을 켠다(최대 3초 기다림, 못 쓰면 localStorage)
+const bigReady = Promise.race([initBigStore(), new Promise<void>(r => setTimeout(r, 3000))])
+void bigReady.then(() => startFuturesTape())
 startKisRadar()   // 거래대금 급증 레이더 — 앱+한국투자일 때만 실제로 부른다
 startKisVi()      // VI 발동 꼬리표 — 앱+한국투자일 때만
 
@@ -52,9 +55,9 @@ startGlobalTips()   // 마우스 설명을 흰 레이어로(앱 전체)
 startAndroidBack()   // 안드로이드 뒤로 키 두 번 = 종료
 routePreview()   // 미리보기 모드면 /preview/ 로(같은 사이트라 오늘 기록 그대로)
 
-createRoot(document.getElementById('root')!).render(
+void bigReady.then(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
     <MarketHaltBanner />   {/* 사이드카·서킷브레이커 경고(모든 화면) */}
   </StrictMode>,
-)
+))

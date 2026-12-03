@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { fetchTossUsTicks, fetchTossUsMinuteToday, type TossUsTick } from "./api";
 import { isDirectApp } from "./nativeProxy";
-import { lsSet } from "./lsGuard";
+import { bigGet, bigSet } from "./bigStore";
 import { kisGet, isKisLinkOn } from "./broker";
 
 // 반도체 수급(미국) 칸 종목 — 화면과 배경 수집이 같은 목록을 쓴다(lib 한 벌)
@@ -75,7 +75,7 @@ function box(code: string): Box {
   if (b && b.date === d) return b;
   let nb: Box = { lastCum: 0, minutes: new Map(), big: [], gaps: 0, date: d };
   try {
-    const v = JSON.parse(localStorage.getItem(key(code)) ?? "null") as Saved | null;
+    const v = JSON.parse(bigGet(key(code)) ?? "null") as Saved | null;
     if (v && v.date === d) nb = { ...v, minutes: new Map(v.minutes.map(m => [m.t, m])) };
   } catch { /* 없음 */ }
   boxes.set(code, nb);
@@ -84,7 +84,7 @@ function box(code: string): Box {
 function save(code: string, b: Box) {
   // 기기에 남기는 건 반도체 수급(미국) 네 종목만 — 해외 종목정보 창에서 아무 종목이나 열 때마다 키가 쌓이면 저장소가 찬다(2026-11-24 가득 참 사고)
   if (!US_SEMI_STOCKS.some(s => s.toss === code)) return;
-  lsSet(key(code), JSON.stringify({ ...b, minutes: [...b.minutes.values()] } satisfies Saved));   // 가득 차면 캐시를 비우고 다시
+  bigSet(key(code), JSON.stringify({ ...b, minutes: [...b.minutes.values()] } satisfies Saved));   // 가득 차면 캐시를 비우고 다시
 }
 
 /** 체결 넣기 — 한국 시각 체결을 ET 분으로. 지금(ET)보다 늦은 시각 = 어제 것(자정 너머)이라 버린다 */

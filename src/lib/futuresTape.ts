@@ -1,7 +1,8 @@
 // 코스피200 선물 장중 기록기 — 앱이 켜져 있는 동안(어느 탭이든) 1분마다 한 번(사용자 2026-11-03 "외국인 K200 선물 2단계").
 //   ① 시장 미결제약정·선물가(한경, 무료 — 웹·앱 모두)  ② 외국인 순매수 계약(한국투자, 앱+연동일 때만 — 지연 없음)
 //   둘 다 무료 출처에 장중 이력이 없어 직접 쌓는다. 날짜(KST)가 바뀌면 버린다. 주간 선물장 08:45~15:46 만.
-import { lsSet, lsLastFail } from "./lsGuard";
+import { lsLastFail } from "./lsGuard";
+import { bigGet, bigSet } from "./bigStore";
 import { fetchKrFuturesLive } from "./api";
 import { fetchKisK200FutInvestor, kisFutAvailable } from "./kisFutures";
 import { kisGet } from "./broker";
@@ -13,21 +14,21 @@ export const TAPE_EVENT = "k200-tape";
 const kstDate = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
 function load<T>(key: string): T[] {
   try {
-    const v = JSON.parse(localStorage.getItem(key) ?? "null");
+    const v = JSON.parse(bigGet(key) ?? "null");
     if (v?.date === kstDate()) return v.pts;
     // 날짜가 지난 기록은 버리기 전에 '지난 거래일'로 옮겨 둔다 — 장 마감 뒤·주말 그래프에 그날 프로그램 선을 그리려고(사용자 2026-11-21 "하루 저장하고 삭제해서?")
-    if (v?.date && v.date < kstDate() && v.pts?.length) localStorage.setItem(`${key}_prev`, JSON.stringify(v));
+    if (v?.date && v.date < kstDate() && v.pts?.length) bigSet(`${key}_prev`, JSON.stringify(v));
     return [];
   } catch { return []; }
 }
 /** 지난 거래일 기록(그 날짜와 맞을 때만) */
 function loadPrev<T>(key: string, date: string): T[] {
-  try { load(key); const v = JSON.parse(localStorage.getItem(`${key}_prev`) ?? "null"); return v?.date === date ? v.pts : []; } catch { return []; }
+  try { load(key); const v = JSON.parse(bigGet(`${key}_prev`) ?? "null"); return v?.date === date ? v.pts : []; } catch { return []; }
 }
 function push<T extends { t: string }>(key: string, pt: T) {
   const pts = load<T>(key);
   const next = pts.length && pts[pts.length - 1].t === pt.t ? [...pts.slice(0, -1), pt] : [...pts, pt];
-  lsSet(key, JSON.stringify({ date: kstDate(), pts: next }));
+  bigSet(key, JSON.stringify({ date: kstDate(), pts: next }));
 }
 export const loadOiTape = () => load<OiPt>(OI_KEY);
 export const loadFrgnTape = () => load<FrgnPt>(FR_KEY);
@@ -77,7 +78,7 @@ async function recordProgram(code: string): Promise<boolean> {
   const have = new Map(load<ProgPt>(progKey(code)).map(p => [p.t, p]));
   for (const [t, p] of byMin) have.set(t, p);
   const pts = [...have].sort((a, b) => a[0].localeCompare(b[0])).map(([, p]) => p);
-  if (!lsSet(progKey(code), JSON.stringify({ date: kstDate(), pts }))) { const st = (progStatus[code] ??= {}); st.err = lsLastFail(progKey(code)); st.errAt = Date.now(); return false; }
+  if (!bigSet(progKey(code), JSON.stringify({ date: kstDate(), pts }))) { const st = (progStatus[code] ??= {}); st.err = lsLastFail(progKey(code)); st.errAt = Date.now(); return false; }
   const st = (progStatus[code] ??= {}); st.okAt = Date.now(); st.lastT = [...byMin.keys()].sort().pop(); st.err = undefined; st.skip = undefined;
   return true;
 }

@@ -8,7 +8,7 @@
 import { kisWsAvailable, subscribeKisFutTicks, type KisFutTick } from "./kisWs";
 import { futCodeOf, fetchKisFutMinutes } from "./kisFutures";
 import { isKisLinkOn } from "./broker";
-import { lsSet } from "./lsGuard";
+import { bigGet, bigSet } from "./bigStore";
 
 export interface FutMinute { b: number; s: number; close: number; est?: boolean }   // b·s = 원
 interface Box { date: string; minutes: Record<string, FutMinute>; prev?: { b: number; s: number; t: string }; last?: KisFutTick }
@@ -23,7 +23,7 @@ function box(code: string): Box {
   const today = kstDate();
   let b = boxes.get(code);
   if (b && b.date === today) return b;
-  try { const v = JSON.parse(localStorage.getItem(key(code)) ?? "null") as Box | null; b = v && v.date === today ? v : undefined; } catch { b = undefined; }
+  try { const v = JSON.parse(bigGet(key(code)) ?? "null") as Box | null; b = v && v.date === today ? v : undefined; } catch { b = undefined; }
   b ??= { date: today, minutes: {} };
   boxes.set(code, b);
   return b;
@@ -31,7 +31,7 @@ function box(code: string): Box {
 const saveT: Record<string, ReturnType<typeof setTimeout>> = {};
 function save(code: string) {
   clearTimeout(saveT[code]);
-  saveT[code] = setTimeout(() => { try { const b = box(code); lsSet(key(code), JSON.stringify({ date: b.date, minutes: b.minutes, prev: b.prev })); } catch { /* 저장 실패 — 화면은 그대로 */ } }, 1_000);
+  saveT[code] = setTimeout(() => { try { const b = box(code); bigSet(key(code), JSON.stringify({ date: b.date, minutes: b.minutes, prev: b.prev })); } catch { /* 저장 실패 — 화면은 그대로 */ } }, 1_000);
 }
 const notify = (code: string) => listeners.get(code)?.forEach(f => f());
 export function onFut(code: string, f: () => void): () => void {
