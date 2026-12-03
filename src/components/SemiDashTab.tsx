@@ -56,9 +56,13 @@ const STOCKS = [{ code: "005930", name: "삼성전자" }, { code: "000660", name
 const ETFS = [{ code: "069500", name: "KODEX 200" }, { code: "229200", name: "KODEX 코스닥150" }] as const;
 const SPARK = ["^KS11", "^KQ11", "KRW=X"];   // 야후 spark 1콜(어제+오늘 5분봉) — 환율은 종목정보 팝업 위 줄
 const FLOW_MS = 60_000;
-const US_ROW = ["MU", "NVDA", "SKHY", "SNDK", "AMD", "ANT"];   // + 앤트로픽(AI 모델 — HBM·GPU 수요 쪽 신호, 사용자 2026-11-19)
+const US_ROW = ["MU", "NVDA", "SKHY", "SNDK", "AMD", "ANT"];
+// 반도체 칸 이름 — SKHY 는 나스닥 ADR 이라 한국 주식으로 오해하지 않게(사용자 2026-12-03 "SK하이닉스 ADR 아냐?")
+const US_ROW_NAME: Record<string, string> = { SKHY: "하이닉스ADR" };   // + 앤트로픽(AI 모델 — HBM·GPU 수요 쪽 신호, 사용자 2026-11-19)
 const MEM_ROW = ["DRAMIDX=ML", "DDR5=ML", "DDR4=ML", "NAND=ML", "DRAM"];   // DRAM ETF 는 메모리 현물 줄로(사용자 2026-11-12) — 장 밖이면 애프터 %(정규)
-const PERPS = [["SKHY", "하이닉스"], ["SMSN", "삼성"], ["MU", "마이크론"], ["NVDA", "엔비디아"], ["TSM", "TSMC"], ["KR200", "코스피200"]] as const;
+// 메모리 칸 이름은 짧게 — 칸 제목이 '메모리'라 앞말은 뺀다(사용자 2026-12-03 "메모리 이름을 줄이자")
+const MEM_NAME: Record<string, string> = { "DRAMIDX=ML": "D램지수", "DDR5=ML": "DDR5", "DDR4=ML": "DDR4", "NAND=ML": "NAND", DRAM: "ETF" };
+const PERPS = [["SKHY", "하이닉스선물"], ["SMSN", "삼성"], ["MU", "마이크론"], ["NVDA", "엔비디아"], ["TSM", "TSMC"], ["KR200", "코스피200"]] as const;
 
 const upColor = (v: number) => (v > 0 ? "text-rose-600" : v < 0 ? "text-blue-600" : "text-gray-500");
 const up = upColor;
@@ -1687,17 +1691,41 @@ function OptionBox({ opt, vk, dim: dimIn }: { opt?: Awaited<ReturnType<typeof fe
   );
 }
 
-function ChipBox({ title, items }: { title: string; items: { k: string; name: string; pct?: number; reg?: number }[] }) {
+// reg 가 있으면(정규장 밖) 큰 % = 통합(어제 종가 대비), ( ) 안에 정규·장외 둘 다(사용자 2026-12-03 "전체(정규장, 장외) 다 표시")
+const sesShort = (s: string) => (/오버나잇|데이/.test(s) ? "데이" : /프리/.test(s) ? "프리" : /애프터/.test(s) ? "애프터" : s);
+//   sort = 큰 %(통합) 높은 순(사용자 2026-12-03 "종목 정렬도 전체 % 기준으로") — 값 없는 건 끝
+//   table = 제목 한 줄 + 두 칸 표(줄 맞춤) — 정렬 상자는 늘 표(사용자 2026-12-03 "해외 선물이랑 메모리 현물도 각 항목 라인 맞추고")
+function ChipBox({ title, hint, items: raw, sort, table: tableIn, cols = 2 }: { title: string; hint?: string; items: { k: string; name: string; pct?: number; reg?: number; ses?: string }[]; sort?: boolean; table?: boolean; cols?: 2 | 3 }) {
+  const table = tableIn || sort;
+  const bigOf = (x: { pct?: number; reg?: number }) => (x.pct != null && x.reg != null ? comboPct(x.reg, x.pct) : x.pct);
+  const anyBoth = raw.some(x => x.reg != null && x.pct != null);
+  const items = sort ? [...raw].sort((a, b) => (bigOf(b) ?? -Infinity) - (bigOf(a) ?? -Infinity)) : raw;
   return (
-    <div className="pg-card rounded-lg border border-gray-200 bg-white px-2 py-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-      <span className="font-bold text-gray-800">{title}</span>
-      {items.map(x => (
+    // 정렬 상자는 제목 한 줄 + 아래 두 칸(왼쪽·오른쪽 사이 세로줄)(사용자 2026-12-03 "(간밤) 다음 한 줄 내리고 한 줄에 2개씩 좌우 구분되게")
+    //   표 상자 제목은 왼쪽에 세로로(사용자 2026-12-03 "각 제목은 박스 왼쪽에 세로로")
+    <div className={`pg-card rounded-lg border border-gray-200 bg-white px-2 py-1 ${table ? "flex items-stretch gap-2" : "flex flex-wrap items-baseline gap-x-3 gap-y-0.5"}`}>
+      <span title={hint} className={`font-bold text-gray-800 ${table ? "shrink-0 [writing-mode:vertical-lr] tracking-widest text-center pr-1.5 border-r border-gray-300 self-stretch cursor-help" : ""}`}>{title}</span>
+      <div className={table ? `flex-1 min-w-0 self-center grid ${cols === 3 ? "grid-cols-3" : "grid-cols-2"} gap-y-0.5` : "contents"}>
+      {items.map((x, i) => {
+        const big = bigOf(x);
+        const both = x.reg != null && x.pct != null;
+        if (table) return (
+          // 칸 안도 줄을 맞춘다 — 이름 · 큰 % · (정규 · 장외) 자리를 고정 폭으로(사용자 2026-12-03 "각 항목 줄도 맞추자")
+          <span key={x.k} className={`tabular-nums whitespace-nowrap min-w-0 overflow-hidden grid ${anyBoth ? "grid-cols-[5.6em_4.4em_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)_4.4em]"} items-baseline ${i % cols !== cols - 1 ? "pr-2 border-r border-gray-200" : ""} ${i % cols !== 0 ? "pl-2" : ""}`}>
+            <span className={`truncate ${big == null ? "text-gray-600" : up(big)}`} title={x.name}>{x.name}</span>
+            <b className={`text-right ${big == null ? "text-gray-300" : up(big)}`} title={x.reg != null ? "통합 = 어제 종가 대비(정규 + 장외)" : undefined}>{big == null ? "-" : `${sgn(big)}%`}</b>
+            {both ? <span className="ml-1 text-[10.5px] text-gray-400 truncate" title="정규 = 정규장 등락(전일 종가 대비) · 장외 = 정규장 종가 뒤 움직임">(정규 <span className={`inline-block w-[3.7em] text-right ${up(x.reg!)}`}>{sgn(x.reg!)}%</span> · {x.ses ?? "장외"} <span className={`inline-block w-[3.7em] text-right ${up(x.pct!)}`}>{sgn(x.pct!)}%</span>)</span> : anyBoth ? <span /> : null}
+          </span>
+        );
+        return (
         <span key={x.k} className="tabular-nums whitespace-nowrap">
           {/* 이름 색 = 지금 값(사용자 2026-11-12 "종목명은 현재가 기준 색상으로") */}
-          <span className={x.pct == null ? "text-gray-600" : up(x.pct)}>{x.name}</span> <b className={x.pct == null ? "text-gray-300" : up(x.pct)}>{x.pct == null ? "-" : `${sgn(x.pct)}%`}</b>
-          {x.reg != null && <span className="ml-0.5 text-[10.5px] text-gray-400" title="정규장 등락(전일 종가 대비)">(<span className={up(x.reg)}>{sgn(x.reg)}%</span>)</span>}
+          <span className={big == null ? "text-gray-600" : up(big)}>{x.name}</span> <b className={big == null ? "text-gray-300" : up(big)} title={x.reg != null ? "통합 = 어제 종가 대비(정규 + 장외)" : undefined}>{big == null ? "-" : `${sgn(big)}%`}</b>
+          {both && <span className="ml-0.5 text-[10.5px] text-gray-400" title="정규 = 정규장 등락(전일 종가 대비) · 장외 = 정규장 종가 뒤 움직임">(정규 <span className={up(x.reg!)}>{sgn(x.reg!)}%</span> · {x.ses ?? "장외"} <span className={up(x.pct!)}>{sgn(x.pct!)}%</span>)</span>}
         </span>
-      ))}
+        );
+      })}
+      </div>
     </div>
   );
 }
@@ -1771,7 +1799,7 @@ export function SemiChipRow({ quotes: qIn, perps: pIn, krInstead }: { quotes?: M
     const r = krReg.data?.get(x.code);
     if (krAft && t && r?.fromYahoo && r.regularPrice > 0) {
       const ext = (t.price / r.regularPrice - 1) * 100;
-      if (Math.abs(ext) >= 0.005 && Math.abs(ext) < 15) return { k: x.code, name: x.name, pct: ext, reg: r.regularPct };
+      if (Math.abs(ext) >= 0.005 && Math.abs(ext) < 15) return { k: x.code, name: x.name, pct: ext, reg: r.regularPct, ses: "애프터" };
       return { k: x.code, name: x.name, pct: r.regularPct };
     }
     return { k: x.code, name: x.name, pct: t && t.prevClose > 0 ? (t.price / t.prevClose - 1) * 100 : undefined };
@@ -1784,19 +1812,21 @@ export function SemiChipRow({ quotes: qIn, perps: pIn, krInstead }: { quotes?: M
   const perps = (pIn ?? ownP.data) as Map<string, unknown> | undefined;
   const q = (s: string) => quotes?.get(s);
   return (
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-1.5 shrink-0">
-        <ChipBox title="해외 선물 (24h)" items={[
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1.6fr)] gap-1.5 shrink-0">
+        {/* 선물(세 칸 표)·메모리(짧은 이름)·반도체(두 칸 표) — 메모리는 이름을 줄여 좁게(사용자 2026-12-03 "메모리 가격 다시 살리는데 이름을 줄이자") */}
+        <ChipBox table cols={3} title="선물" hint="해외 선물(24시간) — SOX·나스닥 선물 + 하이퍼리퀴드 무기한 선물" items={[
           ...(["SOX=F", "NQ=F"].map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => ({ k: x.symbol, name: x.symbol === "SOX=F" ? "SOX선물" : "나스닥선물", pct: x.pct }))),
           ...PERPS.map(([c, n]) => ({ k: c, name: n, pct: (perps?.get(c) as HlPerp | undefined)?.changePct })),
         ]} />
-        <ChipBox title="메모리 현물" items={MEM_ROW.map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => {
+        <ChipBox table title="메모리" hint="메모리 현물 가격 — D램지수(DRAM 현물 종합)·DDR5 16Gb·DDR4 8Gb·NAND 웨이퍼 + DRAM ETF(Roundhill)" items={MEM_ROW.map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => {
           const e = usRegExtOf(x.symbol, x);   // DRAM ETF(미국 상장)만 해당 — 현물 가격은 null
-          return e && Math.abs(e.aft) >= 0.005 ? { k: x.symbol, name: x.name.replace(/\(.*\)/, ""), pct: e.aft, reg: e.reg } : { k: x.symbol, name: x.name.replace(/\(.*\)/, ""), pct: x.symbol === "DRAM" ? (x.regularPct ?? x.pct) : x.pct };
+          const name = MEM_NAME[x.symbol] ?? x.name.replace(/\(.*\)/, "");
+          return e && Math.abs(e.aft) >= 0.005 ? { k: x.symbol, name, pct: e.aft, reg: e.reg, ses: sesShort(e.ses) } : { k: x.symbol, name, pct: x.symbol === "DRAM" ? (x.regularPct ?? x.pct) : x.pct };
         })} />
         {/* 장 밖이면 애프터·프리 %(정규장 종가 대비)를 크게, 정규장은 ( ) 안에(사용자 2026-11-12 "여기 애프터도 넣자, 정규장을 () 안에") */}
-        {krInstead ? <ChipBox title={krAft ? "한국 반도체 (애프터)" : "한국 반도체"} items={krItems} /> : <ChipBox title="미국 반도체 (간밤)" items={US_ROW.map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => {
+        {krInstead ? <ChipBox sort title="한국 반도체" hint={krAft ? "한국 반도체 — 정규장 뒤(NXT 애프터)" : "한국 반도체"} items={krItems} /> : <ChipBox sort title="반도체" hint="미국 반도체(간밤) — 큰 % = 통합, ( ) = 정규 · 장외" items={US_ROW.map(s => q(s)).filter((x): x is UsIndex => !!x).map(x => {
           const e = usRegExtOf(x.symbol, x);
-          return e && Math.abs(e.aft) >= 0.005 ? { k: x.symbol, name: x.name.replace(/\(.*\)/, ""), pct: e.aft, reg: e.reg } : { k: x.symbol, name: x.name.replace(/\(.*\)/, ""), pct: x.regularPct ?? x.pct };
+          return e && Math.abs(e.aft) >= 0.005 ? { k: x.symbol, name: US_ROW_NAME[x.symbol] ?? x.name.replace(/\(.*\)/, ""), pct: e.aft, reg: e.reg, ses: sesShort(e.ses) } : { k: x.symbol, name: US_ROW_NAME[x.symbol] ?? x.name.replace(/\(.*\)/, ""), pct: x.regularPct ?? x.pct };
         })} />}
       </div>
   );
