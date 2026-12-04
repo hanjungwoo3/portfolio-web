@@ -37,8 +37,8 @@ function fmtDiff(t: string, p: Price, d: number): string {
 }
 
 
-// 1일봉 — 가로로 누운 작은 봉. 가운데 세로선 = 어제 종가, 꼬리 = 저가~고가, 몸통 = 시가~현재가.
-//   폭은 어제 종가 ±max(3%, 오늘 움직임) — 작게 움직인 날은 작게 보인다.
+// 1일봉 — 작은 세로 봉. 가운데 가로 점선 = 어제 종가, 꼬리 = 저가~고가, 몸통 = 시가~현재가.
+//   높이는 어제 종가 ±max(3%, 오늘 움직임) — 작게 움직인 날은 작게 보인다.
 export function DayCandle({ p }: { p: Price }) {
   // 장 전(자정 뒤)엔 base = 현재가·고저 비움 → 등락률(dayChangePct)처럼 지난 거래일 봉으로: 기준 = 직전 종가, 고저 = lastHigh/lastLow
   const rolled = p.price === p.base;
@@ -50,15 +50,18 @@ export function DayCandle({ p }: { p: Price }) {
   const op = p.open > 0 ? p.open : prev;
   const pc = (v: number) => (v / prev - 1) * 100;
   const span = Math.max(3, Math.abs(pc(hi)), Math.abs(pc(lo)));
-  const W = 44, H = 12, x = (v: number) => W / 2 + (pc(v) / span) * (W / 2 - 1);
+  // 세로 봉(사용자 2026-12-05 "1번 진행") — 가로로 눕히면 내린 날이 오른쪽→왼쪽으로 가는 것처럼 보였다.
+  //   위 = 높은 가격, 가운데 가로 점선 = 어제 종가, 꼬리 = 저가~고가, 몸통 = 시가~현재가
+  const W = 28, H = 16, y = (v: number) => H / 2 - (pc(v) / span) * (H / 2 - 1);
   // HTS 관례 — 몸통·꼬리 색은 시가 대비(양봉 빨강·음봉 파랑), 채움
   const col = p.price > op ? "#e11d48" : p.price < op ? "#2563eb" : "#6b7280";
-  const b0 = Math.min(x(op), x(p.price)), b1 = Math.max(x(op), x(p.price));
+  const b0 = Math.min(y(op), y(p.price)), b1 = Math.max(y(op), y(p.price));
+  const cx = W / 2, bw = 6;
   return (
-    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block">
-      <line x1={W / 2} y1={0} x2={W / 2} y2={H} stroke="#d1d5db" strokeWidth={1} />
-      <line x1={x(lo)} y1={H / 2} x2={x(hi)} y2={H / 2} stroke={col} strokeWidth={1} />
-      <rect x={b0} y={2} width={Math.max(1.5, b1 - b0)} height={H - 4} fill={col} stroke={col} strokeWidth={1} />
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block mx-auto">
+      <line x1={2} y1={H / 2} x2={W - 2} y2={H / 2} stroke="#9ca3af" strokeWidth={0.8} strokeDasharray="2 1.5" />
+      <line x1={cx} y1={y(hi)} x2={cx} y2={y(lo)} stroke={col} strokeWidth={1} />
+      <rect x={cx - bw / 2} y={b0} width={bw} height={Math.max(1.2, b1 - b0)} fill={col} />
     </svg>
   );
 }

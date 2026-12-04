@@ -397,7 +397,7 @@ function SobuTable({ groups, quote, view, dimOf, sparkOf, krPx }: {
           {hasExt && <div className="text-[9.5px] text-gray-400 leading-none"><span className={pctTone(r)}>{sgn(r!)}</span> · <span className={pctTone(a)}>{sgn(a!)}</span></div>}
         </td>
         <td className="px-1 text-right text-gray-600">{fmtVol(vol, true)}</td>
-        <td className="px-1 w-[48px]">{kp ? <DayCandle p={kp} /> : sp && sp.length > 1 && <Sparkline data={sp} width={44} height={14} strokeWidth={1} />}</td>
+        <td className="px-1 w-[36px]">{kp ? <DayCandle p={kp} /> : sp && sp.length > 1 && <Sparkline data={sp} width={44} height={14} strokeWidth={1} />}</td>
       </tr>
     );
   };
