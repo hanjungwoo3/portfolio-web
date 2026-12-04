@@ -4,10 +4,11 @@
 //   PC(App)·모바일(MobileSimpleView)이 같은 컴포넌트를 쓴다.
 import { useState } from "react";
 import type { Price, Stock } from "../types";
-import { dayChangeDiff, dayChangePct, isKrAfterRegularClose, isMarketOpen } from "../lib/format";
+import { dayChangeDiff, dayChangePct, isKrAfterRegularClose, isMarketOpen, marketOfSymbol, isUsExtendedTradingOpen, isQuoteStale, isKrHoldingClosed, tradeSecOf, isEtfOrEtnByName } from "../lib/format";
+import { getDimSleepingEnabled } from "../lib/proxyConfig";
 
 /** 국내 정규장 종가(야후 15:30) — 카드 마감 책갈피와 같은 자료(App·모바일의 krRegMap) */
-export interface WatchKrReg { regularPrice: number; regularPct: number; fromYahoo?: boolean }
+export interface WatchKrReg { regularPrice: number; regularPct: number; fromYahoo?: boolean; tradingEnd?: string; nextTradingStart?: string }
 
 // 정규장 밖이면 (정규, 장외, 큰 %, 대비) — 카드 마감 책갈피와 같은 조건(사용자 2026-12-05 "관심종목에 정규장/장외 다 넣자", 정규장 중엔 뺀다)
 //   국내: 야후로 확인된 정규장 종가가 있고 15:30 뒤(또는 장 전 — 지난 거래일) → 큰 % = 어제 종가 대비(통합, 카드와 같음)
@@ -87,6 +88,14 @@ export function DayCandle({ p }: { p: Price }) {
   );
 }
 
+// 마감 흐림 — 카드(StockCard sleeping)와 같은 판정·같은 설정(사용자 2026-12-05 "관심종목에는 표일 때 흐림 안 됨?")
+//   미국 = 확장 거래 시간 밖이거나 체결 90분 정체, 국내 = KRX·NXT 둘 다 마감(ETF·ETN 은 16시)
+function isDim(s: Stock, p: Price, kr?: WatchKrReg): boolean {
+  if (!getDimSleepingEnabled()) return false;
+  if (marketOfSymbol(s.ticker) === "US") return !isUsExtendedTradingOpen() || isQuoteStale(p.freshTime);
+  return isKrHoldingClosed(kr?.tradingEnd, kr?.nextTradingStart, p.singlePrice, tradeSecOf(p.trade_dt), isEtfOrEtnByName(s.name));
+}
+
 function openInfo(s: Stock) {
   if (canAnyStockInfo(s.ticker)) openAnyStockInfo(s.ticker, s.name);
   else openStockInfo(s.ticker, s.name);
@@ -97,14 +106,14 @@ function PanelTable({ panel, priceMap, fill, krReg }: { panel: WatchPanel; price
   const avg = pcts.length ? pcts.reduce((a, v) => a + v, 0) / pcts.length : null;
   const up = pcts.filter(v => v > 0).length, dn = pcts.filter(v => v < 0).length;
   return (
-    <div className={`rounded-lg border border-gray-300 bg-white overflow-hidden flex flex-col min-w-0 ${fill ? "" : "max-h-[calc(100vh-200px)]"}`}>
+    <div className={`rounded-lg border border-gray-300 bg-white overflow-hidden flex flex-col min-w-0 `}>
       <div className="flex items-baseline gap-2 px-2 py-1 bg-gray-50 border-b border-gray-300 text-[12px] whitespace-nowrap">
         <b className="text-gray-800 truncate">{panel.name}</b>
         <span className="text-gray-400 text-[11px]">{panel.stocks.length}</span>
         {avg != null && <b className={`ml-auto tabular-nums ${tone(avg)}`}>{avg > 0 ? "+" : ""}{avg.toFixed(2)}%</b>}
         {pcts.length > 0 && <span className="text-[11px] text-gray-500 tabular-nums">▲{up} ▼{dn}</span>}
       </div>
-      <div className="overflow-auto">
+      <div>
         <table className={`w-full tabular-nums leading-tight ${fill ? "text-[11px] [&_td]:!px-[3px] [&_th]:!px-[3px]" : "text-[12px]"}`}>
           <thead className="sticky top-0 z-10 bg-gray-100 text-gray-500 text-[11px] whitespace-nowrap">
             <tr>
@@ -127,7 +136,7 @@ function PanelTable({ panel, priceMap, fill, krReg }: { panel: WatchPanel; price
               const newHigh = !!p && !!p.high52w && (p.high ?? p.price) >= p.high52w;
               const held = s.shares > 0;
               return (
-                <tr key={s.ticker} className="border-b border-gray-100 hover:bg-amber-50/60 whitespace-nowrap">
+                <tr key={s.ticker} className={`border-b border-gray-100 hover:bg-amber-50/60 whitespace-nowrap ${p && isDim(s, p, krReg?.get(s.ticker)) ? "opacity-50" : ""}`}>
                   <td className="px-0.5 text-center">{newHigh && <span className="inline-block px-0.5 rounded-sm bg-rose-600 text-white text-[9px] font-bold leading-[13px]" title={`52주 최고가 ${Math.round(p!.high52w!).toLocaleString()} 넘음`}>신</span>}</td>
                   <td className="px-1 w-full max-w-0">
                     <button type="button" onClick={() => openInfo(s)} title={`${s.name} (${s.ticker}) — 종목정보${held ? ` · 보유 ${s.shares.toLocaleString()}주` : ""}`}
