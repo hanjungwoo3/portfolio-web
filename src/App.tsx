@@ -1135,7 +1135,7 @@ function Dashboard() {
               if (watchTable) {
                 const all = sortedVisible.filter(stock =>
                   prices === undefined || priceMap.size === 0 || priceMap.has(stock.ticker));
-                return <WatchTableBoard panels={watchPanelsOf(activeTab, folderNameOfAllKey(activeTab) ?? activeTab, holdings, all)} priceMap={priceMap} />;
+                return <WatchTableBoard panels={watchPanelsOf(activeTab, folderNameOfAllKey(activeTab) ?? activeTab, holdings, all)} priceMap={priceMap} krReg={krRegMap} />;
               }
               const shown = renderVisible.filter(stock =>
                 prices === undefined || priceMap.size === 0 || priceMap.has(stock.ticker));

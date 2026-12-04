@@ -394,7 +394,9 @@ function SobuTable({ groups, quote, view, dimOf, sparkOf, krPx }: {
         <td className={`px-1 ${pctTone(big)}`}>{diff != null && Math.abs(diff) > 1e-9 ? <span className="flex justify-between gap-1"><span>{diff > 0 ? "▲" : "▼"}</span><span>{/\.(KS|KQ|T)$/.test(sym) ? Math.round(Math.abs(diff)).toLocaleString() : Math.abs(diff).toFixed(2)}</span></span> : ""}</td>
         <td className="px-1 text-right">
           <div className={`font-bold ${pctTone(big)}`}>{big == null ? "" : `${sgn(big)}%`}</div>
-          {hasExt && <div className="text-[9.5px] text-gray-400 leading-none"><span className={pctTone(r)}>{sgn(r!)}</span> · <span className={pctTone(a)}>{sgn(a!)}</span></div>}
+          {/* 정규장 밖이면 정규·장외 둘 다 이름 붙여(사용자 2026-12-05 "등락률에 정규장/장외 다 넣자"), 정규장 중엔 뺀다("현재 정규장일 때는 빼야지")
+              — 장외 값(a)은 정규장 종가(reg)가 따로 있을 때만 생긴다 = 정규장 밖 */}
+          {r != null && Number.isFinite(r) && a != null && Number.isFinite(a) && <div className="text-[9.5px] text-gray-400 leading-none whitespace-nowrap" title="정규 · 장외"><span className={pctTone(r)}>{sgn(r)}</span> · <span className={pctTone(a)}>{sgn(a)}</span></div>}
         </td>
         <td className="px-1 text-right text-gray-600">{fmtVol(vol, true)}</td>
         <td className="px-1 w-[36px]">{kp ? <DayCandle p={kp} /> : sp && sp.length > 1 && <Sparkline data={sp} width={44} height={14} strokeWidth={1} />}</td>

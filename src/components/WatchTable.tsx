@@ -4,7 +4,28 @@
 //   PC(App)·모바일(MobileSimpleView)이 같은 컴포넌트를 쓴다.
 import { useState } from "react";
 import type { Price, Stock } from "../types";
-import { dayChangeDiff, dayChangePct } from "../lib/format";
+import { dayChangeDiff, dayChangePct, isKrAfterRegularClose, isMarketOpen } from "../lib/format";
+
+/** 국내 정규장 종가(야후 15:30) — 카드 마감 책갈피와 같은 자료(App·모바일의 krRegMap) */
+export interface WatchKrReg { regularPrice: number; regularPct: number; fromYahoo?: boolean }
+
+// 정규장 밖이면 (정규, 장외, 큰 %, 대비) — 카드 마감 책갈피와 같은 조건(사용자 2026-12-05 "관심종목에 정규장/장외 다 넣자", 정규장 중엔 뺀다)
+//   국내: 야후로 확인된 정규장 종가가 있고 15:30 뒤(또는 장 전 — 지난 거래일) → 큰 % = 어제 종가 대비(통합, 카드와 같음)
+//   미국: 미국 정규장이 닫혀 있고 정규장 종가가 있으면 → 큰 % = 정규장 전날 종가 대비(카드 usTag 와 같음)
+function regExtRow(t: string, p: Price, kr?: WatchKrReg): { reg: number; ext: number; pct: number; diff: number } | null {
+  if (!(p.price > 0)) return null;
+  if (isUsTicker(t)) {
+    if (isMarketOpen("US_INDEX") || !((p.usRegClose ?? 0) > 0) || p.usRegPct == null) return null;
+    if (Math.abs(p.usRegClose! - p.price) / p.price >= 0.15) return null;
+    const prior = p.usRegClose! / (1 + p.usRegPct / 100);
+    return { reg: p.usRegPct, ext: (p.price / p.usRegClose! - 1) * 100, pct: (p.price / prior - 1) * 100, diff: p.price - prior };
+  }
+  if (!kr?.fromYahoo || !(kr.regularPrice > 0)) return null;
+  if (!(isKrAfterRegularClose() || p.price === p.base)) return null;
+  if (Math.abs(kr.regularPrice - p.price) / p.price >= 0.15) return null;
+  const pct = dayChangePct(p);
+  return { reg: kr.regularPct, ext: (p.price / kr.regularPrice - 1) * 100, pct: pct ?? kr.regularPct, diff: dayChangeDiff(p) };
+}
 import { fmtVol, type WatchPanel } from "../lib/watchTable";
 import { canAnyStockInfo, openAnyStockInfo } from "../lib/foreignInfo";
 import { openStockInfo } from "../lib/tickPopup";
@@ -71,7 +92,7 @@ function openInfo(s: Stock) {
   else openStockInfo(s.ticker, s.name);
 }
 
-function PanelTable({ panel, priceMap, fill }: { panel: WatchPanel; priceMap: Map<string, Price>; fill?: boolean }) {
+function PanelTable({ panel, priceMap, fill, krReg }: { panel: WatchPanel; priceMap: Map<string, Price>; fill?: boolean; krReg?: Map<string, WatchKrReg> }) {
   const pcts = panel.stocks.map(s => dayChangePct(priceMap.get(s.ticker))).filter((v): v is number => v != null && Number.isFinite(v));
   const avg = pcts.length ? pcts.reduce((a, v) => a + v, 0) / pcts.length : null;
   const up = pcts.filter(v => v > 0).length, dn = pcts.filter(v => v < 0).length;
@@ -99,8 +120,9 @@ function PanelTable({ panel, priceMap, fill }: { panel: WatchPanel; priceMap: Ma
           <tbody>
             {panel.stocks.map(s => {
               const p = priceMap.get(s.ticker);
-              const d = p ? dayChangeDiff(p) : 0;
-              const pct = dayChangePct(p);
+              const rx = p ? regExtRow(s.ticker, p, krReg?.get(s.ticker)) : null;
+              const d = rx ? rx.diff : p ? dayChangeDiff(p) : 0;
+              const pct = rx ? rx.pct : dayChangePct(p);
               const c = tone(pct);
               const newHigh = !!p && !!p.high52w && (p.high ?? p.price) >= p.high52w;
               const held = s.shares > 0;
@@ -115,7 +137,10 @@ function PanelTable({ panel, priceMap, fill }: { panel: WatchPanel; priceMap: Ma
                   </td>
                   <td className={`px-1 text-right font-bold ${c}`}>{p ? fmtPrice(s.ticker, p) : "—"}</td>
                   <td className={`px-1 whitespace-nowrap ${c}`}>{p && Math.abs(d) > 1e-9 ? <span className="flex justify-between gap-1"><span>{d > 0 ? "▲" : "▼"}</span><span>{fmtDiff(s.ticker, p, d)}</span></span> : ""}</td>
-                  <td className={`px-1 text-right ${c}`}>{pct == null ? "" : `${pct > 0 ? "+" : ""}${pct.toFixed(2)}`}</td>
+                  <td className={`px-1 text-right ${c}`}>
+                    <div className="font-bold">{pct == null ? "" : `${pct > 0 ? "+" : ""}${pct.toFixed(2)}%`}</div>{/* 업종별 표와 같은 꼴(사용자 2026-12-05) */}
+                    {rx && <div className="text-[9.5px] text-gray-400 leading-none whitespace-nowrap" title="정규 · 장외"><span className={tone(rx.reg)}>{rx.reg > 0 ? "+" : ""}{rx.reg.toFixed(2)}</span> · <span className={tone(rx.ext)}>{rx.ext > 0 ? "+" : ""}{rx.ext.toFixed(2)}</span></div>}
+                  </td>
                   <td className="px-1 text-right text-gray-600">{p ? fmtVol(p.volume || (p.price === p.base ? p.lastVolume ?? 0 : 0), fill) : ""}</td>
                   <td className="px-1">{p && <DayCandle p={p} />}</td>
                 </tr>
@@ -129,7 +154,7 @@ function PanelTable({ panel, priceMap, fill }: { panel: WatchPanel; priceMap: Ma
 }
 
 /** 판들 — PC 는 화면 폭에 맞춰 나란히(판 최소 440px — 330 이면 거래량·1일봉이 잘려 가로 스크롤(사용자 2026-12-04)), 모바일(stack)은 위아래로 쌓고 판 이름을 눌러 접기 */
-export function WatchTableBoard({ panels, priceMap, stack }: { panels: WatchPanel[]; priceMap: Map<string, Price>; stack?: boolean }) {
+export function WatchTableBoard({ panels, priceMap, stack, krReg }: { panels: WatchPanel[]; priceMap: Map<string, Price>; stack?: boolean; krReg?: Map<string, WatchKrReg> }) {
   const [closed, setClosed] = useState<Set<string>>(new Set());
   if (stack) {
     return (
@@ -140,7 +165,7 @@ export function WatchTableBoard({ panels, priceMap, stack }: { panels: WatchPane
               <button type="button" onClick={() => setClosed(s => { const n = new Set(s); if (n.has(p.name)) n.delete(p.name); else n.add(p.name); return n; })}
                       className="text-[11px] font-bold text-gray-500 px-0.5 mb-0.5">{closed.has(p.name) ? "▸" : "▾"} {p.name}</button>
             )}
-            {!closed.has(p.name) && <PanelTable panel={p} priceMap={priceMap} fill />}
+            {!closed.has(p.name) && <PanelTable panel={p} priceMap={priceMap} fill krReg={krReg} />}
           </div>
         ))}
       </div>
@@ -150,7 +175,7 @@ export function WatchTableBoard({ panels, priceMap, stack }: { panels: WatchPane
     // 단(column) 나누기 — 줄 격자면 짧은 판 밑이 비었다 → 단마다 아래로 바로 붙인다(사용자 2026-12-05 "종목카드에도 아래 붙이자").
     //   단 폭 최소 440px(그보다 좁으면 거래량·1일봉이 잘린다), 단 수는 화면 폭이 정한다
     <div className="mb-8" style={panels.length > 1 ? { columnWidth: 440, columnGap: 8 } : { maxWidth: 720 }}>
-      {panels.map(p => <div key={p.name} className="break-inside-avoid mb-2"><PanelTable panel={p} priceMap={priceMap} /></div>)}
+      {panels.map(p => <div key={p.name} className="break-inside-avoid mb-2"><PanelTable panel={p} priceMap={priceMap} krReg={krReg} /></div>)}
     </div>
   );
 }

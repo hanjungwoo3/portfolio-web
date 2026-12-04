@@ -2036,7 +2036,7 @@ export function MobileSimpleView() {
               const shown = groupHoldings.filter(s =>
                 groupPrices === undefined || groupPriceMap.size === 0 || groupPriceMap.has(s.ticker));
               // 표 보기 — 폴더 전체보기면 그룹마다 판(위아래로, 이름 눌러 접기)
-              if (watchTable) return <WatchTableBoard stack panels={watchPanelsOf(activeTab, folderNameOfAllKey(activeTab) ?? activeTab, holdings, shown)} priceMap={groupPriceMap} />;
+              if (watchTable) return <WatchTableBoard stack panels={watchPanelsOf(activeTab, folderNameOfAllKey(activeTab) ?? activeTab, holdings, shown)} priceMap={groupPriceMap} krReg={krRegMap} />;
               const renderCard = (s: Stock) => (
               <MobileStockCard key={s.ticker + (s.account ?? "")}
                                stock={s}
