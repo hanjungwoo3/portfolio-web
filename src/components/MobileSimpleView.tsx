@@ -2370,7 +2370,7 @@ export function MobileSimpleView() {
                      className="pg-menu sticky z-[35] -mx-3 px-3 -mt-2 pt-2 pb-1 space-y-1 bg-white/95 backdrop-blur border-b border-gray-200">
                   {/* 업종 탭 줄까지 위에 고정, 아래만 세로 스크롤(사용자 2026-12-03) */}
                   {/* 해외/국내 단추는 탭 줄 위 한 줄 — 탭 줄 끝에 붙어 너무 오른쪽이라 안 보였다(사용자 2026-11-18) */}
-                  <div className="flex items-center gap-1.5 text-[11px] text-gray-500"><AvgMarketToggle /><PctViewToggle /><span>기준으로 평균·정렬</span></div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-500"><AvgMarketToggle /><PctViewToggle /><span className="whitespace-nowrap">기준으로 평균·정렬</span><WatchTableToggle on={watchTable} onChange={setWatchTable} small /></div>
                   <SectorTabBar sections={sectorTabsOf(pageSecs)} active={sectorTabM} onChange={setSectorTabM} compact
                                 avgOf={s => sectorAvg(s, sym => displayPctOf(sym, usMap.get(sym)), dimOf, regExtOfM)} />
                 </div>
@@ -2430,7 +2430,7 @@ export function MobileSimpleView() {
                 )}
                 {section.render === "sobuGrid" && (
                   <SobuGrid rows={section.rows} labels={section.rowLabels ?? []} leadByRow={section.leadByRow ?? []} etfs={section.etfs}
-                            quote={sobuQuote}   /* 장 전·마감 뒤엔 마지막 정규장 % — 다른 지수 카드와 같은 규칙(자정 지나 0.00% 였다) */ dimOf={dimOf} renderCard={sym => renderIdxCardM(section, sym)} hotOf={sym => radar.get(sym.slice(0, 6))?.ratio ?? 0} />
+                            quote={sobuQuote}   /* 장 전·마감 뒤엔 마지막 정규장 % — 다른 지수 카드와 같은 규칙(자정 지나 0.00% 였다) */ dimOf={dimOf} renderCard={sym => renderIdxCardM(section, sym)} sparkOf={sym => usMap.get(sym)?.sparkline} hotOf={sym => radar.get(sym.slice(0, 6))?.ratio ?? 0} />
                 )}
                 {section.render === "sectorFlow" && (
                   <TicsSectorBoard onOpenValuation={setValuationTicker}

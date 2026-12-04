@@ -1100,7 +1100,7 @@ function Dashboard() {
                              scrollMarginTop={(headerCollapsed ? 0 : headerH) + tabsH + 44}
                              className="mr-auto" />
               ) : <div className="mr-auto" />}
-              <WatchTableToggle on={watchTable} onChange={setWatchTable} />
+              <WatchTableToggle on={watchTable} onChange={setWatchTable} small />
               <button onClick={() => setSimpleOpen(true)}
                       title="히트맵 — 이 그룹 종목을 크기·색으로 한눈에(팝업, 카드 보기로 전환 가능)"
                       className="px-2.5 py-1 rounded text-xs font-bold border transition

@@ -28,6 +28,8 @@ import { getDimSleepingEnabled, checkPersonalProxyYasunSupport } from "../lib/pr
 import { useChartRange, pickCardChart, historyRange } from "../lib/chartRange";
 import { ChartRangeToggle, AvgMarketToggle } from "./ChartRangeToggle";
 import { PctViewToggle } from "./SectorSummaryBoard";
+import { WatchTableToggle } from "./WatchTable";
+import { useWatchTableMode } from "../lib/watchTable";
 import { AftPill } from "./SectorTabBar";
 import { usRegExtOf, rotRowAvg, useAvgMarket, usePctView, pickPct } from "../lib/avgMarket";
 import { DRAWER_SECTION_IDS, buildDashboardPage, dashboardGroupNav, dashboardTagTone, dashboardRowLabelTone, dashboardTagCard, leadRowOf, isLastLead, rowLead, sortedRows, loadLeaderSort, saveLeaderSort, type LeaderSort, type DashboardPage, type DashboardSection } from "../lib/dashboardGroups";
@@ -166,6 +168,7 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
   const tier0 = US_PAIRS.filter(p => p.tier === "T0");
   // 종목 하나의 '정규장 등락 + 그 뒤(애프터·프리) 움직임' — 국내는 15:30 뒤 정규장 종가 책갈피, 미국은 장 밖이면 최근 정규장 종가 기준
   const pctView = usePctView();   // 정규·장외·통합 — 업종 칸 카드 큰 %(사용자 2026-11-30)
+  const [watchTable, setWatchTable] = useWatchTableMode();   // 업종 칸 카드/표 — 관심종목과 같은 기억값(사용자 2026-12-05)
   const regExtOf = (sym: string): { reg: number; aft: number; ses?: "프리" | "애프터" | "데이" } | null => {
     const q = usMap.get(sym);
     const r = isKrAfterWindow() && tier0.find(x => x.symbol === sym)?.krStock ? idxKrReg?.get(sym.slice(0, 6)) : undefined;
@@ -862,7 +865,7 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
         ? <div className="lg:hidden sticky z-30 bg-gray-50 pg-bg py-1.5" style={{ top: navStickyTop }}>
             {/* 좁은 화면은 가로 탭, 넓은 화면(lg)은 아래 왼쪽 세로 탭(사용자 2026-11-03 "탭을 왼쪽에") — 여기엔 차트 기간만 */}
             <div className="lg:hidden">
-              <SectorTabBar sections={SECTOR_TABS} active={sectorTab} onChange={setSectorTab} trailing={<span className="inline-flex gap-1"><AvgMarketToggle /><ChartRangeToggle /></span>}
+              <SectorTabBar sections={SECTOR_TABS} active={sectorTab} onChange={setSectorTab} trailing={<span className="inline-flex gap-1"><WatchTableToggle on={watchTable} onChange={setWatchTable} /><AvgMarketToggle /><ChartRangeToggle /></span>}
                             avgOf={s => sectorAvg(s, sym => displayPctOf(sym, usMap.get(sym)), dimOf, regExtOf)} />
             </div>
           </div>
@@ -932,7 +935,7 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
                 {/* 업종 탭 안에서도 그래프 기간·해외/국내 단추를 설명 줄 앞에(사용자 2026-11-12 "로봇 안으로 들어가도 국내/해외 옮겨야지, 24시간 박스도 옆으로") */}
                 {(section.note || (page === "sobu" && section.render === "sobuGrid")) && (
                   <div className="text-[11px] text-gray-500 leading-snug flex items-center gap-2 flex-wrap">
-                    {page === "sobu" && section.render === "sobuGrid" && <span className="hidden lg:inline-flex gap-1 shrink-0"><AvgMarketToggle /><PctViewToggle /></span>}
+                    {page === "sobu" && section.render === "sobuGrid" && <span className="hidden lg:inline-flex gap-1 shrink-0"><AvgMarketToggle /><PctViewToggle /><WatchTableToggle on={watchTable} onChange={setWatchTable} small /></span>}
                     {section.note && <span>{section.note}</span>}
                     <ExtLinks links={section.extLinks} />
                   </div>
@@ -945,7 +948,7 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
             )}
                 {section.render === "sobuGrid" && (
                   <SobuGrid rows={section.rows} labels={section.rowLabels ?? []} leadByRow={section.leadByRow ?? []} etfs={section.etfs}
-                            quote={sobuQuote}   /* 장 전·마감 뒤엔 마지막 정규장 % — 다른 지수 카드와 같은 규칙(자정 지나 0.00% 였다) */ dimOf={dimOf} renderCard={sym => renderIdxCard(section, sym)} hotOf={sym => radar.get(sym.slice(0, 6))?.ratio ?? 0} />
+                            quote={sobuQuote}   /* 장 전·마감 뒤엔 마지막 정규장 % — 다른 지수 카드와 같은 규칙(자정 지나 0.00% 였다) */ dimOf={dimOf} renderCard={sym => renderIdxCard(section, sym)} sparkOf={sym => usMap.get(sym)?.sparkline} hotOf={sym => radar.get(sym.slice(0, 6))?.ratio ?? 0} />
                 )}
                 {section.render === "sectorFlow" && (
               <TicsSectorBoard onOpenValuation={onOpenValuation}

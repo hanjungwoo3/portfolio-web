@@ -44,3 +44,11 @@ export function watchPanelsOf(tabKey: string, label: string, holdings: Stock[], 
   return out.length ? out : [{ name: label, stocks: sorted }];
 }
 
+
+// 모바일(short)은 만 단위 — 41,420,091 처럼 길면 좁은 폰에서 가로 스크롤이 생긴다
+export function fmtVol(v: number, short?: boolean): string {
+  if (!(v > 0)) return "";
+  if (short && v >= 1e8) return `${(v / 1e8).toFixed(1)}억`;
+  if (short && v >= 1e4) return `${Math.round(v / 1e4)}만`;   // 쉼표 없이(3,143만 이 두 줄로 꺾였다)
+  return Math.round(v).toLocaleString();
+}

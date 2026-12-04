@@ -5,14 +5,14 @@
 import { useState } from "react";
 import type { Price, Stock } from "../types";
 import { dayChangeDiff, dayChangePct } from "../lib/format";
-import type { WatchPanel } from "../lib/watchTable";
+import { fmtVol, type WatchPanel } from "../lib/watchTable";
 import { canAnyStockInfo, openAnyStockInfo } from "../lib/foreignInfo";
 import { openStockInfo } from "../lib/tickPopup";
 
 export function WatchTableToggle({ on, onChange, small }: { on: boolean; onChange: (v: boolean) => void; small?: boolean }) {
   const btn = (v: boolean, label: string) => (
     <button type="button" onClick={() => onChange(v)}
-            className={`${small ? "px-1.5 py-0.5 text-[11px]" : "px-2 py-1 text-xs"} font-bold transition ${on === v ? "bg-gray-800 text-white" : "bg-white text-gray-600 hover:bg-gray-50"}`}>
+            className={`${small ? "px-1.5 py-0 text-[11px]" : "px-2 py-1 text-xs"} font-bold transition ${on === v ? "bg-gray-800 text-white" : "bg-white text-gray-600 hover:bg-gray-50"}`}>
       {label}
     </button>
   );
@@ -35,17 +35,11 @@ function fmtDiff(t: string, p: Price, d: number): string {
   if (isUsTicker(t) && p.priceUsd != null && p.price > 0) return (Math.abs(d) * p.priceUsd / p.price).toFixed(2);
   return Math.round(Math.abs(d)).toLocaleString();
 }
-// 모바일(short)은 만 단위 — 41,420,091 처럼 길면 좁은 폰에서 가로 스크롤이 생긴다
-function fmtVol(v: number, short?: boolean): string {
-  if (!(v > 0)) return "";
-  if (short && v >= 1e8) return `${(v / 1e8).toFixed(1)}억`;
-  if (short && v >= 1e4) return `${Math.round(v / 1e4)}만`;   // 쉼표 없이(3,143만 이 두 줄로 꺾였다)
-  return Math.round(v).toLocaleString();
-}
+
 
 // 1일봉 — 가로로 누운 작은 봉. 가운데 세로선 = 어제 종가, 꼬리 = 저가~고가, 몸통 = 시가~현재가.
 //   폭은 어제 종가 ±max(3%, 오늘 움직임) — 작게 움직인 날은 작게 보인다.
-function DayCandle({ p }: { p: Price }) {
+export function DayCandle({ p }: { p: Price }) {
   // 장 전(자정 뒤)엔 base = 현재가·고저 비움 → 등락률(dayChangePct)처럼 지난 거래일 봉으로: 기준 = 직전 종가, 고저 = lastHigh/lastLow
   const rolled = p.price === p.base;
   const prev = rolled ? p.prevClose : p.base > 0 ? p.base : p.prevClose;
@@ -150,8 +144,10 @@ export function WatchTableBoard({ panels, priceMap, stack }: { panels: WatchPane
     );
   }
   return (
-    <div className="grid gap-2 items-start mb-8" style={{ gridTemplateColumns: panels.length > 1 ? "repeat(auto-fill, minmax(440px, 1fr))" : "minmax(0, 720px)" }}>
-      {panels.map(p => <PanelTable key={p.name} panel={p} priceMap={priceMap} />)}
+    // 단(column) 나누기 — 줄 격자면 짧은 판 밑이 비었다 → 단마다 아래로 바로 붙인다(사용자 2026-12-05 "종목카드에도 아래 붙이자").
+    //   단 폭 최소 440px(그보다 좁으면 거래량·1일봉이 잘린다), 단 수는 화면 폭이 정한다
+    <div className="mb-8" style={panels.length > 1 ? { columnWidth: 440, columnGap: 8 } : { maxWidth: 720 }}>
+      {panels.map(p => <div key={p.name} className="break-inside-avoid mb-2"><PanelTable panel={p} priceMap={priceMap} /></div>)}
     </div>
   );
 }
