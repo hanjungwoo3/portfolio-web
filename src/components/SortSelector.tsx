@@ -14,7 +14,7 @@ export function SortSelector({ sortKey, sortDir, onChangeKey, onToggleDir }: Pro
   const arrow = sortDir === "desc" ? "▼" : "▲";
   const dirLabel = DIRECTION_LABELS[sortKey][sortDir];
   return (
-    <div className="inline-flex items-center gap-1 text-xs">
+    <div className="inline-flex items-center gap-1 text-xs whitespace-nowrap shrink-0">
       <span className="text-gray-500">정렬</span>
       <select
         value={sortKey}
@@ -33,7 +33,7 @@ export function SortSelector({ sortKey, sortDir, onChangeKey, onToggleDir }: Pro
         type="button"
         onClick={onToggleDir}
         title="클릭해 방향 토글"
-        className="px-1.5 py-0.5 rounded border border-gray-300 bg-white
+        className="whitespace-nowrap px-1.5 py-0.5 rounded border border-gray-300 bg-white
                    text-gray-700 hover:bg-gray-100 cursor-pointer
                    tabular-nums leading-none flex items-center gap-1">
         <span>{arrow}</span>

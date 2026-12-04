@@ -29,6 +29,9 @@ export interface Price {
   trade_dt?: string;
   high?: number;       // 오늘 고가
   low?: number;        // 오늘 저가
+  lastHigh?: number;   // 마지막 거래일 고가·저가·거래량 — 장 전엔 high/low/volume 을 비우지만 이건 남긴다(관심종목 표 1일봉)
+  lastLow?: number;
+  lastVolume?: number;
   singlePrice?: boolean; // 시간외 단일가 여부 (KRX/NXT 단일가 매매 중) — "(단일가)" 라벨용
   afterSinglePrice?: number; // 시간외 단일가 예상체결가(원) — KRX 시간외 단일가(16:00~18:00). 어제종가 대비로 표시
   krxSuspended?: boolean; // KRX 거래 불가(마감/정지)

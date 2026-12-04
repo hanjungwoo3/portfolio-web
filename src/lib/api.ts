@@ -1665,6 +1665,7 @@ async function fetchTossPricesBatch(tickers: string[]): Promise<Price[]> {
       trade_dt: item.tradeDateTime,
       high,
       low,
+      lastHigh: item.high, lastLow: item.low, lastVolume: item.volume,   // 비우기 전 원값 — 관심종목 표의 1일봉·거래량은 장 전에도 지난 거래일로(등락률과 같은 날)
       singlePrice: !!(item.krxSinglePrice || item.nxtSinglePrice),
       afterSinglePrice: afterSingle && afterSingle > 0 ? afterSingle : undefined,
       krxSuspended: item.krxTradingSuspended,

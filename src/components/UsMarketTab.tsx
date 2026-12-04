@@ -756,7 +756,7 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
                       📌{drawerPins.includes(p.symbol) ? " 고정" : ""}
                     </button>
                   )}
-                  {isLastLead(section, p.symbol) && (
+                  {section.render !== "sobuGrid" && isLastLead(section, p.symbol) && (   /* 업종 칸은 해외·국내를 블럭으로 나눠 화살표가 빈 칸을 가리켰다(사용자 2026-12-03) */
                     <div className="absolute top-1/2 left-full ml-1 lg:ml-[22px] -translate-x-1/2 -translate-y-1/2 z-30
                                     text-4xl font-black text-gray-400 opacity-20 leading-none pointer-events-none">➜</div>
                   )}

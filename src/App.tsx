@@ -72,6 +72,8 @@ import { RefreshIndicator } from "./components/RefreshIndicator";
 import { forceUpdate, PreviewSwitch } from "./components/VersionBadge";
 import { AppUpdateToast, ExtensionUpdateToast, DesktopUpdateToast, AppInstallHint } from "./components/AppUpdateToast";
 import { NewVersionToast } from "./components/NewVersionToast";
+import { WatchTableBoard, WatchTableToggle } from "./components/WatchTable";
+import { useWatchTableMode, watchPanelsOf } from "./lib/watchTable";
 import { ProxyStatusBadge } from "./components/ProxyStatusBadge";
 import { useAdaptiveRefreshMs } from "./lib/proxyStatus";
 import { useTossMaintenance, fmtUntil, getTossMaintenance } from "./lib/tossMaintenance";
@@ -695,6 +697,8 @@ function Dashboard() {
   const incReset = `${activeTab}|${sortKey}|${sortDir}|${heldFirst}`;
   const { count: renderCount, sentinelRef: incSentinelRef, hasMore: incHasMore } =
     useIncrementalRender<HTMLDivElement>(sortedVisible.length, 20, incReset);
+  // 카드 / 표(관심종목 창) — 하나만 기억, 탭을 옮겨도 그대로(사용자 2026-12-04)
+  const [watchTable, setWatchTable] = useWatchTableMode();
   const renderVisible = useMemo(
     () => sortedVisible.slice(0, renderCount),
     [sortedVisible, renderCount]
@@ -1096,6 +1100,7 @@ function Dashboard() {
                              scrollMarginTop={(headerCollapsed ? 0 : headerH) + tabsH + 44}
                              className="mr-auto" />
               ) : <div className="mr-auto" />}
+              <WatchTableToggle on={watchTable} onChange={setWatchTable} />
               <button onClick={() => setSimpleOpen(true)}
                       title="히트맵 — 이 그룹 종목을 크기·색으로 한눈에(팝업, 카드 보기로 전환 가능)"
                       className="px-2.5 py-1 rounded text-xs font-bold border transition
@@ -1126,6 +1131,12 @@ function Dashboard() {
               const isAggregated = activeTab === MY_STOCKS_TAB_KEY;
               // 가격이 한 번도 안 들어온 종목(KRX300 처럼 유효하지 않은 코드)은 숨김.
               // 단 ① 첫 로딩(prices 미정) ② 전체 실패(priceMap 비어있음) 시엔 모두 표시.
+              // 표 보기 — 점진 렌더 없이 전부(한 줄씩이라 가볍다). 폴더 전체보기면 그룹마다 판
+              if (watchTable) {
+                const all = sortedVisible.filter(stock =>
+                  prices === undefined || priceMap.size === 0 || priceMap.has(stock.ticker));
+                return <WatchTableBoard panels={watchPanelsOf(activeTab, folderNameOfAllKey(activeTab) ?? activeTab, holdings, all)} priceMap={priceMap} />;
+              }
               const shown = renderVisible.filter(stock =>
                 prices === undefined || priceMap.size === 0 || priceMap.has(stock.ticker));
               const renderCard = (stock: Stock) => (

@@ -96,6 +96,8 @@ function quoteUrl(symbol: string): string {
 import { RefreshIndicator } from "./RefreshIndicator";
 import { forceUpdate, PreviewSwitch } from "./VersionBadge";
 import { NewVersionToast } from "./NewVersionToast";
+import { WatchTableBoard, WatchTableToggle } from "./WatchTable";
+import { useWatchTableMode, watchPanelsOf } from "../lib/watchTable";
 import { AppUpdateToast, ExtensionUpdateToast, DesktopUpdateToast, AppInstallHint } from "./AppUpdateToast";
 import { appConfirm, appPrompt } from "../lib/appDialog";
 import { setNightBg, useNightBg } from "../lib/nightBg";
@@ -963,6 +965,8 @@ export function MobileSimpleView() {
     if (!heldFirst) return base;   // 내꺼먼저 ON → 보유(shares>0) 위로
     return [...base.filter(s => s.shares > 0), ...base.filter(s => !(s.shares > 0))];
   }, [groupHoldingsUnsorted, groupPriceMap, naverInfos.data, sortKey, sortDir, heldFirst]);
+  // 카드 / 표(관심종목 창) — 하나만 기억, 탭을 옮겨도 그대로·PC 와 같은 저장값(사용자 2026-12-04)
+  const [watchTable, setWatchTable] = useWatchTableMode();
 
   // 같은 ticker 가 속한 그룹들 — 카드 상단 알약 표시용 (전체 holdings 기준)
   const tickerGroupsMap = useMemo(() => {
@@ -1622,7 +1626,7 @@ export function MobileSimpleView() {
                   </div>
                   {/* lead — 첫 카드(간밤 미국 대장주)가 '원인'. 카드 사이 틈 가운데에 큰 ➜ (원 없이). 틈은 다른 그룹과 같게 둬 카드 크기를 맞춘다.
                       강조는 테두리가 아니라 **카드 배경색**(그 줄 단계 색) — 오르내림은 글자·차트 색이 알려 준다. */}
-                  {section.lead === 1 && isLastLead(section, p.symbol) && (
+                  {section.lead === 1 && section.render !== "sobuGrid" && isLastLead(section, p.symbol) && (
                     <div className="absolute top-1/2 left-full ml-1 -translate-x-1/2 -translate-y-1/2 z-30
                                     text-4xl font-black text-gray-400 opacity-20 leading-none pointer-events-none">➜</div>
                   )}
@@ -2009,8 +2013,9 @@ export function MobileSimpleView() {
         <>
           {/* 정렬 옵션 + 보기 모드 */}
           {groupHoldings.length > 0 && (
-            <div className="flex items-center justify-end gap-2 px-2 pt-2">
-              <span className="inline-flex items-center gap-1 text-[11px] text-gray-500">
+            <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 px-2 pt-2">   {/* 좁은 폰에서 글자가 세로로 꺾였다(사용자 2026-12-05) */}
+              <WatchTableToggle on={watchTable} onChange={setWatchTable} small />
+              <span className="inline-flex items-center gap-1 text-[11px] text-gray-500 whitespace-nowrap shrink-0">
                 그래프 <ChartRangeToggle small />
               </span>
               <SortSelector sortKey={sortKey} sortDir={sortDir}
@@ -2030,6 +2035,8 @@ export function MobileSimpleView() {
               // 가격이 한 번도 안 들어온 종목(KRX300 처럼 유효하지 않은 코드)은 숨김.
               const shown = groupHoldings.filter(s =>
                 groupPrices === undefined || groupPriceMap.size === 0 || groupPriceMap.has(s.ticker));
+              // 표 보기 — 폴더 전체보기면 그룹마다 판(위아래로, 이름 눌러 접기)
+              if (watchTable) return <WatchTableBoard stack panels={watchPanelsOf(activeTab, folderNameOfAllKey(activeTab) ?? activeTab, holdings, shown)} priceMap={groupPriceMap} />;
               const renderCard = (s: Stock) => (
               <MobileStockCard key={s.ticker + (s.account ?? "")}
                                stock={s}
