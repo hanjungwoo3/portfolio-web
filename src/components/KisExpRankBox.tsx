@@ -6,6 +6,9 @@ import { expPhaseNow, expRankAvailable, fetchKisExpRank, type ExpRankRow } from 
 import { openStockInfo } from "../lib/tickPopup";
 
 const MARKETS = [["0000", "전체"], ["0001", "코스피"], ["1001", "코스닥"]] as const;
+// 예상 거래대금 하한 — 호가가 얇으면 상한가 매수 한 건만으로 예상가가 +29.9% 로 잡힌다(허수 호가, 9시 전에 취소되기 쉽다).
+//   아이스팩씨엔에스 0.2억 +29.95%(= 어제 878 × 1.3 상한가)인데 실제 체결은 0건이었다(사용자 2026-12-07 "29% 아냐")
+const MIN_AMT = 1e8;
 
 export function KisExpRankBox({ compact }: { compact?: boolean }) {
   const [phase, setPhase] = useState(expPhaseNow);
@@ -25,10 +28,11 @@ export function KisExpRankBox({ compact }: { compact?: boolean }) {
       {err ? <div className="text-[11px] text-amber-700">⚠️ {(err as Error).message}</div>
         : !rows ? <div className="text-[11px] text-gray-400">불러오는 중…</div>
         : !rows.length ? <div className="text-[11px] text-gray-400">아직 없음</div>
+        : !rows.some(r => r.amt >= MIN_AMT) ? <div className="text-[11px] text-gray-400">예상 거래대금 1억 이상인 종목 없음</div>
         : (
           <table className="w-full text-[11.5px] tabular-nums">
             <tbody>
-              {rows.slice(0, n).map((r, i) => (
+              {rows.filter(r => r.amt >= MIN_AMT).slice(0, n).map((r, i) => (
                 <tr key={r.code} className="border-t border-gray-100 hover:bg-gray-50 cursor-pointer" onClick={() => openStockInfo(r.code, r.name)} title={`${r.name}(${r.code}) — 눌러서 종목정보`}>
                   <td className="w-5 text-gray-400">{i + 1}</td>
                   <td className="truncate max-w-[9rem] font-medium text-gray-800">{r.name}</td>
@@ -52,7 +56,7 @@ export function KisExpRankBox({ compact }: { compact?: boolean }) {
           ))}
         </span>
       </span>
-      <div className="text-[10.5px] text-gray-500 mb-1">예상 체결가 기준 · 5초마다 · 보통주 · 한국투자 — 동시호가가 끝나면 사라집니다</div>
+      <div className="text-[10.5px] text-gray-500 mb-1">예상 체결가 기준 · 예상 거래대금 1억 이상만(얇은 호가의 허수 상한·하한가 제외) · 5초마다 · 보통주 · 한국투자 — 동시호가가 끝나면 사라집니다</div>
       <div className="grid grid-cols-2 gap-3">
         {list(up.data, up.error, "▲ 상승 상위", "text-rose-600")}
         {list(dn.data, dn.error, "▼ 하락 상위", "text-blue-600")}
