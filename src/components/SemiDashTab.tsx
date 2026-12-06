@@ -827,8 +827,12 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
   const ALL = Math.max(10, ms.length);   // 전체 = 켠 뒤 분 수 그대로 폭을 채운다(처음엔 넓게, 쌓이면서 좁아짐 — 사용자 2026-11-05)
   const DEF = pn ? Math.max(10, tms.length) : ALL;   // 기본(vis = null). Infinity = 어제까지 전부
   const VIS = vis == null ? DEF : Math.min(vis, ALL);
-  const sc = Math.max(1, ms.length / VIS);              // 그래프 폭 배율(1 = 한 화면)
-  const W = 600 * sc, H = 220, PAD = 4;
+  // 오른쪽 여백 — 선 끝 글자(지금 가격·누적)가 선 **오른쪽**에 붙을 자리(사용자 2026-11-04 "금액이 선 오른쪽에, 오른쪽을 여유 있게")
+  const RP = 150, PAD = 4;   // 한 화면(600) 기준 25%
+  // 그래프 폭 배율(1 = 한 화면) — 한 화면(600)에서 여백을 뺀 자리에 VIS 분이 꼭 들어가게.
+  //   전엔 여백을 빼지 않아 오늘 분의 1/4 이 왼쪽으로 밀려 '오늘 한 화면' 이 08:02 쯤부터 보였다(사용자 2026-12-07 "오늘 시작부터는 보여야지")
+  const sc = Math.max(1, (PAD + RP + ms.length * (600 - PAD - RP) / VIS) / 600);
+  const W = 600 * sc, H = 220;
   const scRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const drag = useRef<{ x: number; left: number } | null>(null);
@@ -930,9 +934,7 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
   const pv = [...prices, ...(baseNear ? [base!] : []), ...(ybNear ? [yb] : [])];
   const pMid = (Math.min(...pv) + Math.max(...pv)) / 2;
   const pR = Math.max(Math.max(...pv) - Math.min(...pv), pMid * 0.004) * 1.45, pMin = pMid - pR / 2;
-  // 오른쪽 여백 — 선 끝 글자(지금 가격·누적)가 선 **오른쪽**에 붙을 자리(사용자 2026-11-04 "금액이 선 오른쪽에, 오른쪽을 여유 있게")
-  const RP = 150;   // 한 화면(600) 기준 25%
-  const bw = (W - PAD - RP) / Math.max(VIS * sc, ms.length);
+  const bw = (W - PAD - RP) / (sc > 1 ? ms.length : Math.max(VIS, ms.length));
   const xOf = (i: number) => PAD + i * bw + bw / 2;
   // 장 구간 세로선 — 토스 시간표(수능 등 밀린 날도): 장전 시작·정규 시작·정규 끝·애프터 끝. 그 시각 뒤 첫 분의 왼쪽 경계(사용자 2026-11-23 "장시작·종료 세로선이 안 보여")
   const sched = krSchedule();
