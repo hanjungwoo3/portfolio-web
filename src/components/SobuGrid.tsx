@@ -203,9 +203,9 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
         // 칸 수급 — 국내 종목 외국인·기관(금융투자 제외) 누적 순매수 합(억원). 크롤러 기준일(전 거래일)까지
         const fsum = (w: "5" | "20", k: "fo" | "in") => b.kr.reduce((a, s) => a + (flowBy.get(s.slice(0, 6))?.w[w]?.[k] ?? 0), 0);
         const hasFlow = b.kr.some(s => flowBy.has(s.slice(0, 6)));
-        // 칸 순서 = 고른 쪽(국내/해외) 큰 숫자 높은 순 — 칸 안 카드 순서와 같은 기준(사용자 2026-12-01 "태양광 ~ 수소 순서도 정렬")
-        const boxKey = mkt === "US" ? (ovBig ?? krBig) : (krBig ?? ovBig);
-        return { k: boxKey, el: (
+        // 칸 순서 = 정의한 순서 그대로(등락률로 정렬하지 않음) — 시세마다 칸이 자리를 바꿔 너무 움직였다
+        //   (사용자 2026-12-07 "하위 섹션은 정렬하지 않도록 — 메모리/디자인하우스 같은"). 칸 안 카드 정렬은 그대로.
+        return { el: (
           <div key={b.label} className={`rounded-lg border border-gray-200 bg-gray-50/50 pg-row p-2 ${table ? "break-inside-avoid mb-2" : ""} ${renderCard ? "min-w-0" : ""} ${band ? "xl:grid xl:row-span-3 xl:[grid-template-rows:subgrid] xl:gap-y-0" : ""}`}>
             <div className="flex items-center gap-2 mb-1.5">
               {/* 칸 이름 + 그 아래 📈 비교(사용자 2026-11-17 "비교 버튼을 종목명 아래로") */}
@@ -275,7 +275,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
             })()}
           </div>
         ) };
-      }).sort((x, y) => (y.k ?? -Infinity) - (x.k ?? -Infinity)).map(x => x.el)}
+      }).map(x => x.el)}
       {/* 표 모드 ETF — 칸 판과 같은 폭으로 단 안 맨 뒤(사용자 2026-12-05 "ETF도 동일한 규칙으로") */}
       {table && etfs && etfs.length > 0 && (
         <div className="rounded-lg border border-violet-200 bg-white pg-row p-2 break-inside-avoid mb-2">
