@@ -126,9 +126,18 @@ export function SectorTabBar({ sections, active, onChange, trailing, compact, av
   // 해외/국내를 바꿔도 순서가 통째로 바뀌니 다시 따라간다(사용자 2026-11-19 "해외/국내일 때는 가야지")
   if (follow.current.id !== `${active}|${avgMkt}`) follow.current = { id: `${active}|${avgMkt}`, on: true };
   useEffect(() => {
-    if (vertical || !follow.current.on) return;
+    if (!follow.current.on) return;
     const bar = barRef.current, el = bar?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(active)}"]`);
     if (!bar || !el) return;
+    // PC 세로 탭 — 스크롤은 감싼 aside 가 한다. 고른 탭이 그 안에서 안 보이면 가운데로(사용자 2026-12-07 "현재 선택이 화면에 유지")
+    if (vertical) {
+      const box = bar.parentElement;
+      if (!box || box.scrollHeight <= box.clientHeight) return;
+      const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
+      if (r.top >= b.top && r.bottom <= b.bottom) return;
+      box.scrollTo({ top: box.scrollTop + (r.top - b.top) - (b.height - r.height) / 2, behavior: "smooth" });
+      return;
+    }
     if (el.offsetLeft >= bar.scrollLeft && el.offsetLeft + el.offsetWidth <= bar.scrollLeft + bar.clientWidth) return;   // 이미 보이면 그대로
     const left = el.offsetLeft - (bar.clientWidth - el.offsetWidth) / 2;   // 줄이 relative 라 offsetLeft 는 줄 기준
     bar.scrollTo({ left: Math.max(0, left), behavior: "smooth" });

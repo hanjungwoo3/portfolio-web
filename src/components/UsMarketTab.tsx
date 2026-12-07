@@ -876,7 +876,7 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
       {/* 다른 탭과 같은 전체 폭 — 예전엔 lg 에서 75% 로 줄여 PC 에서만 좁아 보였다 */}
       <div className={page === "sobu" ? "lg:flex lg:items-start lg:gap-2" : ""}>
       {page === "sobu" && (
-        <aside className="hidden lg:flex lg:flex-col lg:gap-2 sticky shrink-0 w-[116px]" style={{ top: navStickyTop + 8 }}>   {/* 위 빈 줄 없이 — 차트 기간 단추도 왼쪽 줄 맨 위(사용자 2026-11-03) */}
+        <aside className="hidden lg:flex lg:flex-col lg:gap-2 sticky shrink-0 w-[116px] overflow-y-auto overscroll-contain [scrollbar-width:thin] pr-0.5" style={{ top: navStickyTop + 8, maxHeight: `calc(100vh - ${navStickyTop + 16}px)` }}>   {/* 왼쪽 줄만 따로 스크롤(사용자 2026-12-07 "left 도 별도로 스크롤 — 모바일 top 처럼") */}   {/* 위 빈 줄 없이 — 차트 기간 단추도 왼쪽 줄 맨 위(사용자 2026-11-03) */}
           <SectorTabBar vertical sections={SECTOR_TABS} active={sectorTab} onChange={setSectorTab} extras={idxExtras}
                         avgOf={s => sectorAvg(s, sym => displayPctOf(sym, usMap.get(sym)), dimOf, regExtOf)} />
         </aside>
