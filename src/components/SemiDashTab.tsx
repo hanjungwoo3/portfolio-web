@@ -5,6 +5,7 @@
 //     · 코스피 투자자(네이버) 1분 / 선물 투자자(네이버) **20분 지연** / 선물 시세·옵션(한경) 실시간
 //   시세 카드는 지수 탭과 같은 쿼리키(yahoo-batch)라 캐시를 나눠 쓴다.
 //   신호 줄은 **숫자로 확인되는 사실만** — 매수·매도 추천 문장은 쓰지 않는다.
+import { readInvTape, recordInv, kstDate, type InvPt } from "../lib/invTape";
 import { krRegStart, krRegEnd, krSchedule, isKrAfterWindow, isMarketOpen } from "../lib/format";
 import { fetchKrRegularPrices } from "../lib/api";
 import { usRegExtOf, comboPct } from "../lib/avgMarket";
@@ -221,10 +222,19 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
   // 종목 수급 오늘 잠정치(토스 — KRX 장중 잠정, 외국인·기관·연기금. 개인은 장 마감 뒤) — 실시간 체결 칸 한 줄(사용자 2026-11-04)
   const todayInv = useQueries({
     queries: stocks.map(s => ({
-      queryKey: ["semi-today-inv", s.code], queryFn: () => fetchInvestorHistory(s.code, 2),
+      queryKey: ["semi-today-inv", s.code], queryFn: async () => {
+        const rows = await fetchInvestorHistory(s.code, 2);
+        // 받을 때마다 오늘 누적을 시각과 함께 쌓는다 — 그래프 외국인 선(lib/invTape, 사용자 2026-12-07)
+        const r = rows[0], px = r?.종가;
+        if (r && r.date === kstDate() && px) recordInv(s.code, (r.외국인 * px) / 1e8, (r.기관 * px) / 1e8);
+        return rows;
+      },
       refetchInterval: 60_000, staleTime: 30_000, retry: 1,
     })),
   });
+  // 오늘 쌓인 외국인·기관 기록 — 수급을 새로 받을 때만 다시 읽는다
+  const invStamp = todayInv.map(q => q.dataUpdatedAt).join(",");
+  const invTapes = useMemo(() => stocks.map(s => readInvTape(s.code)), [invStamp, stocks]);   // eslint-disable-line react-hooks/exhaustive-deps
   const invOf = (i: number) => { const r = todayInv[i]?.data?.[0]; return r && r.date === new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10) ? r : undefined; };
   // 프로그램 누적 기록(한투, lib/futuresTape — 삼성·하이닉스만) — 기록기가 1분마다 새로 쓰면 다시 읽는다
   const [progTick, setProgTick] = useState(0);
@@ -524,7 +534,7 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
         <ValueupStrip code={s0.code} />
         {kisFutAvailable() && <KisViStrip code={s0.code} />}
         <div className={`grid grid-cols-1 lg:grid-cols-2 gap-1.5 min-h-0 ${futOn ? "auto-rows-[450px]" : "auto-rows-[360px]"}`}>   {/* 체결 · 신호 반반(사용자 요청) — 선물 줄·띠가 붙으면 +90 */}
-          <TickPanel code={s0.code} name={s0.name} flow={ticks[0]} day={dayStr?.get(s0.code)} base={baseOf(s0.code)} prog={progOf(s0.code, ticks[0].prevDay)} inv={invOf(0)} price={sq(s0.code)?.price} kospi={ksToday?.points.map(p => ({ t: p.t, v: p.c }))} kospiBase={ksToday?.base ?? q("^KS11")?.prevClose} />
+          <TickPanel code={s0.code} name={s0.name} flow={ticks[0]} day={dayStr?.get(s0.code)} base={baseOf(s0.code)} prog={progOf(s0.code, ticks[0].prevDay)} inv={invOf(0)} invTape={invTapes[0]} price={sq(s0.code)?.price} kospi={ksToday?.points.map(p => ({ t: p.t, v: p.c }))} kospiBase={ksToday?.base ?? q("^KS11")?.prevClose} />
           {signalBox}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5 auto-rows-[430px] shrink-0">
@@ -574,7 +584,7 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
           <div key={s.code} className="flex flex-col gap-1.5 min-w-0">
             {/* + 아래 1분 띠 둘(체결·프로그램). 선물(한투) 줄·띠가 붙으면 그만큼(약 80px) 더 — 가격 그래프가 눌려 위가 가렸다(사용자 2026-12-01) */}
             <div className={`${kisFutAvailable() && hasStockFutures(s.code) ? "h-[530px] lg:h-[560px]" : "h-[440px] lg:h-[470px]"} grid min-h-0`}>
-              <TickPanel code={s.code} name={s.name} flow={ticks[i]} day={dayStr?.get(s.code)} base={baseOf(s.code)} prog={progOf(s.code, ticks[i].prevDay)} inv={invOf(i)} price={sq(s.code)?.price} short={shortQs[i]?.data?.map(d => ({ date: d.date, ratio: d.ratio }))} link={tickLink} kospi={ksToday?.points.map(p => ({ t: p.t, v: p.c }))} kospiBase={ksToday?.base ?? q("^KS11")?.prevClose} onTitle={popup ? undefined : () => openStockInfo(s.code, s.name)} />
+              <TickPanel code={s.code} name={s.name} flow={ticks[i]} day={dayStr?.get(s.code)} base={baseOf(s.code)} prog={progOf(s.code, ticks[i].prevDay)} inv={invOf(i)} invTape={invTapes[i]} price={sq(s.code)?.price} short={shortQs[i]?.data?.map(d => ({ date: d.date, ratio: d.ratio }))} link={tickLink} kospi={ksToday?.points.map(p => ({ t: p.t, v: p.c }))} kospiBase={ksToday?.base ?? q("^KS11")?.prevClose} onTitle={popup ? undefined : () => openStockInfo(s.code, s.name)} />
             </div>
             {sigBox(`${s.name} 신호`, sig.filter(n => n.code === s.code), "체결을 모으는 중… (1~2분)", false, "max-h-[150px]")}   {/* 내용만큼 — 신호가 한두 줄이면 빈 칸이 컸다(사용자 2026-11-04) */}
           </div>
@@ -783,7 +793,9 @@ export function UsSemiMoreCards() {
   );
 }
 
-function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price, link, kospi, kospiBase, code, short }: { short?: { date: string; ratio: number }[]; code?: string; name: string; flow: TickFlow; day?: DayStrength; onTitle?: () => void; base?: number; prog?: ProgPt[]; inv?: Investor; price?: number; link?: TickLink; kospi?: { t: string; v: number }[]; kospiBase?: number }) {   // kospi = 배경 코스피 1분   // inv = 오늘 투자자 잠정치(토스)   // prog = 오늘 프로그램 누적(억원, 한투)   // base = 어제 종가(가격 글자 옆 등락률)
+// 그래프의 주식선물 초록 점선 — 외국인 누적 선으로 바꿨다(사용자 2026-12-07)
+const SHOW_FUT_LINE: boolean = false;
+function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, invTape, price, link, kospi, kospiBase, code, short }: { invTape?: InvPt[]; short?: { date: string; ratio: number }[]; code?: string; name: string; flow: TickFlow; day?: DayStrength; onTitle?: () => void; base?: number; prog?: ProgPt[]; inv?: Investor; price?: number; link?: TickLink; kospi?: { t: string; v: number }[]; kospiBase?: number }) {   // kospi = 배경 코스피 1분   // inv = 오늘 투자자 잠정치(토스)   // prog = 오늘 프로그램 누적(억원, 한투)   // base = 어제 종가(가격 글자 옆 등락률)
   // 지난 거래일을 보여 줄 땐(주말·장 전) 그날의 전일 종가가 기준(사용자 2026-11-21) — 아니면 어제 종가
   const base = flow.prevDay && flow.prevBase ? flow.prevBase : baseProp;
   // 최근 1시간만 한 화면 폭에, 그 전은 왼쪽으로 스크롤(사용자 2026-11-04 "1시간으로, 지난 건 스크롤로") — 오늘 켠 뒤 전부 그린다
@@ -923,6 +935,12 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
   const hasProgMin = progMin.some(x => x && (x.b || x.s));
 
   const mxProg = Math.max(1, ...progLine.map(v => Math.abs(v ?? 0)));
+  // 외국인 누적 순매수(토스 KRX 잠정치, 억원) — 오늘 장 시작부터의 누적 그대로(0 = 장 시작). 켠 뒤부터 1분마다 쌓은 값(lib/invTape).
+  //   축 따로(프로그램처럼) — 0선은 가운데. 기록 사이 분은 앞 값을 이어 계단으로(사용자 2026-12-07 "외국인 수급을 그래프에 시간별로")
+  const invAt = (t: string) => { if (!invTape?.length) return null; let v: number | null = null; for (const p of invTape) { if (p.t <= t) v = p.f; else break; } return v; };
+  const invLine = invTape?.length ? ms.map((m, i) => (i < pn ? null : invAt(m.t))) : [];
+  const invLast = invTape?.length ? invTape[invTape.length - 1].f : null;
+  const mxInv = Math.max(1, ...invLine.map(v => Math.abs(v ?? 0)));
   const prices = ms.map(m => m.close);
   // 가격 축은 최소 ±0.2% 폭 — 켠 직후 한 호가(0.1%)만 움직여도 위아래 끝까지 그어져 세로선처럼 보였다
   // 눈금에 전일 종가도 넣는다 — 크게 빠진 날 전일 종가가 화면 밖이라 가로선이 안 보였다(사용자 2026-11-23 "전일 종가 가로선이 안 보여")
@@ -964,12 +982,14 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
     return () => ro.disconnect();
   }, [ms.length > 0]);
   const endTop = (() => {
-    const out: Record<"price" | "cum" | "prog", number | null> = { price: null, cum: null, prog: null };
+    const out: Record<"price" | "cum" | "prog" | "inv", number | null> = { price: null, cum: null, prog: null, inv: null };
     const want: { k: keyof typeof out; y: number }[] = [];
     if (prices.length) want.push({ k: "price", y: ((PAD + (1 - (prices[prices.length - 1] - pMin) / pR) * (H - PAD * 2)) / H) * 100 });
     if (cum.length) want.push({ k: "cum", y: (((H / 2) - (cum[cum.length - 1] / mxCum) * ((H / 2) - PAD)) / H) * 100 });
     const pl = [...progLine].reverse().find(v => v != null);
     if (pl != null) want.push({ k: "prog", y: (((H / 2) - (pl / mxProg) * ((H / 2) - PAD)) / H) * 100 });
+    const il = [...invLine].reverse().find(v => v != null);
+    if (il != null) want.push({ k: "inv", y: (((H / 2) - (il / mxInv) * ((H / 2) - PAD)) / H) * 100 });
     const GAP = plotH > 0 ? Math.max(9, (22 / plotH) * 100) : 9;   // 이름표 높이 ~20px + 틈
     const LO = plotH > 0 ? Math.max(5, (12 / plotH) * 100) : 5, HI = 100 - LO - 2;
     want.sort((a, b) => a.y - b.y);
@@ -1133,8 +1153,9 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
                   <path d={line} fill="none" stroke="#a78bfa" strokeOpacity={0.75} strokeWidth={1.1} vectorEffect="non-scaling-stroke" />
                 </>);
               })()}
-              {/* 주식선물 근월물 — 같은 분에 맞춰 초록 점선(축 따로 — 베이시스만큼 떨어져 있어 같은 축이면 종목 선이 납작해진다) */}
-              {(() => {
+              {/* 주식선물 근월물 — 같은 분에 맞춰 초록 점선(축 따로 — 베이시스만큼 떨어져 있어 같은 축이면 종목 선이 납작해진다)
+                  그래프에선 뺐다 — 그 자리(초록 점선)에 외국인 누적을 넣었다(사용자 2026-12-07 "선물 녹색 점선을 빼고 넣으면"). 되살리려면 SHOW_FUT_LINE = true. 아래 선물 1분 막대 띠·머리 줄 선물 가격은 그대로 */}
+              {SHOW_FUT_LINE && (() => {
                 if (futPts.length < 2) return null;
                 const fm = new Map(futPts.map(p => [p.t, p.v]));
                 const pts = ms.map((m, i) => ({ i, v: i < pn ? undefined : fm.get(m.t) })).filter((p): p is { i: number; v: number } => p.v != null && p.v > 0);
@@ -1185,6 +1206,11 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
                 <path d={progLine.map((v, i) => v == null ? "" : `${progLine.slice(0, i).some(x => x != null) ? "L" : "M"} ${xOf(i)} ${mid - (v / mxProg) * (mid - PAD)}`).join(" ")}
                       fill="none" stroke="#7c3aed" strokeWidth={1.2} strokeDasharray="2 2" vectorEffect="non-scaling-stroke" />
               )}
+              {/* 외국인 누적(토스 잠정치) — 초록 점선, 축 따로 */}
+              {invLine.some(v => v != null) && (
+                <path d={invLine.map((v, i) => v == null ? "" : `${invLine.slice(0, i).some(x => x != null) ? "L" : "M"} ${xOf(i)} ${mid - (v / mxInv) * (mid - PAD)}`).join(" ")}
+                      fill="none" stroke="#059669" strokeWidth={1.3} strokeDasharray="4 2" vectorEffect="non-scaling-stroke" />
+              )}
 
             </svg>
             {/* 시각 글자 — svg 는 칸 크기로 늘어나(preserveAspectRatio none) 글자가 찌그러진다 → HTML 로(팝업에서 크게 깨졌다) */}
@@ -1208,6 +1234,15 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
                 <span className="absolute pointer-events-none text-[10.5px] font-bold bg-violet-100 text-violet-700 border border-violet-300 px-1 py-px rounded-sm whitespace-nowrap tabular-nums"
                       style={{ left: `${lx}%`, top: `${endTop.prog ?? ly}%`, transform: "translate(6px, -50%)" }}>프로그램<EndNum won={(prog?.[prog.length - 1]?.v ?? 0) * 1e8} /></span>
               </>);
+            })()}
+            {/* 외국인 끝값 — 초록 */}
+            {(() => {
+              const li = invLine.length - 1 - [...invLine].reverse().findIndex(v => v != null);
+              if (li < 0 || li >= invLine.length || invLine[li] == null || invLast == null) return null;
+              const lx = (xOf(li) / W) * 100, ly = ((mid - (invLine[li]! / mxInv) * (mid - PAD)) / H) * 100;
+              return <span className="absolute pointer-events-none text-[10.5px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 px-1 py-px rounded-sm whitespace-nowrap tabular-nums"
+                           title={`외국인 오늘 누적 순매수(토스 KRX 잠정치) — 켠 뒤부터 1분마다 쌓은 기록 ${invTape?.length ?? 0}점(${invTape?.[0]?.t ?? ""}부터)`}
+                           style={{ left: `${lx}%`, top: `${endTop.inv ?? ly}%`, transform: "translate(6px, -50%)" }}>외국인<EndNum won={invLast * 1e8} /></span>;
             })()}
             {/* 장 구간 세로선 이름 — 아래 끝 */}
             {dayCut != null && base && base > 0 && baseNear && (() => {
@@ -1383,8 +1418,9 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, price,
         <span><i className="inline-block w-2 h-2 bg-rose-200 mr-0.5" /><i className="inline-block w-2 h-2 bg-blue-200 mr-0.5" />가격(전일 종가 위 <span className="text-rose-600">빨강</span>·아래 <span className="text-blue-600">파랑</span>)</span>
         {kospi && kospi.length > 1 && <span><i className="inline-block w-3 h-0.5 bg-violet-400 mr-0.5 align-middle" /><span className="text-violet-500">배경 코스피(선)</span></span>}
         <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dotted border-orange-600" /><span className="text-orange-600">체결(켠 뒤 누적, 축 따로)</span></span>
-        {futPts.length > 1 && <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dashed border-emerald-600" /><span className="text-emerald-600">선물 근월물(축 따로, 한투)</span></span>}
+        {SHOW_FUT_LINE && futPts.length > 1 && <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dashed border-emerald-600" /><span className="text-emerald-600">선물 근월물(축 따로, 한투)</span></span>}
         {Object.values(futMin).some(x => x.est) && <span className="text-gray-400">선물 막대 연한 분 = 앱 켜기 전(1분봉 거래량, 오르면 매수·내리면 매도로 추정)</span>}
+        {invTape && invTape.length > 0 && <span title="토스는 오늘 누적 하나만 줘서, 켠 뒤부터 1분마다 받아 쌓는다(새로고침해도 오늘 것은 남음)"><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dashed border-emerald-600" /><span className="text-emerald-700">외국인 누적(축 따로, 토스 잠정치 · {invTape[0].t}부터 쌓음)</span></span>}
         {prog && prog.length > 0 && <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dotted border-violet-600" /><span className="text-violet-700">프로그램 누적(축 따로, 한투)</span></span>}
         {/* 프로그램 기록 상태 — 멈추면 이유(사용자 2026-11-24 "프로그램 거래는 없어?" — 09:31 에 조용히 멈춰 있었다) */}
         {code && (() => {

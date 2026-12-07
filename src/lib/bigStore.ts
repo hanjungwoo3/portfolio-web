@@ -8,7 +8,7 @@ import Dexie, { type Table } from "dexie";
 import { lsSet } from "./lsGuard";
 
 /** 이리로 옮기는 키 */
-export const BIG_KEY = /^(semi_tickflow_|semi_futflow_|us_tickflow_|prog_kis_|k200_oi_intraday|k200_frgn_kis)/;
+export const BIG_KEY = /^(semi_tickflow_|semi_futflow_|us_tickflow_|prog_kis_|inv_tape_|k200_oi_intraday|k200_frgn_kis)/;
 
 class BigDB extends Dexie {
   kv!: Table<{ k: string; v: string }, string>;
