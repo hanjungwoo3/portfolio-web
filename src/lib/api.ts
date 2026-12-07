@@ -6526,7 +6526,10 @@ export interface OptionSummary {
   maxCallOi?: number; maxPutOi?: number; // 미결제가 가장 많은 행사가(콜=위 저항·풋=아래 지지로 흔히 본다)
   range: [number, number];     // 받은 행사가 범위
   time: string;
+  strikes?: OptStrike[];       // 행사가별 미결제·증감(사용자 2026-12-07 "행사가를 얼마로 풋/콜을 샀는지" — 누가 샀는지는 출처 없음)
 }
+/** 행사가 하나 — k 행사가, 미결제(계약)와 전일 대비 증감 */
+export interface OptStrike { k: number; callOi: number; putOi: number; callChg: number; putChg: number }
 // 근월물 옵션 — 행사가가 위에서부터(높은 값 먼저) 10개씩 페이지로 온다(343개 = 35쪽).
 //   지금 가격 근처 3쪽(약 ±37pt)만 받는다 — 1분마다 3~4콜.
 export async function fetchKospi200OptionSummary(underlying: number): Promise<OptionSummary | null> {
@@ -6552,6 +6555,7 @@ export async function fetchKospi200OptionSummary(underlying: number): Promise<Op
   const n = (v: unknown) => Number(v) || 0;
   let callVol = 0, putVol = 0, callOi = 0, putOi = 0, callPre = 0, putPre = 0, lo = Infinity, hi = 0, time = "";
   let maxC = { k: 0, oi: -1 }, maxP = { k: 0, oi: -1 };
+  const strikes: OptStrike[] = [];
   for (const pg of pages) for (const r of pg?.data ?? []) {
     const c = r.call?.[0], p = r.put?.[0];
     const k = n(c?.stkprice ?? p?.stkprice);
@@ -6560,6 +6564,7 @@ export async function fetchKospi200OptionSummary(underlying: number): Promise<Op
     const co = n(c?.option_trader?.mivol), po = n(p?.option_trader?.mivol);
     callVol += n(c?.option_trader?.volume); putVol += n(p?.option_trader?.volume);
     callOi += co; putOi += po; callPre += n(c?.premivol); putPre += n(p?.premivol);
+    strikes.push({ k, callOi: co, putOi: po, callChg: co - n(c?.premivol), putChg: po - n(p?.premivol) });
     if (co > maxC.oi) maxC = { k, oi: co };
     if (po > maxP.oi) maxP = { k, oi: po };
     const tt = c?.option_trader?.chetime ?? "";
@@ -6569,7 +6574,7 @@ export async function fetchKospi200OptionSummary(underlying: number): Promise<Op
   return {
     month, atm: top - idx * step, callVol, putVol, callOi, putOi, callOiChg: callOi - callPre, putOiChg: putOi - putPre,
     maxCallOi: maxC.oi > 0 ? maxC.k : undefined, maxPutOi: maxP.oi > 0 ? maxP.k : undefined,
-    range: [lo, hi], time: hkTime(time),
+    range: [lo, hi], time: hkTime(time), strikes: strikes.sort((a, b) => b.k - a.k),
   };
 }
 

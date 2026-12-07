@@ -5,7 +5,7 @@
 //   근월물 = 만기(그 달 둘째 목요일)가 오늘 이후인 가장 가까운 달. 시장 분류 JF(주식선물).
 //   현재가 FHMIF10000000(inquire-price) · 분봉 FHKIF03020200(inquire-time-fuopchartprice), 공식 예제 examples_llm/domestic_futureoption.
 import { kisGet, isKisLinkOn } from "./broker";
-import type { DaySeries, MarkX } from "./api";
+import type { DaySeries, MarkX, OptStrike } from "./api";
 
 // 종목코드 → 주식선물 기초자산 2자리 — 한투 종목마스터(fo_stk_code_mts.mst, 2026-11-02 받음) 근월물 행에서. 201종목.
 //   신규 편입·제외가 생기면 마스터를 다시 받아 갱신(코드 2자리는 종목마다 고정).
@@ -152,7 +152,7 @@ export async function fetchKisViToday(stockCode: string): Promise<KisViEvent[]> 
 //   필드 이름이 문서에 없어 행사가·거래량·미결제·미결제 증감을 키 꼴로 찾는다.
 export interface KisOptionSummary {
   month: string; atm?: number; callVol: number; putVol: number; callOi: number; putOi: number; callOiChg: number; putOiChg: number;
-  maxCallOi?: number; maxPutOi?: number; range: [number, number]; time: string; src: "한투";
+  maxCallOi?: number; maxPutOi?: number; range: [number, number]; time: string; src: "한투"; strikes?: OptStrike[];
 }
 export async function fetchKisKospi200Options(): Promise<KisOptionSummary | null> {
   const todayKst = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
@@ -166,6 +166,7 @@ export async function fetchKisKospi200Options(): Promise<KisOptionSummary | null
   const val = (r: Record<string, string>, re: RegExp) => { const k = Object.keys(r).find(x => re.test(x)); return k ? num(r[k]) : NaN; };
   const sum = (rows: Record<string, string>[]) => {
     let vol = 0, oi = 0, chg = 0, max = { k: 0, oi: -1 }, lo = Infinity, hi = 0;
+    const by = new Map<number, { oi: number; chg: number }>();
     for (const r of rows) {
       const k = val(r, /^acpr$|optn_acpr|stck_acpr|acpr/i);
       const o = val(r, /otst_stpl_qty$|hts_otst_stpl_qty/i), c = val(r, /otst_stpl_qty_icdc/i), v = val(r, /acml_vol/i);
@@ -174,8 +175,9 @@ export async function fetchKisKospi200Options(): Promise<KisOptionSummary | null
       if (v > 0) vol += v;
       if (o > 0) { oi += o; if (o > max.oi) max = { k, oi: o }; }
       if (Number.isFinite(c)) chg += c;
+      by.set(k, { oi: o > 0 ? o : 0, chg: Number.isFinite(c) ? c : 0 });
     }
-    return { vol, oi, chg, max: max.oi > 0 ? max.k : undefined, lo, hi };
+    return { vol, oi, chg, max: max.oi > 0 ? max.k : undefined, lo, hi, by };
   };
   const c = sum(body.output1 ?? []), p = sum(body.output2 ?? []);
   if (!(c.oi + p.oi > 0)) return null;
@@ -183,6 +185,8 @@ export async function fetchKisKospi200Options(): Promise<KisOptionSummary | null
   return {
     month: exp.replace(/-/g, ""), callVol: c.vol, putVol: p.vol, callOi: c.oi, putOi: p.oi, callOiChg: c.chg, putOiChg: p.chg,
     maxCallOi: c.max, maxPutOi: p.max, range: [Math.min(c.lo, p.lo), Math.max(c.hi, p.hi)], time: `${k.slice(11, 16)}:00`, src: "한투",
+    strikes: [...new Set([...c.by.keys(), ...p.by.keys()])].sort((a, b) => b - a).map(x => ({
+      k: x, callOi: c.by.get(x)?.oi ?? 0, putOi: p.by.get(x)?.oi ?? 0, callChg: c.by.get(x)?.chg ?? 0, putChg: p.by.get(x)?.chg ?? 0 })),
   };
 }
 
@@ -209,4 +213,38 @@ export async function fetchKisK200FutInvestor(): Promise<KisFutInvestor | null> 
     } catch { /* 다음 후보 */ }
   }
   return null;
+}
+
+// ─── 코스피200 콜·풋옵션 외국인 순매수 — 같은 '시장별 투자자매매동향(시세)' FHPTJ04030000 에 옵션 업종 코드(사용자 2026-12-07 "외국인 풋/콜")
+//   공식 문서 시장구분: 선물·콜옵션·풋옵션 = K2I, 업종구분 콜 OC01·풋 OP01(추정 — 실측 전). 조회 시점 누적 하나만 준다.
+//   엉뚱한 코드면 선물·주식 값을 그대로 돌려줄 수 있어 → 콜·풋 응답이 서로 다르고 선물 응답과도 다를 때만 인정한다.
+export interface KisOptSide { qty: number; amtEok: number; mkt: string }
+export interface KisOptInvestor { call?: KisOptSide; put?: KisOptSide; tried: string[] }
+const OPT_CANDIDATES: { call: [string, string]; put: [string, string] }[] = [
+  { call: ["K2I", "OC01"], put: ["K2I", "OP01"] },
+  { call: ["K2I", "C001"], put: ["K2I", "P001"] },
+  { call: ["999", "OC01"], put: ["999", "OP01"] },
+];
+export async function fetchKisK200OptInvestor(): Promise<KisOptInvestor> {
+  const tried: string[] = [];
+  const ask = async ([a, b]: [string, string]) => {
+    try {
+      const { body } = await kisGet<{ rt_cd?: string; msg1?: string; output?: Record<string, string>[] | Record<string, string> }>(
+        "/uapi/domestic-stock/v1/quotations/inquire-investor-time-by-market", "FHPTJ04030000", { FID_INPUT_ISCD: a, FID_INPUT_ISCD_2: b });
+      const row = Array.isArray(body.output) ? body.output[0] : body.output;
+      const sell = num(row?.frgn_seln_vol), qty = num(row?.frgn_ntby_qty), amt = num(row?.frgn_ntby_tr_pbmn);
+      tried.push(`${a}|${b}:${row ? `매도${sell}·순${qty}·${amt}` : (body.msg1 ?? "빈 응답")}`);
+      if (!row || !(sell > 0) || !Number.isFinite(qty)) return null;
+      return { qty, amtEok: Number.isFinite(amt) ? amt / 100 : NaN, mkt: `${a}|${b}`, sell };   // 거래대금 백만원 → 억원(추정 — HTS 와 맞춰 확인)
+    } catch (e) { tried.push(`${a}|${b}:오류 ${String(e).slice(0, 40)}`); return null; }
+  };
+  const fut = await ask(["K2I", "F001"]);
+  for (const c of OPT_CANDIDATES) {
+    const call = await ask(c.call), put = await ask(c.put);
+    if (!call || !put) continue;
+    if (call.sell === put.sell) continue;                         // 둘이 같으면 업종 코드를 무시한 것
+    if (fut && (call.sell === fut.sell || put.sell === fut.sell)) continue;   // 선물 값이 그대로 온 것
+    return { call, put, tried };
+  }
+  return { tried };
 }

@@ -12,7 +12,7 @@ import { usRegExtOf, comboPct } from "../lib/avgMarket";
 import { US_SEMI_MORE, KR_SEMI_CHIPS } from "../lib/usTickFlow";
 import { openForeignStockInfo } from "../lib/foreignInfo";
 import { fmtEok } from "../lib/eokFmt";
-import { fetchKisFutQuote, fetchKisFutDay, hasStockFutures, kisFutAvailable, fetchKisViToday, fetchKisKospi200Options, fetchKisInvestorEstimate, type KisOptionSummary } from "../lib/kisFutures";
+import { fetchKisFutQuote, fetchKisFutDay, hasStockFutures, kisFutAvailable, fetchKisViToday, fetchKisKospi200Options, fetchKisInvestorEstimate, fetchKisK200OptInvestor, type KisOptionSummary, type KisOptInvestor } from "../lib/kisFutures";
 import { ForeignFuturesPanel } from "./ForeignFuturesPanel";
 import { MarketPressureCard } from "./MarketPressureCard";
 import { loadProgTape, loadProgTapePrev, progStatus, PROG_CODES, TAPE_EVENT, type ProgPt } from "../lib/futuresTape";
@@ -183,6 +183,11 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
   //   지금 지수가 그 범위 밖이면 등가격 근처가 통째로 빠진 것 → 풋/콜 0·최대 행사가 1595 같은 엉터리가 나왔다. 그땐 한경으로
   const kisOk = !!kisOpt && ks200 > 0 && ks200 >= kisOpt.range[0] && ks200 <= kisOpt.range[1];
   const opt = kisOk ? kisOpt : hkOpt;
+  // 외국인 콜·풋 순매수(한투, 앱 전용) — 옵션 코드가 통하는지 먼저 확인(사용자 2026-12-07 "외국인 풋/콜")
+  const { data: kisOptInv } = useQuery({
+    queryKey: ["kis-opt-investor"], queryFn: fetchKisK200OptInvestor,
+    enabled: kisFutAvailable(), refetchInterval: 60_000, staleTime: 30_000, retry: 0,
+  });
   const { data: perps } = useQuery({
     queryKey: ["hl-xyz-perps"], queryFn: fetchHlXyzPerps, refetchInterval: useAdaptiveRefreshMs(15_000), staleTime: 5_000,
   });
@@ -619,7 +624,7 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
         {/* 옵션·종목 수급은 한 칸에 세로로 — 남는 폭을 수급 그래프 세 칸에(사용자 요청 2026-10-23) */}
         <div className="grid grid-rows-[auto_1fr] gap-1.5 min-h-0">   {/* 위 = 옵션, 아래 = 시장 공통 신호(사용자 2026-11-04) */}
         {/* 종목 수급 표는 뺐다(사용자 2026-11-04 "삭제") */}
-        <OptionBox opt={opt} vk={vk} dim={!weekday} />   {/* 장 마감 뒤에도 흐리지 않는다 — 주말만(사용자 2026-11-11 "여기도 흐림 안 되게") */}
+        <OptionBox opt={opt} vk={vk} dim={!weekday} frgn={kisOptInv} px={ks200} />   {/* 장 마감 뒤에도 흐리지 않는다 — 주말만(사용자 2026-11-11 "여기도 흐림 안 되게") */}
         {sigBox("시장 신호", sig.filter(n => !n.code), "아직 없음 — 코스피 외국인·선물·옵션 신호가 여기에", false, "max-h-[300px]",
           mktSummary && (
             <div className="mb-1.5 px-2 py-1.5 rounded bg-gray-50 border border-gray-200 text-[12.5px] leading-snug" title="아래 신호들을 숫자 규칙으로 묶은 것(AI 아님) — 하락·상승 쪽 신호 수로 결론">
@@ -1710,7 +1715,42 @@ const OPTION_GUIDE: [string, string][] = [
   ["V-KOSPI", "옵션 가격으로 계산한 공포지수. 오르면 하락 보험 수요↑. 20↑ 경계 · 30↑ 공포."],
   ["한계", "근월물·현재가 ±37pt 행사가만 합산(주간 옵션 제외) · 누가 샀는지(외국인·개인)는 모른다."],
 ];
-function OptionBox({ opt, vk, dim: dimIn }: { opt?: Awaited<ReturnType<typeof fetchKospi200OptionSummary>> | KisOptionSummary; vk?: UsIndex; dim?: boolean }) {
+// 행사가별 미결제 증감 — 왼쪽 풋(파랑)·오른쪽 콜(빨강), 진한 막대 = 새 계약(+) · 옅은 막대 = 청산(−)
+//   누가 샀는지는 모른다(외국인 행사가별은 무료 출처 없음). 현재가 근처 13개만, 현재가 자리에 가로선(사용자 2026-12-07 "1")
+function StrikeBars({ rows: all, px }: { rows: { k: number; callOi: number; putOi: number; callChg: number; putChg: number }[]; px?: number }) {
+  const N = 13;
+  const at = px && px > 0 ? all.reduce((bi, r, i) => (Math.abs(r.k - px) < Math.abs(all[bi].k - px) ? i : bi), 0) : Math.floor(all.length / 2);
+  const s0 = Math.max(0, Math.min(all.length - N, at - Math.floor(N / 2)));
+  const rows = all.slice(s0, s0 + N);
+  const max = Math.max(1, ...rows.flatMap(r => [Math.abs(r.callChg), Math.abs(r.putChg)]));
+  const w = (v: number) => `${Math.max(Math.abs(v) / max * 100, v ? 2 : 0)}%`;
+  const n = (v: number) => (v === 0 ? "" : `${v > 0 ? "+" : ""}${v.toLocaleString()}`);
+  // 현재가가 어느 두 행사가 사이인지(행은 높은 값 → 낮은 값)
+  const pxAfter = px && px > 0 ? rows.findIndex(r => r.k < px) : -1;
+  return (
+    <div className="mt-1.5 border-t border-gray-100 pt-1 text-[10px] tabular-nums">
+      <div className="grid grid-cols-[3.6em_1fr_3.2em_1fr_3.6em] text-gray-400 mb-0.5"><span className="col-span-2 text-blue-500">◀ 풋 미결제 증감</span><span className="text-center">행사가</span><span className="col-span-2 text-right text-rose-500">콜 증감 ▶</span></div>
+      {rows.map((r, i) => (
+        <div key={r.k}>
+          {i === pxAfter && <div className="flex items-center gap-1 h-[11px] text-[9px] text-amber-600"><span className="flex-1 border-t border-dashed border-amber-500" />현재 {px!.toFixed(1)}<span className="flex-1 border-t border-dashed border-amber-500" /></div>}
+          <div className="grid grid-cols-[3.6em_1fr_3.2em_1fr_3.6em] items-center h-[13px]" title={`${r.k} — 콜 미결제 ${r.callOi.toLocaleString()}(${n(r.callChg) || "0"}) · 풋 ${r.putOi.toLocaleString()}(${n(r.putChg) || "0"})`}>
+            <span className={`text-left ${r.putChg >= 0 ? "text-blue-600" : "text-gray-400"}`}>{n(r.putChg)}</span>
+            <div className="relative h-[9px]">
+              <div className={`absolute right-0 h-full rounded-l-sm ${r.putChg >= 0 ? "bg-blue-500" : "bg-blue-200"}`} style={{ width: w(r.putChg) }} />
+            </div>
+            <span className="text-center text-gray-700">{r.k}</span>
+            <div className="relative h-[9px]">
+              <div className={`absolute left-0 h-full rounded-r-sm ${r.callChg >= 0 ? "bg-rose-500" : "bg-rose-200"}`} style={{ width: w(r.callChg) }} />
+            </div>
+            <span className={`text-right ${r.callChg >= 0 ? "text-rose-600" : "text-gray-400"}`}>{n(r.callChg)}</span>
+          </div>
+        </div>
+      ))}
+      <div className="text-gray-400 mt-0.5">진한 막대 = 새 계약 · 옅은 막대 = 청산 · 누가 샀는지는 출처 없음</div>
+    </div>
+  );
+}
+function OptionBox({ opt, vk, dim: dimIn, frgn, px }: { opt?: Awaited<ReturnType<typeof fetchKospi200OptionSummary>> | KisOptionSummary; vk?: UsIndex; dim?: boolean; frgn?: KisOptInvestor; px?: number }) {
   const dim = dimIn && getDimSleepingEnabled();   // 설정 "장 마감 시 종목 흐리게" 를 따른다(사용자 지적 2026-10-23)
   const [guide, setGuide] = useState(false);
   const pcr = opt && opt.callVol > 0 ? opt.putVol / opt.callVol : undefined;
@@ -1734,9 +1774,16 @@ function OptionBox({ opt, vk, dim: dimIn }: { opt?: Awaited<ReturnType<typeof fe
           <span className="text-gray-500">풋 미결제 증감</span><b className={up(opt.putOiChg)}>{eok(opt.putOiChg)}{tag(opt.putOiChg > 0 ? "하락 대비 새 계약" : opt.putOiChg < 0 ? "하락 대비 청산" : "")}</b>
           <span className="text-gray-500">콜 미결제 최대</span><b className="text-gray-800">{opt.maxCallOi ?? "-"}{tag("위 저항")}</b>
           <span className="text-gray-500">풋 미결제 최대</span><b className="text-gray-800">{opt.maxPutOi ?? "-"}{tag("아래 지지")}</b>
+          {frgn && (frgn.call && frgn.put ? <>
+            <span className="text-gray-500">외국인 콜</span><b className={up(frgn.call.amtEok)} title={`한투 ${frgn.call.mkt} · 순매수 ${frgn.call.qty.toLocaleString()}계약`}>{Number.isFinite(frgn.call.amtEok) ? `${sgn(frgn.call.amtEok, 0)}억` : "-"}{tag(`${frgn.call.qty.toLocaleString()}계약`)}</b>
+            <span className="text-gray-500">외국인 풋</span><b className={up(frgn.put.amtEok)} title={`한투 ${frgn.put.mkt} · 순매수 ${frgn.put.qty.toLocaleString()}계약`}>{Number.isFinite(frgn.put.amtEok) ? `${sgn(frgn.put.amtEok, 0)}억` : "-"}{tag(`${frgn.put.qty.toLocaleString()}계약`)}</b>
+          </> : <>
+            <span className="text-gray-500">외국인 콜·풋</span><span className="text-[10px] text-gray-400 break-all" title={frgn.tried.join("\n")}>한투 옵션 코드 못 찾음 · {frgn.tried.join(" / ")}</span>
+          </>)}
           <span className="text-gray-500">V-KOSPI</span><b className={vk ? up(vk.pct) : "text-gray-300"}>{vk ? `${vk.price.toFixed(2)} (${sgn(vk.pct)}%)` : "-"}{vk ? tag(vk.price >= 30 ? "공포" : vk.price >= 20 ? "경계" : "안정") : null}</b>
         </div>
       )}
+      {opt?.strikes?.length ? <StrikeBars rows={opt.strikes} px={px} /> : null}
       {opt && <div className="mt-auto text-[10px] text-gray-400 truncate">행사가 {opt.range[0]}~{opt.range[1]} 합계{"src" in opt ? "(근월물 전체 · 한국투자)" : "(현재가 근처)"}</div>}
       {guide && (
         <div className="absolute inset-x-0 top-7 bottom-0 z-10 bg-white rounded-b-lg px-2 pb-2 overflow-auto text-[11px] leading-snug border-t">
