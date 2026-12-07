@@ -12,7 +12,7 @@ import { usRegExtOf, comboPct } from "../lib/avgMarket";
 import { US_SEMI_MORE, KR_SEMI_CHIPS } from "../lib/usTickFlow";
 import { openForeignStockInfo } from "../lib/foreignInfo";
 import { fmtEok } from "../lib/eokFmt";
-import { fetchKisFutQuote, fetchKisFutDay, hasStockFutures, kisFutAvailable, fetchKisViToday, fetchKisKospi200Options, type KisOptionSummary } from "../lib/kisFutures";
+import { fetchKisFutQuote, fetchKisFutDay, hasStockFutures, kisFutAvailable, fetchKisViToday, fetchKisKospi200Options, fetchKisInvestorEstimate, type KisOptionSummary } from "../lib/kisFutures";
 import { ForeignFuturesPanel } from "./ForeignFuturesPanel";
 import { MarketPressureCard } from "./MarketPressureCard";
 import { loadProgTape, loadProgTapePrev, progStatus, PROG_CODES, TAPE_EVENT, type ProgPt } from "../lib/futuresTape";
@@ -937,9 +937,20 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, invTap
   const mxProg = Math.max(1, ...progLine.map(v => Math.abs(v ?? 0)));
   // 외국인 누적 순매수(토스 KRX 잠정치, 억원) — 오늘 장 시작부터의 누적 그대로(0 = 장 시작). 켠 뒤부터 1분마다 쌓은 값(lib/invTape).
   //   축 따로(프로그램처럼) — 0선은 가운데. 기록 사이 분은 앞 값을 이어 계단으로(사용자 2026-12-07 "외국인 수급을 그래프에 시간별로")
-  const invAt = (t: string) => { if (!invTape?.length) return null; let v: number | null = null; for (const p of invTape) { if (p.t <= t) v = p.f; else break; } return v; };
-  const invLine = invTape?.length ? ms.map((m, i) => (i < pn ? null : invAt(m.t))) : [];
-  const invLast = invTape?.length ? invTape[invTape.length - 1].f : null;
+  // 켜기 전 시간 채우기 — 한투 장중 추정(증권사 가집계 누계, 외국인 1~4차 = 09:30·11:20·13:20·14:30, 앱 전용). 같은 자료를 종목정보 창 '장중 추정' 도 쓴다(쿼리키 같음).
+  //   쌓은 기록(invTape)이 시작되기 전 시각만 끼운다 — 그 뒤는 토스 잠정치(사용자 2026-12-07 "한투 api 확인해보기로 한거")
+  const kisEst = useQuery({ queryKey: ["kis-inv-est", code], queryFn: () => fetchKisInvestorEstimate(code!), enabled: !!code && isKisLinkOn(), refetchInterval: 5 * 60_000, staleTime: 2 * 60_000, retry: 1 });
+  const EST_T = ["09:30", "11:20", "13:20", "14:30"];
+  const pxNow = price ?? ms[ms.length - 1]?.close ?? 0;
+  const tapeStart = invTape?.[0]?.t ?? "99:99";
+  const estPts: InvPt[] = (kisEst.data ?? []).flatMap((r, k) => {
+    const t = EST_T[(Number(r.seq) || k + 1) - 1];
+    return t && r.frgn != null && pxNow > 0 && t < tapeStart ? [{ t, f: (r.frgn * pxNow) / 1e8, i: ((r.orgn ?? 0) * pxNow) / 1e8 }] : [];
+  });
+  const invAll: InvPt[] = [...estPts, ...(invTape ?? [])];
+  const invAt = (t: string) => { if (!invAll.length) return null; let v: number | null = null; for (const p of invAll) { if (p.t <= t) v = p.f; else break; } return v; };
+  const invLine = invAll.length ? ms.map((m, i) => (i < pn ? null : invAt(m.t))) : [];
+  const invLast = invAll.length ? invAll[invAll.length - 1].f : null;
   const mxInv = Math.max(1, ...invLine.map(v => Math.abs(v ?? 0)));
   const prices = ms.map(m => m.close);
   // 가격 축은 최소 ±0.2% 폭 — 켠 직후 한 호가(0.1%)만 움직여도 위아래 끝까지 그어져 세로선처럼 보였다
@@ -981,14 +992,17 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, invTap
     const ro = new ResizeObserver(() => setPlotH(el.clientHeight)); ro.observe(el); setPlotH(el.clientHeight);
     return () => ro.disconnect();
   }, [ms.length > 0]);
+  // 이름표 값 자리 — 마우스가 그래프 위에 있으면 그 분, 아니면 마지막 분(사용자 2026-12-07 "hover 시 현재가·프로그램 등은 마우스 위치 값을")
+  const vi = hov && hov.i < ms.length ? hov.i : ms.length - 1;
+  const lastAt = (arr: (number | null)[], i: number) => { for (let k = Math.min(i, arr.length - 1); k >= 0; k--) if (arr[k] != null) return k; return -1; };   // 그 분 또는 그 앞 마지막 값(프로그램은 늦게 온다)
   const endTop = (() => {
     const out: Record<"price" | "cum" | "prog" | "inv", number | null> = { price: null, cum: null, prog: null, inv: null };
     const want: { k: keyof typeof out; y: number }[] = [];
-    if (prices.length) want.push({ k: "price", y: ((PAD + (1 - (prices[prices.length - 1] - pMin) / pR) * (H - PAD * 2)) / H) * 100 });
-    if (cum.length) want.push({ k: "cum", y: (((H / 2) - (cum[cum.length - 1] / mxCum) * ((H / 2) - PAD)) / H) * 100 });
-    const pl = [...progLine].reverse().find(v => v != null);
+    if (prices.length) want.push({ k: "price", y: ((PAD + (1 - (prices[vi] - pMin) / pR) * (H - PAD * 2)) / H) * 100 });
+    if (cum.length) want.push({ k: "cum", y: (((H / 2) - (cum[vi] / mxCum) * ((H / 2) - PAD)) / H) * 100 });
+    const plI = lastAt(progLine, vi), pl = plI >= 0 ? progLine[plI] : null;
     if (pl != null) want.push({ k: "prog", y: (((H / 2) - (pl / mxProg) * ((H / 2) - PAD)) / H) * 100 });
-    const il = [...invLine].reverse().find(v => v != null);
+    const ilI = lastAt(invLine, vi), il = ilI >= 0 ? invLine[ilI] : null;
     if (il != null) want.push({ k: "inv", y: (((H / 2) - (il / mxInv) * ((H / 2) - PAD)) / H) * 100 });
     const GAP = plotH > 0 ? Math.max(9, (22 / plotH) * 100) : 9;   // 이름표 높이 ~20px + 틈
     const LO = plotH > 0 ? Math.max(5, (12 / plotH) * 100) : 5, HI = 100 - LO - 2;
@@ -1219,8 +1233,9 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, invTap
             ) : null))}
             {/* 프로그램 끝값 — 보라 */}
             {(() => {
-              const li = progLine.length - 1 - [...progLine].reverse().findIndex(v => v != null);
-              if (li < 0 || li >= progLine.length || progLine[li] == null) return null;
+              const li = lastAt(progLine, vi);
+              if (li < 0 || progLine[li] == null) return null;
+              const progV = hov ? (progAt(ms[li].t) ?? 0) : (prog?.[prog.length - 1]?.v ?? 0);   // 억원 — 마우스 분이면 그때 누적
               const v = progLine[li]!, lx = (xOf(li) / W) * 100, ly = ((mid - (v / mxProg) * (mid - PAD)) / H) * 100;
               const cl = cum.length ? ((mid - (cum[cum.length - 1] / mxCum) * (mid - PAD)) / H) * 100 : -99;
               const dy = Math.abs(cl - ly) < 7 ? (ly < cl ? -7 : 7) : 0;   // 주황 누적 글자와 붙으면 벌린다
@@ -1232,17 +1247,18 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, invTap
                 {/* 점은 선 끝 그대로, 글자는 쌓인 자리(endTop) — 프로그램 값도 선 끝에(사용자 2026-11-04 "프로그램도 가격 있지 않아?") */}
                 {/* 동그라미 점은 뺐다(사용자 2026-11-05 "포인트 위치가 이상해") — 가격 글자처럼 네모, 바탕은 선 색(보라) */}
                 <span className="absolute pointer-events-none text-[10.5px] font-bold bg-violet-100 text-violet-700 border border-violet-300 px-1 py-px rounded-sm whitespace-nowrap tabular-nums"
-                      style={{ left: `${lx}%`, top: `${endTop.prog ?? ly}%`, transform: "translate(6px, -50%)" }}>프로그램<EndNum won={(prog?.[prog.length - 1]?.v ?? 0) * 1e8} /></span>
+                      style={{ left: `${lx}%`, top: `${endTop.prog ?? ly}%`, transform: "translate(6px, -50%)" }}>프로그램<EndNum won={progV * 1e8} /></span>
               </>);
             })()}
             {/* 외국인 끝값 — 초록 */}
             {(() => {
-              const li = invLine.length - 1 - [...invLine].reverse().findIndex(v => v != null);
-              if (li < 0 || li >= invLine.length || invLine[li] == null || invLast == null) return null;
+              const li = lastAt(invLine, vi);
+              if (li < 0 || invLine[li] == null || invLast == null) return null;
+              const invV = hov ? invLine[li]! : invLast;
               const lx = (xOf(li) / W) * 100, ly = ((mid - (invLine[li]! / mxInv) * (mid - PAD)) / H) * 100;
               return <span className="absolute pointer-events-none text-[10.5px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 px-1 py-px rounded-sm whitespace-nowrap tabular-nums"
-                           title={`외국인 오늘 누적 순매수(토스 KRX 잠정치) — 켠 뒤부터 1분마다 쌓은 기록 ${invTape?.length ?? 0}점(${invTape?.[0]?.t ?? ""}부터)`}
-                           style={{ left: `${lx}%`, top: `${endTop.inv ?? ly}%`, transform: "translate(6px, -50%)" }}>외국인<EndNum won={invLast * 1e8} /></span>;
+                           title={`외국인 오늘 누적 순매수(토스 KRX 잠정치) — 켠 뒤부터 1분마다 쌓은 기록 ${invTape?.length ?? 0}점(${invTape?.[0]?.t ?? ""}부터)${estPts.length ? ` · 그 전은 한투 장중 추정 ${estPts.map(p => p.t).join("·")}` : ""}`}
+                           style={{ left: `${lx}%`, top: `${endTop.inv ?? ly}%`, transform: "translate(6px, -50%)" }}>외국인<EndNum won={invV * 1e8} /></span>;
             })()}
             {/* 장 구간 세로선 이름 — 아래 끝 */}
             {dayCut != null && base && base > 0 && baseNear && (() => {
@@ -1267,11 +1283,12 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, invTap
               const yp = (p: number) => ((PAD + (1 - (p - pMin) / pR) * (H - PAD * 2)) / H) * 100;
               // 화면에 보이는 분만(가로 범위 vr) — 없으면 전부
               const visI = prices.map((_, i) => i).filter(i => { const f = xOf(i) / W; return f >= vr[0] + 0.004 && f <= vr[1] - 0.001; /* 가장자리 바로 밖 점이 뽑혀 글자가 화면 밖에 그려졌다 — 안쪽으로 */ });
-              const vi = visI.length ? visI : prices.map((_, i) => i);
-              const hiI = vi.reduce((a, i) => (prices[i] > prices[a] ? i : a), vi[0]), loI = vi.reduce((a, i) => (prices[i] < prices[a] ? i : a), vi[0]);
-              const hi = prices[hiI], lo = prices[loI], last = prices[prices.length - 1];
+              const inV = visI.length ? visI : prices.map((_, i) => i);
+              const hiI = inV.reduce((a, i) => (prices[i] > prices[a] ? i : a), inV[0]), loI = inV.reduce((a, i) => (prices[i] < prices[a] ? i : a), inV[0]);
+              const hi = prices[hiI], lo = prices[loI];
               const lab = "absolute pointer-events-none text-[10px] tabular-nums px-0.5 rounded bg-white/80 whitespace-nowrap";
-              const lx = (xOf(prices.length - 1) / W) * 100;
+              const lx = (xOf(vi) / W) * 100;
+              const lastV = prices[vi];   // 이름표 값 — 마우스 분 또는 지금
               const pc = (p: number, b = base) => b && b > 0 ? ` ${p >= b ? "+" : ""}${((p / b - 1) * 100).toFixed(2)}%` : "";   // 어제 종가 대비(사용자 2026-11-04 "%등락율도 같이") — 어제 칸 봉은 그날 기준
 
               return (<>
@@ -1292,22 +1309,22 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, invTap
                   );
                 })}
                 {/* '현재가' 이름표 — 체결(주황)·프로그램(보라)과 같은 꼴, 바탕은 가격선 색(사용자 2026-11-05 "현재가, 체결, 프로그램") */}
-                <span className="absolute pointer-events-none text-[10.5px] font-bold bg-slate-100 text-slate-700 border border-slate-300 px-1 py-px rounded-sm whitespace-nowrap tabular-nums" style={{ left: `${lx}%`, top: `${endTop.price ?? 50}%`, transform: "translate(6px, -50%)" }}>현재가<span className={`ml-1 px-0.5 rounded-[2px] bg-white ${base && last > base ? "text-rose-600" : base && last < base ? "text-blue-600" : "text-slate-800"}`}>{last.toLocaleString()}원</span>
+                <span className="absolute pointer-events-none text-[10.5px] font-bold bg-slate-100 text-slate-700 border border-slate-300 px-1 py-px rounded-sm whitespace-nowrap tabular-nums" style={{ left: `${lx}%`, top: `${endTop.price ?? 50}%`, transform: "translate(6px, -50%)" }}>현재가<span className={`ml-1 px-0.5 rounded-[2px] bg-white ${base && lastV > base ? "text-rose-600" : base && lastV < base ? "text-blue-600" : "text-slate-800"}`}>{lastV.toLocaleString()}원</span>
                   {/* % 는 한 줄 아래 — 이름표 폭을 줄인다(사용자 2026-11-12) */}
-                  {pc(last) && <span className={`block text-right text-[10px] ${base && last > base ? "text-rose-600" : base && last < base ? "text-blue-600" : "text-slate-700"}`}>{pc(last).trim()}</span>}
+                  {pc(lastV) && <span className={`block text-right text-[10px] ${base && lastV > base ? "text-rose-600" : base && lastV < base ? "text-blue-600" : "text-slate-700"}`}>{pc(lastV).trim()}</span>}
                 </span>
               </>);
             })()}
             {/* 누적 끝값 — 막대(1분)와 축이 달라 선만으론 크기를 모른다. svg 가 늘어나므로 글자는 HTML 로 */}
             {cum.length > 0 && (() => {
-              const lx = (xOf(cum.length - 1) / W) * 100, ly0 = ((mid - (cum[cum.length - 1] / mxCum) * (mid - PAD)) / H) * 100;
+              const lx = (xOf(vi) / W) * 100, ly0 = ((mid - (cum[vi] / mxCum) * (mid - PAD)) / H) * 100;
               // 지금 가격 글자와 붙으면(세로 9% 안) 비켜 선다 — 위쪽이 넓으면 위로, 아니면 아래로(사용자 2026-11-04 "현재가가 겹치는데")
-              const lpC = prices.length ? Math.max(6, Math.min(90, ((PAD + (1 - (prices[prices.length - 1] - pMin) / pR) * (H - PAD * 2)) / H) * 100)) : -99;
+              const lpC = prices.length ? Math.max(6, Math.min(90, ((PAD + (1 - (prices[vi] - pMin) / pR) * (H - PAD * 2)) / H) * 100)) : -99;
               const ly = Math.abs(Math.max(4, Math.min(92, ly0)) - lpC) < 9 ? (lpC >= 50 ? lpC - 11 : lpC + 11) : ly0;
               return (
                 // 점 없이 네모, 바탕 = 선 색(주황) — 가격 글자와 같은 모양(사용자 2026-11-05)
                 <span className="absolute pointer-events-none text-[10.5px] font-bold bg-orange-100 text-orange-700 border border-orange-300 px-1 py-px rounded-sm whitespace-nowrap tabular-nums"
-                      style={{ left: `${lx}%`, top: `${endTop.cum ?? ly}%`, transform: "translate(6px, -50%)" }}>체결<EndNum won={cum[cum.length - 1]} /></span>
+                      style={{ left: `${lx}%`, top: `${endTop.cum ?? ly}%`, transform: "translate(6px, -50%)" }}>체결<EndNum won={cum[vi]} /></span>
               );
             })()}
           </div>
