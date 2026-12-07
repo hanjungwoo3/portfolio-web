@@ -184,10 +184,19 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
   const kisOk = !!kisOpt && ks200 > 0 && ks200 >= kisOpt.range[0] && ks200 <= kisOpt.range[1];
   const opt = kisOk ? kisOpt : hkOpt;
   // 외국인 콜·풋 순매수(한투, 앱 전용) — 옵션 코드가 통하는지 먼저 확인(사용자 2026-12-07 "외국인 풋/콜")
-  const { data: kisOptInv } = useQuery({
-    queryKey: ["kis-opt-investor"], queryFn: fetchKisK200OptInvestor,
+  //   받은 누적값을 1분마다 쌓아 시간별 선으로(lib/invTape 재사용: 코드 "K200OPT", f = 외국인 콜 억 · i = 외국인 풋 억)
+  //   옵션 정규장 08:45~15:45 동안만 기록(밤에 받은 마감값이 15:45 뒤 점으로 붙지 않게)
+  const { data: kisOptInv, dataUpdatedAt: optInvAt } = useQuery({
+    queryKey: ["kis-opt-investor"],
+    queryFn: async () => {
+      const r = await fetchKisK200OptInvestor();
+      const hm = new Date(Date.now() + 9 * 3600_000).toISOString().slice(11, 16);
+      if (r.call && r.put && hm >= "08:45" && hm <= "15:46" && Number.isFinite(r.call.amtEok) && Number.isFinite(r.put.amtEok)) recordInv(OPT_TAPE_CODE, r.call.amtEok, r.put.amtEok);
+      return r;
+    },
     enabled: kisFutAvailable(), refetchInterval: 60_000, staleTime: 30_000, retry: 0,
   });
+  const optTape = useMemo(() => readInvTape(OPT_TAPE_CODE), [optInvAt]);   // eslint-disable-line react-hooks/exhaustive-deps
   const { data: perps } = useQuery({
     queryKey: ["hl-xyz-perps"], queryFn: fetchHlXyzPerps, refetchInterval: useAdaptiveRefreshMs(15_000), staleTime: 5_000,
   });
@@ -624,7 +633,7 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
         {/* 옵션·종목 수급은 한 칸에 세로로 — 남는 폭을 수급 그래프 세 칸에(사용자 요청 2026-10-23) */}
         <div className="grid grid-rows-[auto_1fr] gap-1.5 min-h-0">   {/* 위 = 옵션, 아래 = 시장 공통 신호(사용자 2026-11-04) */}
         {/* 종목 수급 표는 뺐다(사용자 2026-11-04 "삭제") */}
-        <OptionBox opt={opt} vk={vk} dim={!weekday} frgn={kisOptInv} px={ks200} />   {/* 장 마감 뒤에도 흐리지 않는다 — 주말만(사용자 2026-11-11 "여기도 흐림 안 되게") */}
+        <OptionBox opt={opt} vk={vk} dim={!weekday} frgn={kisOptInv} px={ks200} tape={optTape} />   {/* 장 마감 뒤에도 흐리지 않는다 — 주말만(사용자 2026-11-11 "여기도 흐림 안 되게") */}
         {sigBox("시장 신호", sig.filter(n => !n.code), "아직 없음 — 코스피 외국인·선물·옵션 신호가 여기에", false, "max-h-[300px]",
           mktSummary && (
             <div className="mb-1.5 px-2 py-1.5 rounded bg-gray-50 border border-gray-200 text-[12.5px] leading-snug" title="아래 신호들을 숫자 규칙으로 묶은 것(AI 아님) — 하락·상승 쪽 신호 수로 결론">
@@ -1715,6 +1724,40 @@ const OPTION_GUIDE: [string, string][] = [
   ["V-KOSPI", "옵션 가격으로 계산한 공포지수. 오르면 하락 보험 수요↑. 20↑ 경계 · 30↑ 공포."],
   ["한계", "근월물·현재가 ±37pt 행사가만 합산(주간 옵션 제외) · 누가 샀는지(외국인·개인)는 모른다."],
 ];
+const OPT_TAPE_CODE = "K200OPT";
+// 외국인 콜·풋 누적 순매수(억) 시간별 — 앱이 켜진 동안 1분마다 쌓은 점(사용자 2026-12-07 "외국인 콜/풋 그래프")
+//   x = 08:45~15:45 고정, 빨강 = 콜 · 파랑 = 풋, 마우스 분의 값을 위에 표시
+function OptFrgnChart({ tape }: { tape: InvPt[] }) {
+  const [hov, setHov] = useState<number | null>(null);
+  const W = 300, H = 70, S = 8 * 60 + 45, E = 15 * 60 + 45;
+  const m = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const pts = tape.filter(p => m(p.t) >= S && m(p.t) <= E + 1);
+  const x = (t: string) => ((Math.min(E, m(t)) - S) / (E - S)) * W;
+  const vals = pts.flatMap(p => [p.f, p.i]);
+  const hi = Math.max(10, ...vals), lo = Math.min(-10, ...vals);
+  const y = (v: number) => 4 + ((hi - v) / (hi - lo)) * (H - 8);
+  const path = (k: "f" | "i") => pts.map((p, j) => `${j ? "L" : "M"}${x(p.t).toFixed(1)},${y(p[k]).toFixed(1)}`).join("");
+  const at = hov != null && pts.length ? pts.reduce((b, p) => (Math.abs(x(p.t) - hov) < Math.abs(x(b.t) - hov) ? p : b), pts[0]) : pts[pts.length - 1];
+  const fmt = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v).toLocaleString()}억`;
+  return (
+    <div className="h-full flex flex-col text-[10px] tabular-nums">
+      <div className="flex flex-wrap items-baseline gap-x-1.5 text-gray-400">
+        <span className="text-gray-600 font-medium">외국인 누적</span>
+        {at ? <><span>{at.t}</span><span className="text-rose-600">콜 {fmt(at.f)}</span><span className="text-blue-600">풋 {fmt(at.i)}</span></> : <span>앱이 켜진 동안 1분마다 쌓아요(장중 08:45~15:45)</span>}
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full flex-1 min-h-[90px] block"
+           onMouseMove={e => { const r = e.currentTarget.getBoundingClientRect(); setHov(((e.clientX - r.left) / r.width) * W); }} onMouseLeave={() => setHov(null)}>
+        <line x1={0} x2={W} y1={y(0)} y2={y(0)} stroke="#d1d5db" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+        {["09:00", "12:00", "15:00"].map(t => <line key={t} x1={x(t)} x2={x(t)} y1={0} y2={H} stroke="#f3f4f6" vectorEffect="non-scaling-stroke" />)}
+        {pts.length > 1 && <path d={path("f")} fill="none" stroke="#e11d48" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />}
+        {pts.length > 1 && <path d={path("i")} fill="none" stroke="#2563eb" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />}
+        {pts.length === 1 && <><circle cx={x(pts[0].t)} cy={y(pts[0].f)} r={2} fill="#e11d48" /><circle cx={x(pts[0].t)} cy={y(pts[0].i)} r={2} fill="#2563eb" /></>}
+        {hov != null && at && <line x1={x(at.t)} x2={x(at.t)} y1={0} y2={H} stroke="#9ca3af" vectorEffect="non-scaling-stroke" />}
+      </svg>
+      <div className="flex justify-between text-gray-400"><span>08:45</span><span>12:00</span><span>15:45</span></div>
+    </div>
+  );
+}
 // 행사가별 미결제 증감 — 왼쪽 풋(파랑)·오른쪽 콜(빨강), 진한 막대 = 새 계약(+) · 옅은 막대 = 청산(−)
 //   누가 샀는지는 모른다(외국인 행사가별은 무료 출처 없음). 현재가 근처 13개만, 현재가 자리에 가로선(사용자 2026-12-07 "1")
 function StrikeBars({ rows: all, px }: { rows: { k: number; callOi: number; putOi: number; callChg: number; putChg: number }[]; px?: number }) {
@@ -1750,7 +1793,7 @@ function StrikeBars({ rows: all, px }: { rows: { k: number; callOi: number; putO
     </div>
   );
 }
-function OptionBox({ opt, vk, dim: dimIn, frgn, px }: { opt?: Awaited<ReturnType<typeof fetchKospi200OptionSummary>> | KisOptionSummary; vk?: UsIndex; dim?: boolean; frgn?: KisOptInvestor; px?: number }) {
+function OptionBox({ opt, vk, dim: dimIn, frgn, px, tape }: { opt?: Awaited<ReturnType<typeof fetchKospi200OptionSummary>> | KisOptionSummary; vk?: UsIndex; dim?: boolean; frgn?: KisOptInvestor; px?: number; tape?: InvPt[] }) {
   const dim = dimIn && getDimSleepingEnabled();   // 설정 "장 마감 시 종목 흐리게" 를 따른다(사용자 지적 2026-10-23)
   const [guide, setGuide] = useState(false);
   const pcr = opt && opt.callVol > 0 ? opt.putVol / opt.callVol : undefined;
@@ -1767,7 +1810,9 @@ function OptionBox({ opt, vk, dim: dimIn, frgn, px }: { opt?: Awaited<ReturnType
         </button>
       </div>
       {!opt ? <div className="flex-1 flex items-center justify-center text-gray-400">불러오는 중…</div> : (
-        <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 mt-1 text-[11.5px]">
+        // 왼쪽 = 숫자 표 · 오른쪽 = 외국인 콜·풋 그래프(사용자 2026-12-07 "좌우로 — 오른쪽이 비는데"). 좁은 화면은 아래로
+        <div className="flex flex-wrap gap-x-3 mt-1">
+        <div className="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 text-[11.5px] shrink-0">
           <span className="text-gray-500">풋/콜 거래량</span><b className={pcr != null && pcr >= 1 ? "text-blue-600" : "text-rose-600"}>{pcr?.toFixed(2) ?? "-"}{tag(pcrWord(pcr))}</b>
           <span className="text-gray-500">풋/콜 미결제</span><b className={pcrOi != null && pcrOi >= 1 ? "text-blue-600" : "text-rose-600"}>{pcrOi?.toFixed(2) ?? "-"}{tag(pcrWord(pcrOi))}</b>
           <span className="text-gray-500">콜 미결제 증감</span><b className={up(opt.callOiChg)}>{eok(opt.callOiChg)}{tag(opt.callOiChg > 0 ? "상승 쪽 새 계약" : opt.callOiChg < 0 ? "상승 쪽 청산" : "")}</b>
@@ -1781,6 +1826,8 @@ function OptionBox({ opt, vk, dim: dimIn, frgn, px }: { opt?: Awaited<ReturnType
             <span className="text-gray-500">외국인 콜·풋</span><span className="text-[10px] text-gray-400 break-all" title={frgn.tried.join("\n")}>한투 옵션 코드 못 찾음 · {frgn.tried.join(" / ")}</span>
           </>)}
           <span className="text-gray-500">V-KOSPI</span><b className={vk ? up(vk.pct) : "text-gray-300"}>{vk ? `${vk.price.toFixed(2)} (${sgn(vk.pct)}%)` : "-"}{vk ? tag(vk.price >= 30 ? "공포" : vk.price >= 20 ? "경계" : "안정") : null}</b>
+        </div>
+        {frgn?.call && frgn.put ? <div className="flex-1 min-w-[150px]"><OptFrgnChart tape={tape ?? []} /></div> : null}
         </div>
       )}
       {opt?.strikes?.length ? <StrikeBars rows={opt.strikes} px={px} /> : null}

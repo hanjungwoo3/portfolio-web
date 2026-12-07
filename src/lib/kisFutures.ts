@@ -216,7 +216,8 @@ export async function fetchKisK200FutInvestor(): Promise<KisFutInvestor | null> 
 }
 
 // ─── 코스피200 콜·풋옵션 외국인 순매수 — 같은 '시장별 투자자매매동향(시세)' FHPTJ04030000 에 옵션 업종 코드(사용자 2026-12-07 "외국인 풋/콜")
-//   공식 문서 시장구분: 선물·콜옵션·풋옵션 = K2I, 업종구분 콜 OC01·풋 OP01(추정 — 실측 전). 조회 시점 누적 하나만 준다.
+//   시장구분 K2I · 업종구분 콜 OC01·풋 OP01 — 실측 확인(2026-12-07 앱: 외국인 콜 +336억 = HTS 와 같다, 거래대금 백만원→억원 맞음).
+//   조회 시점 누적 하나만 준다 → 시간별은 앱이 1분마다 쌓는다(SemiDashTab, lib/invTape 코드 "K200OPT").
 //   엉뚱한 코드면 선물·주식 값을 그대로 돌려줄 수 있어 → 콜·풋 응답이 서로 다르고 선물 응답과도 다를 때만 인정한다.
 export interface KisOptSide { qty: number; amtEok: number; mkt: string }
 export interface KisOptInvestor { call?: KisOptSide; put?: KisOptSide; tried: string[] }
@@ -225,6 +226,7 @@ const OPT_CANDIDATES: { call: [string, string]; put: [string, string] }[] = [
   { call: ["K2I", "C001"], put: ["K2I", "P001"] },
   { call: ["999", "OC01"], put: ["999", "OP01"] },
 ];
+const OPT_MKT_KEY = "kis_opt_investor_mkt";
 export async function fetchKisK200OptInvestor(): Promise<KisOptInvestor> {
   const tried: string[] = [];
   const ask = async ([a, b]: [string, string]) => {
@@ -238,12 +240,21 @@ export async function fetchKisK200OptInvestor(): Promise<KisOptInvestor> {
       return { qty, amtEok: Number.isFinite(amt) ? amt / 100 : NaN, mkt: `${a}|${b}`, sell };   // 거래대금 백만원 → 억원(추정 — HTS 와 맞춰 확인)
     } catch (e) { tried.push(`${a}|${b}:오류 ${String(e).slice(0, 40)}`); return null; }
   };
+  // 한 번 맞은 코드는 기억 — 다음부터 2콜(검증용 선물 조회 생략)
+  let saved: string | null = null;
+  try { saved = localStorage.getItem(OPT_MKT_KEY); } catch { /* noop */ }
+  const hit = OPT_CANDIDATES.find(c => `${c.call.join("|")},${c.put.join("|")}` === saved);
+  if (hit) {
+    const call = await ask(hit.call), put = await ask(hit.put);
+    if (call && put && call.sell !== put.sell) return { call, put, tried };
+  }
   const fut = await ask(["K2I", "F001"]);
   for (const c of OPT_CANDIDATES) {
     const call = await ask(c.call), put = await ask(c.put);
     if (!call || !put) continue;
     if (call.sell === put.sell) continue;                         // 둘이 같으면 업종 코드를 무시한 것
     if (fut && (call.sell === fut.sell || put.sell === fut.sell)) continue;   // 선물 값이 그대로 온 것
+    try { localStorage.setItem(OPT_MKT_KEY, `${c.call.join("|")},${c.put.join("|")}`); } catch { /* noop */ }
     return { call, put, tried };
   }
   return { tried };
