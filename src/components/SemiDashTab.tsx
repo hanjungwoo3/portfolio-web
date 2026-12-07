@@ -1847,6 +1847,8 @@ function OptionBox({ opt, vk, dim: dimIn, frgn, px, tape }: { opt?: Awaited<Retu
           {frgn && (frgn.call && frgn.put ? <>
             <span className="text-gray-500">외국인 콜</span><b className={up(frgn.call.amtEok)} title={`한투 ${frgn.call.mkt} · 순매수 ${frgn.call.qty.toLocaleString()}계약`}>{Number.isFinite(frgn.call.amtEok) ? `${sgn(frgn.call.amtEok, 0)}억` : "-"}{tag(`${frgn.call.qty.toLocaleString()}계약`)}</b>
             <span className="text-gray-500">외국인 풋</span><b className={up(frgn.put.amtEok)} title={`한투 ${frgn.put.mkt} · 순매수 ${frgn.put.qty.toLocaleString()}계약`}>{Number.isFinite(frgn.put.amtEok) ? `${sgn(frgn.put.amtEok, 0)}억` : "-"}{tag(`${frgn.put.qty.toLocaleString()}계약`)}</b>
+          </> : frgn.idle ? <>
+            <span className="text-gray-500">외국인 콜·풋</span><span className="text-[10px] text-gray-400" title={frgn.tried.join("\n")}>오늘 거래 전 (08:45~)</span>
           </> : <>
             <span className="text-gray-500">외국인 콜·풋</span><span className="text-[10px] text-gray-400 break-all" title={frgn.tried.join("\n")}>한투 옵션 코드 못 찾음 · {frgn.tried.join(" / ")}</span>
           </>)}

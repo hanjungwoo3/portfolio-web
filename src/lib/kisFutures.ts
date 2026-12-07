@@ -220,7 +220,8 @@ export async function fetchKisK200FutInvestor(): Promise<KisFutInvestor | null> 
 //   조회 시점 누적 하나만 준다 → 시간별은 앱이 1분마다 쌓는다(SemiDashTab, lib/invTape 코드 "K200OPT").
 //   엉뚱한 코드면 선물·주식 값을 그대로 돌려줄 수 있어 → 콜·풋 응답이 서로 다르고 선물 응답과도 다를 때만 인정한다.
 export interface KisOptSide { qty: number; amtEok: number; mkt: string }
-export interface KisOptInvestor { call?: KisOptSide; put?: KisOptSide; tried: string[] }
+/** idle = 응답은 왔는데 외국인 매도가 0 — 장 시작 전(자정 지나 날짜가 넘어간 뒤 ~ 08:45) */
+export interface KisOptInvestor { call?: KisOptSide; put?: KisOptSide; tried: string[]; idle?: boolean }
 const OPT_CANDIDATES: { call: [string, string]; put: [string, string] }[] = [
   { call: ["K2I", "OC01"], put: ["K2I", "OP01"] },
   { call: ["K2I", "C001"], put: ["K2I", "P001"] },
@@ -229,6 +230,7 @@ const OPT_CANDIDATES: { call: [string, string]; put: [string, string] }[] = [
 const OPT_MKT_KEY = "kis_opt_investor_mkt";
 export async function fetchKisK200OptInvestor(): Promise<KisOptInvestor> {
   const tried: string[] = [];
+  let rows = 0, zeros = 0;
   const ask = async ([a, b]: [string, string]) => {
     try {
       const { body } = await kisGet<{ rt_cd?: string; msg1?: string; output?: Record<string, string>[] | Record<string, string> }>(
@@ -236,6 +238,7 @@ export async function fetchKisK200OptInvestor(): Promise<KisOptInvestor> {
       const row = Array.isArray(body.output) ? body.output[0] : body.output;
       const sell = num(row?.frgn_seln_vol), qty = num(row?.frgn_ntby_qty), amt = num(row?.frgn_ntby_tr_pbmn);
       tried.push(`${a}|${b}:${row ? `매도${sell}·순${qty}·${amt}` : (body.msg1 ?? "빈 응답")}`);
+      if (row) { rows++; if (!(sell > 0)) zeros++; }
       if (!row || !(sell > 0) || !Number.isFinite(qty)) return null;
       return { qty, amtEok: Number.isFinite(amt) ? amt / 100 : NaN, mkt: `${a}|${b}`, sell };   // 거래대금 백만원 → 억원(추정 — HTS 와 맞춰 확인)
     } catch (e) { tried.push(`${a}|${b}:오류 ${String(e).slice(0, 40)}`); return null; }
@@ -247,6 +250,7 @@ export async function fetchKisK200OptInvestor(): Promise<KisOptInvestor> {
   if (hit) {
     const call = await ask(hit.call), put = await ask(hit.put);
     if (call && put && call.sell !== put.sell) return { call, put, tried };
+    if (rows === 2 && zeros === 2) return { tried, idle: true };   // 기억한 코드로 둘 다 0 = 아직 거래 전 — 후보를 다시 뒤지지 않는다
   }
   const fut = await ask(["K2I", "F001"]);
   for (const c of OPT_CANDIDATES) {
@@ -257,5 +261,5 @@ export async function fetchKisK200OptInvestor(): Promise<KisOptInvestor> {
     try { localStorage.setItem(OPT_MKT_KEY, `${c.call.join("|")},${c.put.join("|")}`); } catch { /* noop */ }
     return { call, put, tried };
   }
-  return { tried };
+  return { tried, idle: rows > 0 && rows === zeros };   // 전부 0 = 장 시작 전(코드 문제 아님)
 }
