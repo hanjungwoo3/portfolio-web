@@ -5,7 +5,7 @@
 //     · 코스피 투자자(네이버) 1분 / 선물 투자자(네이버) **20분 지연** / 선물 시세·옵션(한경) 실시간
 //   시세 카드는 지수 탭과 같은 쿼리키(yahoo-batch)라 캐시를 나눠 쓴다.
 //   신호 줄은 **숫자로 확인되는 사실만** — 매수·매도 추천 문장은 쓰지 않는다.
-import { readInvTape, recordInv, kstDate, type InvPt } from "../lib/invTape";
+import { readInvTape, recordInv, kstDate, OPT_TAPE_CODE, type InvPt } from "../lib/invTape";
 import { krRegStart, krRegEnd, krSchedule, isKrAfterWindow, isMarketOpen } from "../lib/format";
 import { fetchKrRegularPrices } from "../lib/api";
 import { usRegExtOf, comboPct } from "../lib/avgMarket";
@@ -184,19 +184,11 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
   const kisOk = !!kisOpt && ks200 > 0 && ks200 >= kisOpt.range[0] && ks200 <= kisOpt.range[1];
   const opt = kisOk ? kisOpt : hkOpt;
   // 외국인 콜·풋 순매수(한투, 앱 전용) — 옵션 코드가 통하는지 먼저 확인(사용자 2026-12-07 "외국인 풋/콜")
-  //   받은 누적값을 1분마다 쌓아 시간별 선으로(lib/invTape 재사용: 코드 "K200OPT", f = 외국인 콜 억 · i = 외국인 풋 억)
-  //   옵션 정규장 08:45~15:45 동안만 기록(밤에 받은 마감값이 15:45 뒤 점으로 붙지 않게)
-  const { data: kisOptInv, dataUpdatedAt: optInvAt } = useQuery({
-    queryKey: ["kis-opt-investor"],
-    queryFn: async () => {
-      const r = await fetchKisK200OptInvestor();
-      const hm = new Date(Date.now() + 9 * 3600_000).toISOString().slice(11, 16);
-      if (r.call && r.put && hm >= "08:45" && hm <= "15:46" && Number.isFinite(r.call.amtEok) && Number.isFinite(r.put.amtEok)) recordInv(OPT_TAPE_CODE, r.call.amtEok, r.put.amtEok);
-      return r;
-    },
+  //   시간별 선은 lib/futuresTape 기록기가 쌓는다(앱이 켜져 있으면 어느 탭이든 08:45~15:45). 여기선 지금 값 표시만
+  const { data: kisOptInv } = useQuery({
+    queryKey: ["kis-opt-investor"], queryFn: fetchKisK200OptInvestor,
     enabled: kisFutAvailable(), refetchInterval: 60_000, staleTime: 30_000, retry: 0,
   });
-  const optTape = useMemo(() => readInvTape(OPT_TAPE_CODE), [optInvAt]);   // eslint-disable-line react-hooks/exhaustive-deps
   const { data: perps } = useQuery({
     queryKey: ["hl-xyz-perps"], queryFn: fetchHlXyzPerps, refetchInterval: useAdaptiveRefreshMs(15_000), staleTime: 5_000,
   });
@@ -253,6 +245,7 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
   // 프로그램 누적 기록(한투, lib/futuresTape — 삼성·하이닉스만) — 기록기가 1분마다 새로 쓰면 다시 읽는다
   const [progTick, setProgTick] = useState(0);
   useEffect(() => { const on = () => setProgTick(t => t + 1); window.addEventListener(TAPE_EVENT, on); return () => window.removeEventListener(TAPE_EVENT, on); }, []);
+  const optTape = useMemo(() => readInvTape(OPT_TAPE_CODE), [progTick]);   // eslint-disable-line react-hooks/exhaustive-deps
   // prevDay = 지난 거래일을 보여 주는 중이면 그날 쌓아 둔 프로그램 기록(사용자 2026-11-21)
   const progOf = (code: string, prevDay?: string) => { void progTick; return kisFutAvailable() && PROG_CODES.some(([c]) => c === code) ? (prevDay ? loadProgTapePrev(code, prevDay) : loadProgTape(code)) : undefined; };
   const baseOf = (code: string) => { const x = sq(code); return x?.price && x.pct != null ? x.price / (1 + x.pct / 100) : undefined; };
@@ -409,6 +402,9 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
         return `${ratio}. ${read} ${oi} (근월물·현재가 근처 합산)`;
       })() });
   }
+  // 외국인 옵션 방향(한투, 앱 전용) — 콜·풋 순매수 부호 조합으로 한 줄(사용자 2026-12-07 "외국인이 어떤 포지션인지 … 시장 신호 칸에 자동 문장")
+  const fo = foreignOptRead(kisOptInv, opt ?? undefined);
+  if (fo) sig.push({ t: fo.t, c: fo.dir > 0 ? "text-rose-600" : fo.dir < 0 ? "text-blue-600" : "text-gray-700", d: fo.d });
 
   // 시장 한 줄 요약 — 위 신호들을 묶어 결론만(사용자 2026-11-05 "요약은 못해?"). AI 아님, 숫자 규칙.
   //   현물 외국인 · 외국인 선물(남긴 방향) · 선물 가격×미결제 · 옵션 풋/콜 → 하락 쪽·상승 쪽 신호 수
@@ -434,6 +430,7 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
       if (pcr >= 1.2) { bear++; parts.push(`옵션은 하락 대비(풋)가 콜의 ${pcr.toFixed(1)}배`); }
       else if (pcr <= 0.8) { bull++; parts.push("옵션은 상승 기대(콜) 우세"); }
     }
+    if (fo && fo.dir !== 0) { if (fo.dir > 0) bull++; else bear++; parts.push(fo.short); }
     if (!parts.length) return null;
     const verdict = bear >= bull + 2 ? "하락 쪽 신호가 우세" : bull >= bear + 2 ? "상승 쪽 신호가 우세" : "신호가 엇갈린다";
     return { text: `${parts.join(". ")}.`, verdict, bear, bull, tone: bear > bull ? "text-blue-700" : bull > bear ? "text-rose-700" : "text-gray-700" };
@@ -1724,7 +1721,6 @@ const OPTION_GUIDE: [string, string][] = [
   ["V-KOSPI", "옵션 가격으로 계산한 공포지수. 오르면 하락 보험 수요↑. 20↑ 경계 · 30↑ 공포."],
   ["한계", "근월물·현재가 ±37pt 행사가만 합산(주간 옵션 제외) · 누가 샀는지(외국인·개인)는 모른다."],
 ];
-const OPT_TAPE_CODE = "K200OPT";
 // 외국인 콜·풋 누적 순매수(억) 시간별 — 앱이 켜진 동안 1분마다 쌓은 점(사용자 2026-12-07 "외국인 콜/풋 그래프")
 //   x = 08:45~15:45 고정, 빨강 = 콜 · 파랑 = 풋, 마우스 분의 값을 위에 표시
 function OptFrgnChart({ tape }: { tape: InvPt[] }) {
@@ -1758,6 +1754,35 @@ function OptFrgnChart({ tape }: { tape: InvPt[] }) {
     </div>
   );
 }
+// 외국인 콜·풋 순매수 → 방향 한 줄(숫자 규칙, AI 아님). 50억 미만은 '작다'로 보고 방향에 안 셈.
+//   1계약 평균 = 금액 ÷ 계약 ÷ 25만원(승수) → pt. 미결제 증감으로 새 계약인지 정리인지 짐작(누가 했는지는 모름 — 추정 표기)
+const OPT_MIN_EOK = 50;
+function foreignOptRead(f?: KisOptInvestor, opt?: { callOiChg: number; putOiChg: number }): { t: string; d: string; short: string; dir: number } | null {
+  if (!f?.call || !f.put || !Number.isFinite(f.call.amtEok) || !Number.isFinite(f.put.amtEok)) return null;
+  const c = f.call.amtEok, p = f.put.amtEok;
+  const cs = Math.abs(c) >= OPT_MIN_EOK ? Math.sign(c) : 0, ps = Math.abs(p) >= OPT_MIN_EOK ? Math.sign(p) : 0;
+  const won = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v).toLocaleString()}억`;
+  const pt = (s: KisOptSideLike) => (s.qty !== 0 && Math.sign(s.qty) === Math.sign(s.amtEok) ? (s.amtEok * 400) / s.qty : NaN);   // 억×1e8 ÷ 계약 ÷ 25만
+  const ptTxt = (s: KisOptSideLike) => { const v = pt(s); return Number.isFinite(v) ? ` · 1계약 평균 ≈${v.toFixed(1)}pt` : ""; };
+  let dir = 0, head: string, read = "";
+  if (cs > 0 && ps < 0) { dir = 1; head = "콜 매수·풋 매도 → 상승 쪽"; read = "오르면 버는 콜을 사고, 떨어지면 손해 보는 풋을 팔았다 — 둘 다 '더 안 빠진다·오른다' 쪽."; }
+  else if (cs < 0 && ps > 0) { dir = -1; head = "콜 매도·풋 매수 → 하락 쪽"; read = "콜을 팔고 하락 때 버는 풋을 샀다 — 둘 다 '내린다' 쪽(또는 보유 주식의 하락 보험)."; }
+  else if (cs > 0 && ps > 0) { head = "콜·풋 둘 다 매수 → 큰 움직임 대비"; read = "양쪽을 다 샀다 — 방향보다 크게 움직일 것에 건 모양(변동성 매수)."; }
+  else if (cs < 0 && ps < 0) { head = "콜·풋 둘 다 매도 → 박스권 기대"; read = "양쪽을 다 팔았다 — 크게 안 움직인다에 건 모양(변동성 매도)."; }
+  else if (cs !== 0) { dir = cs; head = cs > 0 ? "콜 매수 → 상승 쪽" : "콜 매도 → 상승 기대 약함"; read = "풋은 거의 안 움직였다."; }
+  else if (ps !== 0) { dir = -ps; head = ps > 0 ? "풋 매수 → 하락 대비" : "풋 매도 → 하락 대비 정리"; read = "콜은 거의 안 움직였다."; }
+  else { head = "콜·풋 모두 작다(±50억 미만) → 뚜렷한 방향 없음"; }
+  // 풋 매도가 새로 판 건지(미결제↑) 들고 있던 걸 정리한 건지(미결제↓) — 시장 전체 증감으로 짐작
+  const putNote = opt && ps < 0 ? (opt.putOiChg < 0 ? " 시장 풋 미결제가 줄었다 → 새로 판 것보다 들고 있던 하락 보험을 정리했을 가능성(추정)." : " 시장 풋 미결제도 늘었다 → 풋을 새로 팔았을 가능성(추정).") : "";
+  const callNote = opt && cs > 0 ? (opt.callOiChg > 0 ? " 시장 콜 미결제도 늘었다 → 새로 산 콜일 가능성(추정)." : " 시장 콜 미결제는 줄었다 → 팔았던 콜을 되산(청산) 것일 수도(추정).") : "";
+  return {
+    dir, short: `외국인 옵션은 ${head.split("→")[1]?.trim() ?? head}`,
+    t: `외국인 옵션 콜 ${won(c)} · 풋 ${won(p)} — ${head}`,
+    d: `${read}${callNote}${putNote} 콜 ${f.call.qty.toLocaleString()}계약${ptTxt(f.call)}, 풋 ${f.put.qty.toLocaleString()}계약${ptTxt(f.put)}. `
+      + "어느 행사가에서 샀는지는 출처가 없다 — 평균 단가가 크면 현재가 근처, 작으면 멀리 있는 옵션. 현물을 반대로 사고팔면 방향 베팅이 아니라 헤지일 수 있다. (한국투자, 오늘 누적)",
+  };
+}
+type KisOptSideLike = { qty: number; amtEok: number };
 // 행사가별 미결제 증감 — 왼쪽 풋(파랑)·오른쪽 콜(빨강), 진한 막대 = 새 계약(+) · 옅은 막대 = 청산(−)
 //   누가 샀는지는 모른다(외국인 행사가별은 무료 출처 없음). 현재가 근처 13개만, 현재가 자리에 가로선(사용자 2026-12-07 "1")
 function StrikeBars({ rows: all, px }: { rows: { k: number; callOi: number; putOi: number; callChg: number; putChg: number }[]; px?: number }) {

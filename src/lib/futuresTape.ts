@@ -4,7 +4,8 @@
 import { lsLastFail } from "./lsGuard";
 import { bigGet, bigSet } from "./bigStore";
 import { fetchKrFuturesLive } from "./api";
-import { fetchKisK200FutInvestor, kisFutAvailable } from "./kisFutures";
+import { fetchKisK200FutInvestor, fetchKisK200OptInvestor, kisFutAvailable } from "./kisFutures";
+import { recordInv, OPT_TAPE_CODE } from "./invTape";
 import { kisGet } from "./broker";
 
 export interface OiPt { t: string; oi: number; p: number }
@@ -102,6 +103,11 @@ export function startFuturesTape(): void {
       try {
         const r = await fetchKisK200FutInvestor();
         if (r) { push<FrgnPt>(FR_KEY, { t, c: r.frgnQty }); changed = true; }
+      } catch { /* 다음 분에 */ }
+      // 외국인 콜·풋 누적 순매수(억) — 탭을 안 봐도 쌓이게 여기서(사용자 2026-12-07 "화면을 안 봐도 앱만 켜두면 쌓여?")
+      try {
+        const o = await fetchKisK200OptInvestor();
+        if (o.call && o.put && Number.isFinite(o.call.amtEok) && Number.isFinite(o.put.amtEok) && recordInv(OPT_TAPE_CODE, o.call.amtEok, o.put.amtEok)) changed = true;
       } catch { /* 다음 분에 */ }
     }
     if (kisFutAvailable()) {   // 프로그램 매매 — 프리 08:00 ~ 애프터 20:00(통합)

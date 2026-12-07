@@ -7,6 +7,8 @@ import { bigGet, bigSet, bigRemove } from "./bigStore";
 export interface InvPt { t: string; f: number; i: number }
 
 export const INV_TAPE_EVENT = "pg-inv-tape";
+/** 코스피200 옵션 외국인 기록용 가짜 코드 — f = 외국인 콜 순매수(억) · i = 외국인 풋(억). 기록은 lib/futuresTape 기록기 */
+export const OPT_TAPE_CODE = "K200OPT";
 const INDEX_KEY = "inv_tape_dates";
 const KEEP_DAYS = 5;
 const keyOf = (code: string, date: string) => `inv_tape_${date}_${code}`;
