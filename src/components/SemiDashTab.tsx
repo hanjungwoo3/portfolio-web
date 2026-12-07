@@ -940,13 +940,16 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, invTap
   // 켜기 전 시간 채우기 — 한투 장중 추정(증권사 가집계 누계, 외국인 1~4차 = 09:30·11:20·13:20·14:30, 앱 전용). 같은 자료를 종목정보 창 '장중 추정' 도 쓴다(쿼리키 같음).
   //   쌓은 기록(invTape)이 시작되기 전 시각만 끼운다 — 그 뒤는 토스 잠정치(사용자 2026-12-07 "한투 api 확인해보기로 한거")
   const kisEst = useQuery({ queryKey: ["kis-inv-est", code], queryFn: () => fetchKisInvestorEstimate(code!), enabled: !!code && isKisLinkOn(), refetchInterval: 5 * 60_000, staleTime: 2 * 60_000, retry: 1 });
-  const EST_T = ["09:30", "11:20", "13:20", "14:30"];
+  // 입력 구분(bsop_hour_gb) 1~5 = 09:30·10:00·11:20·13:20·14:30(한투 문서) — 10:00(2)은 기관만 넣는 차수라 외국인은 건너뛴다.
+  //   처음엔 4칸으로 짝지어 2차(10:00)가 11:20 에 찍혔다(사용자 2026-12-07 "11시 20분 이전으로 안 가는데")
+  const EST_T: Record<string, string> = { "1": "09:30", "2": "10:00", "3": "11:20", "4": "13:20", "5": "14:30" };
   const pxNow = price ?? ms[ms.length - 1]?.close ?? 0;
   const tapeStart = invTape?.[0]?.t ?? "99:99";
-  const estPts: InvPt[] = (kisEst.data ?? []).flatMap((r, k) => {
-    const t = EST_T[(Number(r.seq) || k + 1) - 1];
-    return t && r.frgn != null && pxNow > 0 && t < tapeStart ? [{ t, f: (r.frgn * pxNow) / 1e8, i: ((r.orgn ?? 0) * pxNow) / 1e8 }] : [];
-  });
+  const estPts: InvPt[] = (kisEst.data ?? []).flatMap(r => {
+    const t = EST_T[String(Number(r.seq))];
+    return t && r.seq !== "2" && Number(r.seq) !== 2 && r.frgn != null && pxNow > 0 && t < tapeStart ? [{ t, f: (r.frgn * pxNow) / 1e8, i: ((r.orgn ?? 0) * pxNow) / 1e8 }] : [];
+  }).sort((a, b) => a.t.localeCompare(b.t));
+  const estRaw = (kisEst.data ?? []).map(r => `${r.seq}차 ${r.frgn?.toLocaleString() ?? "-"}주`).join(" · ");
   const invAll: InvPt[] = [...estPts, ...(invTape ?? [])];
   const invAt = (t: string) => { if (!invAll.length) return null; let v: number | null = null; for (const p of invAll) { if (p.t <= t) v = p.f; else break; } return v; };
   const invLine = invAll.length ? ms.map((m, i) => (i < pn ? null : invAt(m.t))) : [];
@@ -1257,7 +1260,7 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, invTap
               const invV = hov ? invLine[li]! : invLast;
               const lx = (xOf(li) / W) * 100, ly = ((mid - (invLine[li]! / mxInv) * (mid - PAD)) / H) * 100;
               return <span className="absolute pointer-events-none text-[10.5px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 px-1 py-px rounded-sm whitespace-nowrap tabular-nums"
-                           title={`외국인 오늘 누적 순매수(토스 KRX 잠정치) — 켠 뒤부터 1분마다 쌓은 기록 ${invTape?.length ?? 0}점(${invTape?.[0]?.t ?? ""}부터)${estPts.length ? ` · 그 전은 한투 장중 추정 ${estPts.map(p => p.t).join("·")}` : ""}`}
+                           title={`외국인 오늘 누적 순매수(토스 KRX 잠정치) — 켠 뒤부터 1분마다 쌓은 기록 ${invTape?.length ?? 0}점(${invTape?.[0]?.t ?? ""}부터)${estPts.length ? ` · 그 전은 한투 장중 추정 ${estPts.map(p => p.t).join("·")}` : ""}${kisEst.data ? `\n한투 추정 원본(외국인): ${estRaw || "없음"}` : kisEst.error ? `\n한투 추정 오류: ${(kisEst.error as Error).message}` : isKisLinkOn() ? "" : "\n한투 연동 꺼짐(앱 전용) — 켜기 전 시간은 비어 있음"}`}
                            style={{ left: `${lx}%`, top: `${endTop.inv ?? ly}%`, transform: "translate(6px, -50%)" }}>외국인<EndNum won={invV * 1e8} /></span>;
             })()}
             {/* 장 구간 세로선 이름 — 아래 끝 */}
@@ -1437,7 +1440,7 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, invTap
         <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dotted border-orange-600" /><span className="text-orange-600">체결(켠 뒤 누적, 축 따로)</span></span>
         {SHOW_FUT_LINE && futPts.length > 1 && <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dashed border-emerald-600" /><span className="text-emerald-600">선물 근월물(축 따로, 한투)</span></span>}
         {Object.values(futMin).some(x => x.est) && <span className="text-gray-400">선물 막대 연한 분 = 앱 켜기 전(1분봉 거래량, 오르면 매수·내리면 매도로 추정)</span>}
-        {invTape && invTape.length > 0 && <span title="토스는 오늘 누적 하나만 줘서, 켠 뒤부터 1분마다 받아 쌓는다(새로고침해도 오늘 것은 남음)"><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dashed border-emerald-600" /><span className="text-emerald-700">외국인 누적(축 따로, 토스 잠정치 · {invTape[0].t}부터 쌓음)</span></span>}
+        {invTape && invTape.length > 0 && <span title="토스는 오늘 누적 하나만 줘서, 켠 뒤부터 1분마다 받아 쌓는다(새로고침해도 오늘 것은 남음)"><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dashed border-emerald-600" /><span className="text-emerald-700">외국인 누적(축 따로, 토스 잠정치 · {invTape[0].t}부터 쌓음{estPts.length ? ` · 그 전 한투 추정 ${estPts.map(p => p.t).join("·")}` : ""})</span>{kisEst.data ? <span className="text-gray-400" title="한투 장중 추정 원본(외국인 누계 수량)"> [한투 {estRaw || "없음"}]</span> : kisEst.error ? <span className="text-amber-700"> [한투 추정 오류: {(kisEst.error as Error).message}]</span> : null}</span>}
         {prog && prog.length > 0 && <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dotted border-violet-600" /><span className="text-violet-700">프로그램 누적(축 따로, 한투)</span></span>}
         {/* 프로그램 기록 상태 — 멈추면 이유(사용자 2026-11-24 "프로그램 거래는 없어?" — 09:31 에 조용히 멈춰 있었다) */}
         {code && (() => {
