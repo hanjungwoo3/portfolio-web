@@ -1759,11 +1759,12 @@ function OptBarRow({ label, color, row, hov, setHov }: { label: string; color: s
   const hh = (v: number) => Math.max(1, (Math.abs(v) / mx) * (mid - 1));
   return (
     <div>
-      <div className="flex flex-wrap items-baseline gap-x-1.5 text-gray-400">
-        <span className="font-medium" style={{ color }}>{label}</span>
-        {h ? <span>{tOf(hov!)}~ {h.b != null && h.s != null ? `매수 ${Math.round(h.b)} · 매도 ${Math.round(h.s)} · ` : ""}순 {fmt(h.d)} · 누적 {fmt(h.cum)}</span>
-           : <span title={row.buy != null ? "외국인 오늘 매수·매도 총액(한투)" : "10분 순매수의 + 합 · − 합"}>({fmt(buy)} {fmt(sell)})</span>}
-        {cum != null && <b className={`ml-auto ${cum > 0 ? "text-rose-600" : cum < 0 ? "text-blue-600" : "text-gray-500"}`}>{fmt(cum)}</b>}
+      {/* 한 줄 고정(높이 불변) — 마우스를 올리면 글이 길어져 줄이 늘고, 그래프가 밀려 다시 마우스 밖 → 떨림(사용자 2026-12-08) */}
+      <div className="flex flex-nowrap items-baseline gap-x-1.5 text-gray-400 h-[15px] overflow-hidden whitespace-nowrap">
+        <span className="font-medium shrink-0" style={{ color }}>{label}</span>
+        {h ? <span className="truncate min-w-0">{tOf(hov!)}~ {h.b != null && h.s != null ? `매수 ${Math.round(h.b)} · 매도 ${Math.round(h.s)} · ` : ""}순 {fmt(h.d)} · 누적 {fmt(h.cum)}</span>
+           : <span className="truncate min-w-0" title={row.buy != null ? "외국인 오늘 매수·매도 총액(한투)" : "10분 순매수의 + 합 · − 합"}>({fmt(buy)} {fmt(sell)})</span>}
+        {cum != null && <b className={`ml-auto shrink-0 ${cum > 0 ? "text-rose-600" : cum < 0 ? "text-blue-600" : "text-gray-500"}`}>{fmt(cum)}</b>}
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full h-[38px] block"
            onMouseMove={e => { const r = e.currentTarget.getBoundingClientRect(); setHov(Math.max(0, Math.min(OPT_N - 1, Math.floor(((e.clientX - r.left) / r.width) * OPT_N)))); }} onMouseLeave={() => setHov(null)}>
@@ -1780,7 +1781,7 @@ function OptBarRow({ label, color, row, hov, setHov }: { label: string; color: s
           </g>;
         })}
       </svg>
-      {bins[top] && Math.abs(ds[top]) >= 1 && <div className="text-[9px] text-gray-400 -mt-0.5" style={{ paddingLeft: `${Math.min(80, (top / OPT_N) * 100)}%` }}>▲ 최대 {tOf(top)} 순 {fmt(ds[top])}</div>}
+      {bins[top] && Math.abs(ds[top]) >= 1 && <div className="text-[9px] text-gray-400 -mt-0.5 h-[12px] whitespace-nowrap" style={{ paddingLeft: `${Math.min(80, (top / OPT_N) * 100)}%` }}>▲ 최대 {tOf(top)} 순 {fmt(ds[top])}</div>}
     </div>
   );
 }
