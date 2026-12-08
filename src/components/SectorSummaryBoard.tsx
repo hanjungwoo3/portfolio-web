@@ -6,6 +6,7 @@
 //   값 = 평균 등락(장 밖이면 정규장 % + 프리·애프터·데이 꼬리표) · ▲▼. 업종 이름 = 그 탭(카드 보기)으로.
 //   줄 순서 = 지금 고른 국내/해외 평균 큰 순. PC·모바일이 같이 쓴다(compact = 모바일 — 칸이 줄 바꿈).
 import { useRef, useState } from "react";
+import { usePeriod, setPeriod, PERIOD_LABEL, periodPending, usePeriodVer, type Period } from "../lib/periodPct";
 import { openTilePopup } from "../lib/tilePopupNav";
 import type { DashboardSection } from "../lib/dashboardGroups";
 import { isMarketOpen } from "../lib/format";
@@ -16,6 +17,20 @@ const tone = (v: number) => (v > 0 ? "text-rose-600" : v < 0 ? "text-blue-600" :
 /** 지금 크게 보이는 값 — 장 밖이면 고른 기준(정규·장외·통합), 아니면 정규장 %(정렬 기준도 이것) */
 const shown = (v: RowAvg | null | undefined, view: PctView) => (v ? rowPick(v, view) : -Infinity);
 
+/** 오늘 | 1주 | 1달 — 업종 칸 카드 큰 %·칸 평균·정렬을 그 기간 수익률로(사용자 2026-12-08 "일주일/한달 전에 샀으면") */
+export function PeriodToggle({ className = "" }: { className?: string }) {
+  const v = usePeriod(); usePeriodVer();
+  const tip: Record<Period, string> = { day: "오늘 등락률(지금처럼)", "1w": "7일 전 종가에 샀으면 지금 몇 % — 휴장이면 그 전 거래일 종가", "1m": "한 달 전 같은 날 종가에 샀으면 지금 몇 %" };
+  const n = v !== "day" ? periodPending() : 0;
+  return (
+    <span className={`inline-flex rounded border border-gray-300 overflow-hidden align-middle font-bold text-[11px] ${className}`}>
+      {(["day", "1w", "1m"] as const).map(k => (
+        <button key={k} type="button" onClick={() => setPeriod(k)} title={`${tip[k]} — 크게 보이고 이 값으로 정렬`}
+                className={`px-1.5 py-0 whitespace-nowrap ${v === k ? "bg-indigo-700 text-white" : "bg-white text-gray-500 hover:bg-gray-100"}`}>{PERIOD_LABEL[k]}{v === k && n > 0 ? ` ·${n}` : ""}</button>
+      ))}
+    </span>
+  );
+}
 /** 정규 | 장외 | 통합 — 장 밖(애프터·데이·프리)에만 보인다. 고른 것이 크게·정렬 기준, 나머지 둘은 작게(사용자 2026-11-30) */
 export function PctViewToggle({ className = "" }: { className?: string }) {
   const v = usePctView();

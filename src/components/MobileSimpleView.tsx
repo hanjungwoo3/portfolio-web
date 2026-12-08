@@ -54,7 +54,8 @@ import { useTossMaintenance, fmtUntil, getTossMaintenance } from "../lib/tossMai
 import { getIndependentGroupsMode } from "../lib/groupMode";
 import { useChartRange, pickCardChart, historyRange } from "../lib/chartRange";
 import { ChartRangeToggle, AvgMarketToggle } from "./ChartRangeToggle";
-import { PctViewToggle } from "./SectorSummaryBoard";
+import { PctViewToggle, PeriodToggle } from "./SectorSummaryBoard";
+import { usePeriod, usePeriodVer, periodPctOf } from "../lib/periodPct";
 import { usRegExtOf, rotRowAvg, rotRowOrder, usePctView, pickPct } from "../lib/avgMarket";
 import { AftPill } from "./SectorTabBar";
 import { SectorSummaryBoard } from "./SectorSummaryBoard";
@@ -1109,6 +1110,7 @@ export function MobileSimpleView() {
   // ─── Tier 0 (대시보드 4개) ───
   const tier0 = US_PAIRS.filter(p => p.tier === "T0");
   // 종목 하나의 정규장 등락 + 그 뒤(애프터·프리) — PC(UsMarketTab regExtOf)와 같은 규칙
+  const sectorPeriod = usePeriod(); usePeriodVer();   // 업종 칸 오늘·1주·1달(사용자 2026-12-08)
   const pctView = usePctView();   // 정규·장외·통합 — 업종 칸 카드 큰 %(사용자 2026-11-30)
   const regExtOfM = (sym: string): { reg: number; aft: number; ses?: "프리" | "애프터" | "데이" } | null => {
     const q = usMap.get(sym);
@@ -1385,7 +1387,10 @@ export function MobileSimpleView() {
               // 업종 칸(sobuGrid) 카드는 위 단추(정규·장외·통합)를 따른다 — 장 밖에 정규·장외 값이 있을 때만(사용자 2026-11-30 "일반 종목은?")
               //   국내 큰 % 는 원래 통합(어제 종가 대비), 미국은 장외(정규장 종가 대비)라 엇갈렸다. 지수 탭 등 다른 곳은 그대로
               const vx = section.render === "sobuGrid" ? regExtOfM(p.symbol) : null;
-              const mainPct = vx && Number.isFinite(vx.reg) && Number.isFinite(vx.aft) ? pickPct(vx.reg, vx.aft, pctView) : showPct;
+              // 업종 칸 1주·1달(사용자 2026-12-08) — 그때 종가 대비 지금(lib/periodPct, 기준가 없으면 빈칸)
+              const perOn = section.render === "sobuGrid" && sectorPeriod !== "day";
+              const mainPct = perOn ? periodPctOf(p.symbol, effPrice)
+                : vx && Number.isFinite(vx.reg) && Number.isFinite(vx.aft) ? pickPct(vx.reg, vx.aft, pctView) : showPct;
               // direction === "inverse"(공포지수·환율·달러인덱스·금리 등) → 상승=한국 위험 → 색 반전
               // (빨강=좋음 / 파랑=나쁨 기준). SemiCheckTab 과 동일 규칙.
               const isInverse = false;   // 색 반전 없음 — 모든 카드 오르면 빨강·내리면 파랑(사용자 결정 2026-10-21). direction 은 설명용으로만 남긴다
@@ -1609,9 +1614,9 @@ export function MobileSimpleView() {
                       </span>
                       <span className="text-sm">{effPrice != null ? `${usDollar ? "$" : ""}${fmtPrice(p.symbol, effPrice)}` : "—"}</span>
                     </span>
-                    <span className={`flex-1 text-right text-base font-bold tabular-nums ${sign}`}>
+                    <span className={`flex-1 text-right font-bold tabular-nums ${perOn ? `whitespace-nowrap ${mainPct != null && Math.abs(mainPct) >= 10 ? "text-sm" : "text-base"}` : "text-base"} ${sign}`}>
                       {/* 직전 틱 대비 화살표 — 주식 카드와 같은 규칙, % 왼쪽 */}
-                      <TickArrow value={effPrice} className="mr-1 text-xs" />
+                      {!perOn && <TickArrow value={effPrice} className="mr-1 text-xs" />}   {/* 1주·1달은 % 자리가 모자라 틱 화살표 생략 */}
                       {p.symbol === "CNNFG" && effPrice != null && effBase != null
                         // 0~100 점수라 % 가 아니라 점수 차(전일 대비). 31→18 이 "−43%" 로 찍히면 과장돼 보인다
                         ? (() => { const d = Math.round(effPrice - effBase); return `${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)}점`; })()
@@ -2370,7 +2375,7 @@ export function MobileSimpleView() {
                      className="pg-menu sticky z-[35] -mx-3 px-3 -mt-2 pt-2 pb-1 space-y-1 bg-white/95 backdrop-blur border-b border-gray-200">
                   {/* 업종 탭 줄까지 위에 고정, 아래만 세로 스크롤(사용자 2026-12-03) */}
                   {/* 해외/국내 단추는 탭 줄 위 한 줄 — 탭 줄 끝에 붙어 너무 오른쪽이라 안 보였다(사용자 2026-11-18) */}
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-500"><AvgMarketToggle /><PctViewToggle /><span className="whitespace-nowrap">기준으로 평균·정렬</span><WatchTableToggle on={watchTable} onChange={setWatchTable} small /></div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-500"><AvgMarketToggle /><PeriodToggle /><PctViewToggle /><span className="whitespace-nowrap">기준으로 평균·정렬</span><WatchTableToggle on={watchTable} onChange={setWatchTable} small /></div>
                   <SectorTabBar sections={sectorTabsOf(pageSecs)} active={sectorTabM} onChange={setSectorTabM} compact
                                 avgOf={s => sectorAvg(s, sym => displayPctOf(sym, usMap.get(sym)), dimOf, regExtOfM)} />
                 </div>

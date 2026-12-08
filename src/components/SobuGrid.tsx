@@ -6,6 +6,7 @@
 import { openCompare, compareTicker } from "../lib/compareNav";
 import { RegAftValue } from "./SectorTabBar";
 import { isOverseasTicker, usePctView, pickPct, useAvgMarket, type PctView } from "../lib/avgMarket";
+import { usePeriod, usePeriodVer, ensurePeriodBases, periodPctOf } from "../lib/periodPct";
 import { useEffect, useRef, useState } from "react";
 import { useRecentDisc } from "../lib/recentDisclosures";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -30,7 +31,7 @@ const NAME = new Map(US_PAIRS.map(p => [p.symbol, p.name]));
 const eok = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v) >= 100 ? Math.round(Math.abs(v)).toLocaleString() : Math.abs(v).toFixed(1)}억`;
 const tone = (v: number) => (v > 0 ? "text-rose-600" : v < 0 ? "text-blue-600" : "text-gray-500");
 
-export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCard, hotOf, headersOnly, sparkOf }: {
+export function SobuGrid({ rows, labels, leadByRow, quote: quoteIn, dimOf, etfs, renderCard, hotOf, headersOnly, sparkOf }: {
   rows: string[][]; labels: string[]; leadByRow: number[];
   etfs?: string[];   // 업종 ETF — 칸들 위 한 줄
   quote: (sym: string) => { price: number; pct: number; reg?: { price: number; pct: number } } | undefined;
@@ -42,6 +43,18 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
   dimOf?: (sym: string) => boolean;   // 장 마감 흐림 — 지수 탭 카드와 같은 판정(dashboardCardDim, 설정 따름)
 }) {
   const view = usePctView();   // 정규·장외·통합 — 칸 머리 큰 숫자(업종 한눈에와 같은 단추, 사용자 2026-11-30)
+  // 오늘 / 1주 / 1달(사용자 2026-12-08) — 1주·1달이면 시세의 % 를 '그때 종가 대비 지금'으로 바꿔 끼운다(정규·장외 나눔 없음).
+  //   칸 평균·▲▼·카드 정렬·표가 전부 이 quote 를 보니 한 곳에서 바뀐다. 흐림(장 마감)은 기간 수익률과 상관없어 통계·정렬에서 안 본다
+  const period = usePeriod(); usePeriodVer();
+  const allSyms = [...new Set([...rows.flat(), ...(etfs ?? [])])];
+  useEffect(() => { if (period !== "day") ensurePeriodBases(allSyms); }, [period, allSyms.join(",")]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const quote = (sym: string) => {
+    const q = quoteIn(sym);
+    if (period === "day") return q;
+    const v = periodPctOf(sym, q?.price);
+    return q && v != null ? { price: q.price, pct: v } : undefined;
+  };
+  const dimS = period === "day" ? dimOf : undefined;
   const [tableOn] = useWatchTableMode();   // 카드/표 — 관심종목과 같은 기억값(사용자 2026-12-05 "업종별도 카드/표")
   const table = tableOn && !headersOnly;
   // 국내 종목은 관심종목 표와 칸을 같게(사용자 2026-12-05 "국내는 종목카드와 동일하게 빼는거 없이") — 이 화면 시세엔
@@ -160,7 +173,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
   const chrome = nb * 18 + nb * 14 + (T - nb) * 8 + (nb - 1) * 8;   // + 해외·국내 블럭 테두리 2·안쪽 여백 12
   const band = !!renderCard && !headersOnly && !table;   // 국내·해외 블럭을 칸끼리 같은 줄로(넓은 화면)
   // ETF 줄도 등락률 높은 순(흐린 것은 뒤로)(사용자 2026-12-01 "아래 ETF 도 정렬")
-  const etfS = [...(etfs ?? [])].sort((x, y) => (Number(!!dimOf?.(x)) - Number(!!dimOf?.(y))) || ((quote(y)?.pct ?? -Infinity) - (quote(x)?.pct ?? -Infinity)));
+  const etfS = [...(etfs ?? [])].sort((x, y) => (Number(!!dimS?.(x)) - Number(!!dimS?.(y))) || ((quote(y)?.pct ?? -Infinity) - (quote(x)?.pct ?? -Infinity)));
   const cw = renderCard ? `min(calc((100cqw + 68px) / 8), calc((100cqw - ${chrome}px) / ${T}))` : undefined;
   return (
     <div className="space-y-2 [container-type:inline-size]" style={cw ? ({ "--cw": cw } as import("react").CSSProperties) : undefined}>
@@ -179,7 +192,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
         const ovPairs = ovQ.flatMap(q => pairOf(q, q?.reg?.pct ?? q?.pct));
         const sumOf = (ps: { r: number; a: number | null }[]) => (ps.length ? ps.reduce((t, x) => t + pickPct(x.r, x.a, "sum"), 0) / ps.length : null);
         const udOf = (ps: { r: number; a: number | null }[], v: PctView) => { const m = ps.map(x => pickPct(x.r, x.a, v)); return [m.filter(x => x > 0).length, m.filter(x => x < 0).length] as const; };
-        const live = b.kr.filter(s => !dimOf?.(s));
+        const live = b.kr.filter(s => !dimS?.(s));
         // 흐린 종목(장 안 열림·체결 멈춤)은 통계에서 뺀다 — 다 흐리면 지금 % 대신 정규장 등락률로만(아래 rps), 그것도 없으면 '—'
         //   (사용자 2026-11-10 "흐린 것도 포함해서 % 통계 내는 것 같아" — 자정 넘어 애프터 값이 섞여 삼성전자 −1.01% 가 평균에 들어갔다)
         const ps = live.map(s => quote(s)?.pct).filter((v): v is number => v != null && Number.isFinite(v));
@@ -257,9 +270,9 @@ export function SobuGrid({ rows, labels, leadByRow, quote, dimOf, etfs, renderCa
               const gridCls = `grid grid-cols-2 ${renderCard ? "gap-x-2 gap-y-4 xl:[grid-template-columns:repeat(var(--cols),var(--cw))]" : "gap-1.5"}`;
               const gridSt = renderCard ? ({ "--cols": cols[bi] } as import("react").CSSProperties) : undefined;
               /* 해외 대장주도 등락률 높은 순(흐린 것은 뒤로) — 고정이라 순서가 뒤죽박죽이었다(사용자 2026-11-12 "정렬 ?") */
-              const ov = [...b.lead].sort((x, y) => (Number(!!dimOf?.(x)) - Number(!!dimOf?.(y))) || keyOf(y, true) - keyOf(x, true));
+              const ov = [...b.lead].sort((x, y) => (Number(!!dimS?.(x)) - Number(!!dimS?.(y))) || keyOf(y, true) - keyOf(x, true));
               /* 국내 종목은 오늘 등락률 높은 순(사용자 2026-11-02), 흐린 종목은 아래로(2026-11-03), 거래대금 급증 종목은 맨 앞(2026-11-03) */
-              const kr = [...b.kr].sort((x, y) => ((hotOf?.(y) ?? 0) - (hotOf?.(x) ?? 0)) || (Number(!!dimOf?.(x)) - Number(!!dimOf?.(y))) || keyOf(y, false) - keyOf(x, false));
+              const kr = [...b.kr].sort((x, y) => (period === "day" ? (hotOf?.(y) ?? 0) - (hotOf?.(x) ?? 0) : 0) || (Number(!!dimS?.(x)) - Number(!!dimS?.(y))) || keyOf(y, false) - keyOf(x, false));
               const block = (syms: string[], lead: boolean) => syms.length > 0 && (
                 <div key={lead ? "ov" : "kr"} className={`p-1.5 ${renderCard ? "pt-3" : ""} rounded-xl border pg-mktgroup ${(lead ? mkt === "US" : mkt !== "US") ? "bg-yellow-50 border-white" : "bg-white border-white"}`}
                      title={lead ? "해외 대장주(미국은 간밤, 일본은 지금 장중)" : "국내 종목"}>

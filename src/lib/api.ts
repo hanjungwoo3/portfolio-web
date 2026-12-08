@@ -354,6 +354,11 @@ export async function fetchTossUsPrices(codes: string[]): Promise<Map<string, To
 //   c-chart/us-s/{code}/day:1 엔드포인트가 종목 자체 일봉(OHLC·USD)을 줌 → 배경 sparkline.
 //   응답 candles 는 최신→과거 순 → close 만 뽑아 과거→최신(오름차순)으로 반환.
 //   (sparkline 은 형태만 필요 → USD 원값 그대로. 환율 곱은 상수라 정규화 형태 불변)
+/** 날짜 붙은 일봉(과거→최신) — 업종 칸 1주·1달 기준가(lib/periodPct). 코드 모르면 [] */
+export async function fetchTossUsStockRows(symbol: string, count = 30): Promise<Array<{ date: string; close: number }>> {
+  const code = TOSS_US_STOCK_CODE[symbol] ?? getTossCode(symbol);
+  return code ? fetchTossUsCandleRows(code, count) : [];
+}
 export async function fetchTossUsStockCandles(symbol: string, count = 120): Promise<number[]> {
   const code = TOSS_US_STOCK_CODE[symbol] ?? getTossCode(symbol);
   if (!code) return [];

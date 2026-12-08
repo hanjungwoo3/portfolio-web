@@ -27,7 +27,8 @@ import { isSymbolSleeping, isMarketOpen, marketOfSymbol, isUsExtendedTradingOpen
 import { getDimSleepingEnabled, checkPersonalProxyYasunSupport } from "../lib/proxyConfig";
 import { useChartRange, pickCardChart, historyRange } from "../lib/chartRange";
 import { ChartRangeToggle, AvgMarketToggle } from "./ChartRangeToggle";
-import { PctViewToggle } from "./SectorSummaryBoard";
+import { PctViewToggle, PeriodToggle } from "./SectorSummaryBoard";
+import { usePeriod, usePeriodVer, periodPctOf } from "../lib/periodPct";
 import { WatchTableToggle } from "./WatchTable";
 import { useWatchTableMode } from "../lib/watchTable";
 import { AftPill } from "./SectorTabBar";
@@ -167,6 +168,7 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
 
   const tier0 = US_PAIRS.filter(p => p.tier === "T0");
   // 종목 하나의 '정규장 등락 + 그 뒤(애프터·프리) 움직임' — 국내는 15:30 뒤 정규장 종가 책갈피, 미국은 장 밖이면 최근 정규장 종가 기준
+  const sectorPeriod = usePeriod(); usePeriodVer();   // 업종 칸 오늘·1주·1달(사용자 2026-12-08)
   const pctView = usePctView();   // 정규·장외·통합 — 업종 칸 카드 큰 %(사용자 2026-11-30)
   const [watchTable, setWatchTable] = useWatchTableMode();   // 업종 칸 카드/표 — 관심종목과 같은 기억값(사용자 2026-12-05)
   const regExtOf = (sym: string): { reg: number; aft: number; ses?: "프리" | "애프터" | "데이" } | null => {
@@ -498,7 +500,10 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
               // 업종 칸(sobuGrid) 카드는 위 단추(정규·장외·통합)를 따른다 — 장 밖에 정규·장외 값이 있을 때만(사용자 2026-11-30 "일반 종목은?")
               //   국내 큰 % 는 원래 통합(어제 종가 대비), 미국은 장외(정규장 종가 대비)라 엇갈렸다. 지수 탭 등 다른 곳은 그대로
               const vx = section.render === "sobuGrid" ? regExtOf(p.symbol) : null;
-              const mainPct = vx && Number.isFinite(vx.reg) && Number.isFinite(vx.aft) ? pickPct(vx.reg, vx.aft, pctView) : showPct;
+              // 업종 칸 1주·1달(사용자 2026-12-08) — 그때 종가 대비 지금(lib/periodPct, 기준가 없으면 빈칸)
+              const perOn = section.render === "sobuGrid" && sectorPeriod !== "day";
+              const mainPct = perOn ? periodPctOf(p.symbol, effPrice)
+                : vx && Number.isFinite(vx.reg) && Number.isFinite(vx.aft) ? pickPct(vx.reg, vx.aft, pctView) : showPct;
               // direction === "inverse"(공포지수·환율·달러인덱스·금리 등) → 상승=한국 위험 → 색 반전
               // (빨강=좋음 / 파랑=나쁨 기준). SemiCheckTab 과 동일 규칙.
               const isInverse = false;   // 색 반전 없음 — 모든 카드 오르면 빨강·내리면 파랑(사용자 결정 2026-10-21). direction 은 설명용으로만 남긴다
@@ -733,9 +738,9 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
                       </span>
                       <span className="text-sm">{effPrice != null ? `${usDollar ? "$" : ""}${fmtPrice(p.symbol, effPrice)}` : "—"}</span>
                     </span>
-                    <span className={`flex-1 text-right text-xl font-bold tabular-nums ${sign}`}>
+                    <span className={`flex-1 text-right font-bold tabular-nums ${perOn ? `whitespace-nowrap ${mainPct != null && Math.abs(mainPct) >= 10 ? "text-base" : "text-lg"}` : "text-xl"} ${sign}`}>   {/* 1주·1달은 두 자리 % 가 흔해 한 단계 작게·한 줄로 */}
                       {/* 직전 틱 대비 화살표 — 주식 카드와 같은 규칙, % 왼쪽 */}
-                      <TickArrow value={effPrice} className="mr-1 text-sm" />
+                      {!perOn && <TickArrow value={effPrice} className="mr-1 text-sm" />}   {/* 1주·1달은 % 자리가 모자라 틱 화살표 생략 */}
                       {p.symbol === "CNNFG" && effPrice != null && effBase != null
                         // 0~100 점수라 % 가 아니라 점수 차(전일 대비). 31→18 이 "−43%" 로 찍히면 과장돼 보인다
                         ? (() => { const d = Math.round(effPrice - effBase); return `${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)}점`; })()
@@ -935,7 +940,7 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
                 {/* 업종 탭 안에서도 그래프 기간·해외/국내 단추를 설명 줄 앞에(사용자 2026-11-12 "로봇 안으로 들어가도 국내/해외 옮겨야지, 24시간 박스도 옆으로") */}
                 {(section.note || (page === "sobu" && section.render === "sobuGrid")) && (
                   <div className="text-[11px] text-gray-500 leading-snug flex items-center gap-2 flex-wrap">
-                    {page === "sobu" && section.render === "sobuGrid" && <span className="hidden lg:inline-flex gap-1 shrink-0"><AvgMarketToggle /><PctViewToggle /><WatchTableToggle on={watchTable} onChange={setWatchTable} small /></span>}
+                    {page === "sobu" && section.render === "sobuGrid" && <span className="hidden lg:inline-flex gap-1 shrink-0"><AvgMarketToggle /><PeriodToggle /><PctViewToggle /><WatchTableToggle on={watchTable} onChange={setWatchTable} small /></span>}
                     {section.note && <span>{section.note}</span>}
                     <ExtLinks links={section.extLinks} />
                   </div>
