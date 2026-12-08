@@ -23,6 +23,7 @@ import { BrokerLinkSection } from "./BrokerLinkSection";
 import { KisLinkSection } from "./KisLinkSection";
 import { isLinkedGroup, linkedGroupOf, BROKER_FOLDER, ensureLinkedGroupsInFolder } from "../lib/linkedGroups";
 import { FolderIcon } from "./FolderIcon";
+import { FolderSelect } from "./FolderSelect";
 import { FolderMembersEditor } from "./FolderMembersEditor";
 import { DisclosureFeed } from "./DisclosureFeed";
 import { SettingsTabBar } from "./SettingsTabBar";
@@ -1261,26 +1262,14 @@ export function MobileSimpleView() {
           const current = (members.includes(activeTab) || activeTab === allKey)
             ? activeTab : allKey;
           const folderActive = members.includes(activeTab) || activeTab === allKey;
-          // 폴더 탭 = 셀렉트(지수 묶음과 같은 모양, 사용자 결정 2026-10-26) — 전체보기 + 폴더 안 그룹. 수정/삭제는 아래 줄
+          // 폴더 탭 = 누르면 바로 전체보기(사용자 2026-12-08 "모바일에서 두 번씩 눌러야 해서 불편") — 그룹 고르기는 아래 왼쪽 선택 상자(FolderSelect)
           void current;
           return (
-            <span key={`folder_${folder.name}`}
-                  className={`shrink-0 inline-flex items-center rounded-md text-[11px] pl-1.5
-                              ${folderActive ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-600"}`}>
-              <FolderIcon folder={folder.name} className={folderActive && folder.name !== BROKER_FOLDER ? "!text-blue-200" : ""} />
-              <select value={folderActive ? activeTab : ""}
-                      onChange={e => { if (e.target.value) setActiveTab(e.target.value); }}
-                      className={`bg-transparent text-[11px] py-1 pl-1 pr-1 rounded-md focus:outline-none
-                                  ${folderActive ? "text-white font-bold" : "text-gray-700"}`}>
-                {!folderActive && <option value="" disabled hidden className="text-gray-800">{folder.name}</option>}
-                <optgroup label={folder.name}>
-                  <option value={allKey} className="text-gray-800">{FOLDER_ALL_LABEL}{(countByKey.get(allKey) ?? 0) > 0 ? ` (${countByKey.get(allKey)})` : ""}</option>
-                  {members.map(g => (
-                    <option key={g} value={g} className="text-gray-800">{g}{(countByKey.get(g) ?? 0) > 0 ? ` (${countByKey.get(g)})` : ""}</option>
-                  ))}
-                </optgroup>
-              </select>
-            </span>
+            <button key={`folder_${folder.name}`} onClick={() => setActiveTab(allKey)}
+                    className={`shrink-0 inline-flex items-center gap-0.5 px-2 py-1 rounded-md text-[11px] transition
+                                ${folderActive ? "bg-blue-600 text-white font-bold" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>
+              <FolderIcon folder={folder.name} className={folderActive && folder.name !== BROKER_FOLDER ? "!text-blue-200" : ""} />{folder.name}
+            </button>
           );
   };
 
@@ -1990,25 +1979,14 @@ export function MobileSimpleView() {
         if (!activeFolder) return null;
         const members = activeFolder.groups.filter(g => presentGroups.has(g))
                                     .sort((a, b) => a.localeCompare(b, "ko"));
-        // 그룹 고르기는 위 폴더 셀렉트로 옮겼다(2026-10-26) — 여기는 고른 그룹의 ⚙️ 이름변경·🗑 삭제만
-        if (!members.includes(activeTab)) return null;
-        const sel = activeTab;
-        const cnt = countByKey.get(sel) ?? 0;
+        if (!members.length || (members.length === 1 && activeFolder.name !== BROKER_FOLDER)) return null;   // 그룹 1개 폴더는 탭이 곧 그 그룹
+        // 폴더 안 그룹 고르기 — 왼쪽 위 선택 상자(사용자 2026-12-08, PC 와 같은 FolderSelect)
         return (
           <div ref={folderBarRef} data-noswipe style={{ top: (headerCollapsed ? 0 : 44) + navH }}
-               className="pg-menu sticky z-30 bg-white/95 backdrop-blur border-b border-gray-200
-                          px-2 py-1 flex items-center gap-1.5 whitespace-nowrap text-[11px] text-gray-600">
-            <span className="text-gray-400"><FolderIcon folder={activeFolder.name} className="mr-0.5" />{activeFolder.name} ›</span>
-            <span className="font-bold text-gray-800">{sel}</span>
-            {cnt > 0 && <span className="text-gray-400">{cnt}</span>}
-            <button type="button" title="그룹명 변경" onClick={() => void renameGroupInline(sel)}
-                    className="inline-flex items-center px-1 text-slate-500">
-              <Settings size={13} strokeWidth={2.2} />
-            </button>
-            {!isLinkedGroup(sel) && (   /* 증권사 연동 그룹은 삭제 없음 */
-              <button type="button" title="그룹 삭제" onClick={() => void deleteGroupInline(sel)}
-                      className="text-[12px] px-1 text-slate-500">🗑</button>
-            )}
+               className="pg-menu sticky z-30 bg-white/95 backdrop-blur border-b border-gray-200 px-2 py-1">
+            <FolderSelect small folder={activeFolder.name} members={members} allKey={folderAllKey(activeFolder.name)} active={activeTab}
+                          countOf={k => countByKey.get(k) ?? 0} onPick={setActiveTab}
+                          onRename={g => void renameGroupInline(g)} onDelete={g => void deleteGroupInline(g)} />
           </div>
         );
       })()}

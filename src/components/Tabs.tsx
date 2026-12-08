@@ -7,8 +7,9 @@ import { getIndependentGroupsMode } from "../lib/groupMode";
 import { DASHBOARD_PAGES, INDEX_GROUP_KEYS, type DashboardPage } from "../lib/dashboardGroups";
 import type { TabVisibility } from "../lib/tabVisibility";
 import type { GroupFolder } from "../lib/groupFolders";
-import { BROKER_FOLDER, isLinkedGroup } from "../lib/linkedGroups";
+import { BROKER_FOLDER } from "../lib/linkedGroups";
 import { FolderIcon } from "./FolderIcon";
+import { FolderSelect } from "./FolderSelect";
 import {
   getGroupFolders, folderAllKey, isFolderAllKey, folderNameOfAllKey, FOLDER_ALL_LABEL,
 } from "../lib/groupFolders";
@@ -148,48 +149,17 @@ export function Tabs({ tabs, activeKey, onChange, onRename, onDelete, folders, l
             </button>
           );
         }
-        // 폴더 탭 = 내주식 묶음처럼 **마우스를 올리면 펼쳐지는 메뉴**(사용자 결정 2026-10-26) — 전체보기 + 폴더 안 그룹.
-        //   탭 자체를 누르면 현재 그룹(없으면 전체보기)으로. 그룹 줄에 ⚙️ 이름변경·🗑 삭제(연동 그룹은 🗑 없음).
+        // 폴더 탭 = 누르면 바로 전체보기(사용자 2026-12-08 "클릭하면 기본 맨 위(전체보기)로 — 모바일에서 두 번씩 눌러야 해서 불편").
+        //   폴더 안 그룹 고르기·⚙️·🗑 는 탭 줄 아래 왼쪽 선택 상자(FolderSelect)로.
+        void current;
         const inGroup = members.includes(activeKey) ? activeKey : null;
-        const allCnt = countByKey.get(allKey) ?? 0;
         return (
-          <HoverMenu key={`__folder__${folder.name}`} title={`📁 ${folder.name}`} on={active}
-                     onTriggerClick={() => onChange(current)}
-                     trigger={<>
-                       <span><FolderIcon folder={folder.name} className="mr-0.5" />{folder.name}</span>
-                       {inGroup && <span className={`text-xs ${active ? "text-blue-500" : "text-gray-400"}`}>· {inGroup}</span>}
-                     </>}
-                     items={[
-                       { key: allKey, active: activeKey === allKey,
-                         label: <><span>{FOLDER_ALL_LABEL}</span>{allCnt > 0 && <span className="text-xs text-gray-400">{allCnt}</span>}</> },
-                       ...members.map(g => {
-                         const cnt = countByKey.get(g) ?? 0;
-                         return {
-                           key: g, active: g === activeKey,
-                           label: <>
-                             <span>{g}</span>
-                             {cnt > 0 && <span className="text-xs text-gray-400">{cnt}</span>}
-                             {/* 메뉴 줄이 button 이라 안에는 span role=button — 누르면 이동 대신 수정/삭제 */}
-                             {onRename && (
-                               <span role="button" tabIndex={0} title="그룹명 변경"
-                                     onClick={e => { e.stopPropagation(); handleRename(g, g); }}
-                                     className="ml-auto inline-flex items-center pl-2 text-slate-400 hover:text-slate-800">
-                                 <Settings size={12} strokeWidth={2.2} />
-                               </span>
-                             )}
-                             {onDelete && !isLinkedGroup(g) && (   /* 증권사 연동 그룹은 삭제 없음(연동 해제로) */
-                               <span role="button" tabIndex={0} title="그룹 삭제"
-                                     onClick={async e => {
-                                       e.stopPropagation();
-                                       if (await appConfirm(`"${g}" 그룹의 ${cnt}건을 모두 삭제할까요?\n(되돌릴 수 없음)`)) onDelete(g);
-                                     }}
-                                     className="inline-flex items-center pl-1 text-[11px] text-slate-400 hover:text-rose-600">🗑</span>
-                             )}
-                           </>,
-                         };
-                       }),
-                     ]}
-                     onPick={onChange} />
+          <button key={`__folder__${folder.name}`} onClick={() => onChange(allKey)}
+                  className={`shrink-0 inline-flex items-center gap-1 px-3 py-2 text-sm font-medium rounded-t-md border-b-2 -mb-px transition-colors
+                              ${active ? "border-blue-500 text-blue-700 bg-blue-50" : "border-transparent text-gray-500 hover:text-gray-700 hover:bg-gray-100"}`}>
+            <span><FolderIcon folder={folder.name} className="mr-0.5" />{folder.name}</span>
+            {inGroup && <span className={`text-xs ${active ? "text-blue-500" : "text-gray-400"}`}>· {inGroup}</span>}
+          </button>
         );
   };
   // 증권사연결 폴더는 지수 탭 바로 오른쪽에 고정, 나머지 폴더는 사용자 그룹 뒤(사용자 결정 2026-10-26)
@@ -286,6 +256,20 @@ export function Tabs({ tabs, activeKey, onChange, onRename, onDelete, folders, l
       {/* 폴더 — 📁 폴더(선택그룹) (증권사연결은 위 지수 옆에 고정) */}
       {otherFolders.map(renderFolder)}
       </nav>
+      {(() => {   /* 폴더 안이면 탭 줄 아래 왼쪽에 그룹 선택 상자 */
+        const f = folderList.find(x => activeKey === folderAllKey(x.name) || x.groups.some(g => g === activeKey && presentGroups.has(g)));
+        if (!f) return null;
+        const members = f.groups.filter(g => presentGroups.has(g)).sort((a, b) => a.localeCompare(b, "ko"));
+        if (!members.length || (members.length === 1 && f.name !== BROKER_FOLDER)) return null;
+        return (
+          <div className="py-1.5">
+            <FolderSelect folder={f.name} members={members} allKey={folderAllKey(f.name)} active={activeKey}
+                          countOf={k => countByKey.get(k) ?? 0} onPick={onChange}
+                          onRename={onRename ? g => void handleRename(g, g) : undefined}
+                          onDelete={onDelete ? async g => { if (await appConfirm(`"${g}" 그룹의 ${countByKey.get(g) ?? 0}건을 모두 삭제할까요?\n(되돌릴 수 없음)`)) onDelete(g); } : undefined} />
+          </div>
+        );
+      })()}
     </>
   );
 }
@@ -656,7 +640,7 @@ function HoverMenu({ title, on, trigger, items, onPick, onTriggerClick }: {
   return (
     <>
       <button ref={btnRef}
-              onMouseEnter={open} onMouseLeave={closeSoon}
+              onPointerEnter={e => { if (e.pointerType === "mouse") open(); }} onPointerLeave={e => { if (e.pointerType === "mouse") closeSoon(); }}   /* 터치는 열지 않고 바로 이동 — 휴대폰에서 첫 탭이 메뉴만 열어 두 번 눌러야 했다(사용자 2026-12-08) */
               onClick={() => { setPos(null); onTriggerClick(); }}
               className={`shrink-0 inline-flex items-center gap-1 pl-2 pr-1.5 py-2 text-sm font-medium rounded-t-md border-b-2 -mb-px
                           ${on ? "border-blue-500 bg-blue-50 text-blue-700" : "border-transparent text-gray-500 hover:text-gray-700 hover:bg-gray-100"}`}>
