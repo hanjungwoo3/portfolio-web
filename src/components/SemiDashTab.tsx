@@ -5,7 +5,7 @@
 //     · 코스피 투자자(네이버) 1분 / 선물 투자자(네이버) **20분 지연** / 선물 시세·옵션(한경) 실시간
 //   시세 카드는 지수 탭과 같은 쿼리키(yahoo-batch)라 캐시를 나눠 쓴다.
 //   신호 줄은 **숫자로 확인되는 사실만** — 매수·매도 추천 문장은 쓰지 않는다.
-import { readInvTape, recordInv, kstDate, OPT_TAPE_CODE, type InvPt } from "../lib/invTape";
+import { readInvTape, recordInv, kstDate, OPT_TAPE_CODE, OPT_GROSS_CALL, OPT_GROSS_PUT, type InvPt } from "../lib/invTape";
 import { krRegStart, krRegEnd, krSchedule, isKrAfterWindow, isMarketOpen } from "../lib/format";
 import { fetchKrRegularPrices } from "../lib/api";
 import { usRegExtOf, comboPct } from "../lib/avgMarket";
@@ -246,6 +246,7 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
   const [progTick, setProgTick] = useState(0);
   useEffect(() => { const on = () => setProgTick(t => t + 1); window.addEventListener(TAPE_EVENT, on); return () => window.removeEventListener(TAPE_EVENT, on); }, []);
   const optTape = useMemo(() => readInvTape(OPT_TAPE_CODE), [progTick]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const optGross = useMemo(() => ({ c: readInvTape(OPT_GROSS_CALL), p: readInvTape(OPT_GROSS_PUT) }), [progTick]);   // eslint-disable-line react-hooks/exhaustive-deps
   // prevDay = 지난 거래일을 보여 주는 중이면 그날 쌓아 둔 프로그램 기록(사용자 2026-11-21)
   const progOf = (code: string, prevDay?: string) => { void progTick; return kisFutAvailable() && PROG_CODES.some(([c]) => c === code) ? (prevDay ? loadProgTapePrev(code, prevDay) : loadProgTape(code)) : undefined; };
   const baseOf = (code: string) => { const x = sq(code); return x?.price && x.pct != null ? x.price / (1 + x.pct / 100) : undefined; };
@@ -630,7 +631,7 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
         {/* 옵션·종목 수급은 한 칸에 세로로 — 남는 폭을 수급 그래프 세 칸에(사용자 요청 2026-10-23) */}
         <div className="grid grid-rows-[auto_1fr] gap-1.5 min-h-0">   {/* 위 = 옵션, 아래 = 시장 공통 신호(사용자 2026-11-04) */}
         {/* 종목 수급 표는 뺐다(사용자 2026-11-04 "삭제") */}
-        <OptionBox opt={opt} vk={vk} dim={!weekday} frgn={kisOptInv} px={ks200} tape={optTape} />   {/* 장 마감 뒤에도 흐리지 않는다 — 주말만(사용자 2026-11-11 "여기도 흐림 안 되게") */}
+        <OptionBox opt={opt} vk={vk} dim={!weekday} frgn={kisOptInv} px={ks200} tape={optTape} gross={optGross} />   {/* 장 마감 뒤에도 흐리지 않는다 — 주말만(사용자 2026-11-11 "여기도 흐림 안 되게") */}
         {sigBox("시장 신호", sig.filter(n => !n.code), "아직 없음 — 코스피 외국인·선물·옵션 신호가 여기에", false, "max-h-[300px]",
           mktSummary && (
             <div className="mb-1.5 px-2 py-1.5 rounded bg-gray-50 border border-gray-200 text-[12.5px] leading-snug" title="아래 신호들을 숫자 규칙으로 묶은 것(AI 아님) — 하락·상승 쪽 신호 수로 결론">
@@ -1723,33 +1724,45 @@ const OPTION_GUIDE: [string, string][] = [
 ];
 // 외국인 콜·풋 누적 순매수(억) 시간별 — 앱이 켜진 동안 1분마다 쌓은 점(사용자 2026-12-07 "외국인 콜/풋 그래프")
 //   x = 08:45~15:45 고정, 빨강 = 콜 · 파랑 = 풋, 마우스 분의 값을 위에 표시
-// 외국인 콜·풋 — 10분 구간 막대(사용자 2026-12-08 "수급처럼 바그래프로, 더 많은 값이 강조되게")
-//   막대 = 그 10분 동안 누적 순매수가 변한 만큼(위 빨강 = 매수, 아래 파랑 = 매도). 줄마다 가장 큰 막대 기준 높이·진하기, 가장 큰 막대엔 시각·금액
+// 외국인 콜·풋 — 10분 구간 막대(사용자 2026-12-08 "수급처럼 바그래프로, 더 많은 값이 강조되게" · "한 라인에 위아래 바")
+//   한 줄 = 한 종류(콜 또는 풋). 흐린 위 빨강 = 그 10분 매수 · 흐린 아래 파랑 = 매도(총액 기록이 있을 때) · 진한 막대 = 순매수(매수−매도).
+//   줄마다 가장 큰 막대 기준 높이, 순매수는 클수록 진하게, 가장 큰 순매수 막대엔 시각·금액
 const OPT_BIN = 10, OPT_S = 8 * 60 + 45, OPT_E = 15 * 60 + 45, OPT_N = (OPT_E - OPT_S) / OPT_BIN;
-function optBins(tape: InvPt[], k: "f" | "i") {
+type OptBin = { d: number; cum: number; b?: number; s?: number } | null;
+function optDiff(tape: InvPt[], k: "f" | "i") {
   const m = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
   const pts = tape.filter(p => m(p.t) >= OPT_S && m(p.t) <= OPT_E + 1);
   const last: (number | null)[] = Array(OPT_N).fill(null);
   for (const p of pts) last[Math.min(OPT_N - 1, Math.floor((m(p.t) - OPT_S) / OPT_BIN))] = p[k];
   // 기준 = 0(장 시작부터 쌓았으면) / 늦게 켰으면 첫 기록값(그 전 누적은 한 막대로 몰지 않는다)
   let prev = pts.length && m(pts[0].t) > OPT_S + 5 ? pts[0][k] : 0;
-  const bins = last.map(v => { if (v == null) return null; const d = v - prev; prev = v; return { d, cum: v }; });
-  return { bins, cum: pts.length ? pts[pts.length - 1][k] : null };
+  return { bins: last.map(v => { if (v == null) return null; const d = v - prev; prev = v; return { d, cum: v }; }), cum: pts.length ? pts[pts.length - 1][k] : null };
 }
-function OptBarRow({ label, color, bins, cum, hov, setHov }: { label: string; color: string; bins: ({ d: number; cum: number } | null)[]; cum: number | null; hov: number | null; setHov: (i: number | null) => void }) {
+function optBins(tape: InvPt[], k: "f" | "i", gross?: InvPt[]): { bins: OptBin[]; cum: number | null; buy?: number; sell?: number } {
+  const n = optDiff(tape, k);
+  if (!gross?.length) return n;
+  const gb = optDiff(gross, "f"), gs = optDiff(gross, "i");
+  const g = gross[gross.length - 1];
+  return { ...n, buy: g.f, sell: g.i, bins: n.bins.map((x, i) => (x ? { ...x, b: gb.bins[i]?.d, s: gs.bins[i]?.d } : x)) };
+}
+function OptBarRow({ label, color, row, hov, setHov }: { label: string; color: string; row: ReturnType<typeof optBins>; hov: number | null; setHov: (i: number | null) => void }) {
   const W = 300, H = 40, bw = W / OPT_N, mid = H / 2;
+  const { bins, cum } = row;
   const ds = bins.map(b => b?.d ?? 0);
-  const mx = Math.max(1, ...ds.map(Math.abs));
-  const buy = ds.filter(d => d > 0).reduce((a, d) => a + d, 0), sell = ds.filter(d => d < 0).reduce((a, d) => a + d, 0);
+  const mx = Math.max(1, ...bins.flatMap(b => (b ? [Math.abs(b.d), b.b ?? 0, b.s ?? 0] : [0])));
+  const nmx = Math.max(1, ...ds.map(Math.abs));
+  const buy = row.buy ?? ds.filter(d => d > 0).reduce((a, d) => a + d, 0), sell = row.sell != null ? -row.sell : ds.filter(d => d < 0).reduce((a, d) => a + d, 0);
   const top = ds.reduce((bi, d, i) => (Math.abs(d) > Math.abs(ds[bi]) ? i : bi), 0);
   const fmt = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v).toLocaleString()}억`;
   const tOf = (i: number) => { const t = OPT_S + i * OPT_BIN; return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
   const h = hov != null ? bins[hov] : null;
+  const hh = (v: number) => Math.max(1, (Math.abs(v) / mx) * (mid - 1));
   return (
     <div>
       <div className="flex flex-wrap items-baseline gap-x-1.5 text-gray-400">
         <span className="font-medium" style={{ color }}>{label}</span>
-        {h ? <span>{tOf(hov!)}~ {fmt(h.d)} · 누적 {fmt(h.cum)}</span> : <span>({fmt(buy)} {fmt(sell)})</span>}
+        {h ? <span>{tOf(hov!)}~ {h.b != null && h.s != null ? `매수 ${Math.round(h.b)} · 매도 ${Math.round(h.s)} · ` : ""}순 {fmt(h.d)} · 누적 {fmt(h.cum)}</span>
+           : <span title={row.buy != null ? "외국인 오늘 매수·매도 총액(한투)" : "10분 순매수의 + 합 · − 합"}>({fmt(buy)} {fmt(sell)})</span>}
         {cum != null && <b className={`ml-auto ${cum > 0 ? "text-rose-600" : cum < 0 ? "text-blue-600" : "text-gray-500"}`}>{fmt(cum)}</b>}
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full h-[38px] block"
@@ -1757,24 +1770,27 @@ function OptBarRow({ label, color, bins, cum, hov, setHov }: { label: string; co
         <line x1={0} x2={W} y1={mid} y2={mid} stroke="#e5e7eb" vectorEffect="non-scaling-stroke" />
         {hov != null && <rect x={hov * bw} y={0} width={bw} height={H} fill="#f3f4f6" />}
         {bins.map((b, i) => {
-          if (!b || Math.round(b.d * 10) === 0) return null;
-          const r = Math.abs(b.d) / mx, hh = Math.max(1, r * (mid - 1));
-          return <rect key={i} x={i * bw + bw * 0.15} width={bw * 0.7} y={b.d > 0 ? mid - hh : mid} height={hh}
-                       fill={b.d > 0 ? "#e11d48" : "#2563eb"} opacity={0.25 + 0.75 * r} />;
+          if (!b) return null;
+          const x = i * bw + bw * 0.12, w = bw * 0.76;
+          return <g key={i}>
+            {b.b != null && b.b > 0 && <rect x={x} width={w} y={mid - hh(b.b)} height={hh(b.b)} fill="#fda4af" opacity={0.45} />}
+            {b.s != null && b.s > 0 && <rect x={x} width={w} y={mid} height={hh(b.s)} fill="#93c5fd" opacity={0.45} />}
+            {Math.round(b.d * 10) !== 0 && <rect x={x + w * 0.2} width={w * 0.6} y={b.d > 0 ? mid - hh(b.d) : mid} height={hh(b.d)}
+                       fill={b.d > 0 ? "#e11d48" : "#2563eb"} opacity={0.45 + 0.55 * (Math.abs(b.d) / nmx)} />}
+          </g>;
         })}
       </svg>
-      {bins[top] && Math.abs(ds[top]) >= 1 && <div className="text-[9px] text-gray-400 -mt-0.5" style={{ paddingLeft: `${Math.min(80, (top / OPT_N) * 100)}%` }}>▲ 최대 {tOf(top)} {fmt(ds[top])}</div>}
+      {bins[top] && Math.abs(ds[top]) >= 1 && <div className="text-[9px] text-gray-400 -mt-0.5" style={{ paddingLeft: `${Math.min(80, (top / OPT_N) * 100)}%` }}>▲ 최대 {tOf(top)} 순 {fmt(ds[top])}</div>}
     </div>
   );
 }
-function OptFrgnChart({ tape }: { tape: InvPt[] }) {
+function OptFrgnChart({ tape, gross }: { tape: InvPt[]; gross?: { c: InvPt[]; p: InvPt[] } }) {
   const [hov, setHov] = useState<number | null>(null);
-  const c = optBins(tape, "f"), p = optBins(tape, "i");
   return (
     <div className="h-full flex flex-col gap-0.5 text-[10px] tabular-nums">
-      <div className="text-gray-400"><span className="text-gray-600 font-medium">외국인 10분별</span> {tape.length ? "" : "· 앱이 켜진 동안 1분마다 쌓아요(장중 08:45~15:45)"}</div>
-      <OptBarRow label="콜" color="#e11d48" bins={c.bins} cum={c.cum} hov={hov} setHov={setHov} />
-      <OptBarRow label="풋" color="#2563eb" bins={p.bins} cum={p.cum} hov={hov} setHov={setHov} />
+      <div className="text-gray-400"><span className="text-gray-600 font-medium">외국인 10분별</span> {tape.length ? "· 흐림 = 매수·매도 · 진함 = 순" : "· 앱이 켜진 동안 1분마다 쌓아요(장중 08:45~15:45)"}</div>
+      <OptBarRow label="콜" color="#e11d48" row={optBins(tape, "f", gross?.c)} hov={hov} setHov={setHov} />
+      <OptBarRow label="풋" color="#2563eb" row={optBins(tape, "i", gross?.p)} hov={hov} setHov={setHov} />
       <div className="flex justify-between text-gray-400"><span>08:45</span><span>12:00</span><span>15:45</span></div>
     </div>
   );
@@ -1843,7 +1859,7 @@ function StrikeBars({ rows: all, px }: { rows: { k: number; callOi: number; putO
     </div>
   );
 }
-function OptionBox({ opt, vk, dim: dimIn, frgn, px, tape }: { opt?: Awaited<ReturnType<typeof fetchKospi200OptionSummary>> | KisOptionSummary; vk?: UsIndex; dim?: boolean; frgn?: KisOptInvestor; px?: number; tape?: InvPt[] }) {
+function OptionBox({ opt, vk, dim: dimIn, frgn, px, tape, gross }: { opt?: Awaited<ReturnType<typeof fetchKospi200OptionSummary>> | KisOptionSummary; vk?: UsIndex; dim?: boolean; frgn?: KisOptInvestor; px?: number; tape?: InvPt[]; gross?: { c: InvPt[]; p: InvPt[] } }) {
   const dim = dimIn && getDimSleepingEnabled();   // 설정 "장 마감 시 종목 흐리게" 를 따른다(사용자 지적 2026-10-23)
   const [guide, setGuide] = useState(false);
   const pcr = opt && opt.callVol > 0 ? opt.putVol / opt.callVol : undefined;
@@ -1879,7 +1895,7 @@ function OptionBox({ opt, vk, dim: dimIn, frgn, px, tape }: { opt?: Awaited<Retu
           </>)}
           <span className="text-gray-500">V-KOSPI</span><b className={vk ? up(vk.pct) : "text-gray-300"}>{vk ? `${vk.price.toFixed(2)} (${sgn(vk.pct)}%)` : "-"}{vk ? tag(vk.price >= 30 ? "공포" : vk.price >= 20 ? "경계" : "안정") : null}</b>
         </div>
-        {frgn?.call && frgn.put ? <div className="flex-1 min-w-[150px]"><OptFrgnChart tape={tape ?? []} /></div> : null}
+        {frgn?.call && frgn.put ? <div className="flex-1 min-w-[150px]"><OptFrgnChart tape={tape ?? []} gross={gross} /></div> : null}
         </div>
       )}
       {opt?.strikes?.length ? <StrikeBars rows={opt.strikes} px={px} /> : null}

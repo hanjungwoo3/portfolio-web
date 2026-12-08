@@ -219,7 +219,8 @@ export async function fetchKisK200FutInvestor(): Promise<KisFutInvestor | null> 
 //   시장구분 K2I · 업종구분 콜 OC01·풋 OP01 — 실측 확인(2026-12-07 앱: 외국인 콜 +336억 = HTS 와 같다, 거래대금 백만원→억원 맞음).
 //   조회 시점 누적 하나만 준다 → 시간별은 앱이 1분마다 쌓는다(SemiDashTab, lib/invTape 코드 "K200OPT").
 //   엉뚱한 코드면 선물·주식 값을 그대로 돌려줄 수 있어 → 콜·풋 응답이 서로 다르고 선물 응답과도 다를 때만 인정한다.
-export interface KisOptSide { qty: number; amtEok: number; mkt: string }
+/** buyEok·sellEok = 외국인 매수·매도 거래대금 누적(억, 필드명 frgn_shnu/seln_tr_pbmn — 없으면 NaN) */
+export interface KisOptSide { qty: number; amtEok: number; mkt: string; buyEok: number; sellEok: number }
 /** idle = 응답은 왔는데 외국인 매도가 0 — 장 시작 전(자정 지나 날짜가 넘어간 뒤 ~ 08:45) */
 export interface KisOptInvestor { call?: KisOptSide; put?: KisOptSide; tried: string[]; idle?: boolean }
 const OPT_CANDIDATES: { call: [string, string]; put: [string, string] }[] = [
@@ -240,7 +241,8 @@ export async function fetchKisK200OptInvestor(): Promise<KisOptInvestor> {
       tried.push(`${a}|${b}:${row ? `매도${sell}·순${qty}·${amt}` : (body.msg1 ?? "빈 응답")}`);
       if (row) { rows++; if (!(sell > 0)) zeros++; }
       if (!row || !(sell > 0) || !Number.isFinite(qty)) return null;
-      return { qty, amtEok: Number.isFinite(amt) ? amt / 100 : NaN, mkt: `${a}|${b}`, sell };   // 거래대금 백만원 → 억원(추정 — HTS 와 맞춰 확인)
+      const gb = num(row?.frgn_shnu_tr_pbmn), gs = num(row?.frgn_seln_tr_pbmn);
+      return { qty, amtEok: Number.isFinite(amt) ? amt / 100 : NaN, mkt: `${a}|${b}`, sell, buyEok: Number.isFinite(gb) ? gb / 100 : NaN, sellEok: Number.isFinite(gs) ? gs / 100 : NaN };   // 거래대금 백만원 → 억원(추정 — HTS 와 맞춰 확인)
     } catch (e) { tried.push(`${a}|${b}:오류 ${String(e).slice(0, 40)}`); return null; }
   };
   // 한 번 맞은 코드는 기억 — 다음부터 2콜(검증용 선물 조회 생략)

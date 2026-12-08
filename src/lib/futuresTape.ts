@@ -5,7 +5,7 @@ import { lsLastFail } from "./lsGuard";
 import { bigGet, bigSet } from "./bigStore";
 import { fetchKrFuturesLive } from "./api";
 import { fetchKisK200FutInvestor, fetchKisK200OptInvestor, kisFutAvailable } from "./kisFutures";
-import { recordInv, OPT_TAPE_CODE } from "./invTape";
+import { recordInv, OPT_TAPE_CODE, OPT_GROSS_CALL, OPT_GROSS_PUT } from "./invTape";
 import { kisGet } from "./broker";
 
 export interface OiPt { t: string; oi: number; p: number }
@@ -108,6 +108,8 @@ export function startFuturesTape(): void {
       try {
         const o = await fetchKisK200OptInvestor();
         if (o.call && o.put && Number.isFinite(o.call.amtEok) && Number.isFinite(o.put.amtEok) && recordInv(OPT_TAPE_CODE, o.call.amtEok, o.put.amtEok)) changed = true;
+        if (o.call && Number.isFinite(o.call.buyEok) && Number.isFinite(o.call.sellEok) && recordInv(OPT_GROSS_CALL, o.call.buyEok, o.call.sellEok)) changed = true;
+        if (o.put && Number.isFinite(o.put.buyEok) && Number.isFinite(o.put.sellEok) && recordInv(OPT_GROSS_PUT, o.put.buyEok, o.put.sellEok)) changed = true;
       } catch { /* 다음 분에 */ }
     }
     if (kisFutAvailable()) {   // 프로그램 매매 — 프리 08:00 ~ 애프터 20:00(통합)

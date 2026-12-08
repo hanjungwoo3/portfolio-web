@@ -9,6 +9,8 @@ export interface InvPt { t: string; f: number; i: number }
 export const INV_TAPE_EVENT = "pg-inv-tape";
 /** 코스피200 옵션 외국인 기록용 가짜 코드 — f = 외국인 콜 순매수(억) · i = 외국인 풋(억). 기록은 lib/futuresTape 기록기 */
 export const OPT_TAPE_CODE = "K200OPT";
+/** 외국인 콜·풋 매수·매도 총액(억) — f = 매수 누적 · i = 매도 누적. 막대 그래프의 흐린 위·아래(사용자 2026-12-08 "한 라인에 위아래 바") */
+export const OPT_GROSS_CALL = "K200OPT_C", OPT_GROSS_PUT = "K200OPT_P";
 const INDEX_KEY = "inv_tape_dates";
 const KEEP_DAYS = 5;
 const keyOf = (code: string, date: string) => `inv_tape_${date}_${code}`;
