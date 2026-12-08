@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { SECTOR_OVERVIEW_IDS, type DashboardSection } from "../lib/dashboardGroups";
 import { avgMarketNow, isOverseasTicker, useAvgMarket, usePctView, pctViewNow, pickPct, comboPct, type PctView } from "../lib/avgMarket";
+import { usePeriod, usePeriodVer, ensurePeriodBases, periodPctOf, periodWaiting } from "../lib/periodPct";
 
 const KEY = "portfolio_sector_page_tab";
 const OVERVIEW = "overview";
@@ -69,6 +70,16 @@ export function sectorAvg(s: DashboardSection, pctOf: (sym: string) => number | 
   return stat(ps.map(r => ({ r, a: null })));
 }
 
+/** 1주·1달 업종 평균 — 칸 종목(국내 모드 .KS / 해외 모드 해외 대장주)의 '그때 종가 대비 지금' 단순 평균·오른/내린 수.
+ *  흐림(장 마감)은 기간 수익률과 상관없어 안 뺀다. 칸 종목 중 기준가를 아직 받는 중이면 "wait"(사용자 2026-12-09 "left 도 정렬") */
+function sectorPeriodAvg(s: DashboardSection, priceOf: (sym: string) => number | null | undefined): SectorStat | "wait" | null {
+  const syms = [...new Set(s.rows.flat())].filter(avgMarketNow() === "US" ? isOverseasTicker : (x: string) => /\.KS$/.test(x));
+  if (syms.some(periodWaiting)) return "wait";
+  const ps = syms.map(x => periodPctOf(x, priceOf(x))).filter((v): v is number => v != null && Number.isFinite(v));
+  if (!ps.length) return null;
+  return { avg: ps.reduce((t, v) => t + v, 0) / ps.length, up: ps.filter(v => v > 0).length, down: ps.filter(v => v < 0).length };
+}
+
 /** 애프터 꼬리표 — 카드 오른쪽 위 배지와 같은 꼴(정규장 종가 대비 지금, 사용자 2026-11-05) */
 export function AftPill({ v, n, label }: { v: number; n?: number; label?: string }) {
   return (
@@ -110,11 +121,12 @@ export function RegAftValue({ avg, aft, n, stacked, prefix, className = "", alig
 /** 업종 탭 사이에 같은 꼴로 끼는 기준선(KODEX 200·코스닥150 등) — 같은 꼴·상승/하락 수, 맨 위 고정(사용자 2026-11-13) */
 export interface TabExtra { id: string; label: string; pct: number | null; aft?: number | null; up: number; down: number; onClick: () => void; hint?: string }   // aft = 장 밖 움직임(있으면 정규 작게·이것 크게)
 
-export function SectorTabBar({ sections, active, onChange, trailing, compact, avgOf, vertical, extras = [] }: {
+export function SectorTabBar({ sections, active, onChange, trailing, compact, avgOf, vertical, extras = [], priceOf }: {
   extras?: TabExtra[];
   sections: DashboardSection[]; active: string; onChange: (id: string) => void; trailing?: React.ReactNode; compact?: boolean;
   avgOf?: (s: DashboardSection) => SectorStat | null;
   vertical?: boolean;   // PC 왼쪽 세로 탭
+  priceOf?: (sym: string) => number | null | undefined;   // 지금 가격 — 있으면 1주·1달 고를 때 탭 평균·정렬도 그 기간으로(사용자 2026-12-09)
 }) {
   const view = usePctView();   // 정규·장외·통합 — 크게 보이는 값·순서(사용자 2026-11-30)
   const avgMkt = useAvgMarket();   // 한국/미국 전환에 다시 그리기(평균은 avgOf → sectorAvg 가 avgMarketNow 로 읽는다)
@@ -144,7 +156,18 @@ export function SectorTabBar({ sections, active, onChange, trailing, compact, av
   });
   const stopFollow = () => { follow.current.on = false; };
   // 탭마다 평균은 한 번만 — 정렬과 그리기에서 두 번 계산하던 것(무거움 실측, 2026-11-13)
-  const stats = new Map(sections.map(x => [x.id, avgOf?.(x) ?? null]));
+  // 1주·1달 — 고른 칸 먼저, 나머지 칸 종목 기준가를 뒤에서 받는다(하루 기억, 1주·1달 같은 1콜). 다 받은 칸부터 기간 평균으로 바뀌고 받는 중인 칸은 '…'·맨 아래
+  const period = usePeriod(); usePeriodVer();
+  const perOn = !!priceOf && period !== "day";
+  const allKey = perOn ? [...sections].sort((a, b) => Number(b.id === active) - Number(a.id === active)).flatMap(x => x.rows.flat()).join(",") : "";
+  useEffect(() => { if (allKey) ensurePeriodBases([...new Set(allKey.split(","))]); }, [allKey]);
+  const waiting = new Set<string>();
+  const stats = new Map(sections.map(x => {
+    if (!perOn) return [x.id, avgOf?.(x) ?? null];
+    const v = sectorPeriodAvg(x, priceOf!);
+    if (v === "wait") { waiting.add(x.id); return [x.id, null]; }
+    return [x.id, v];
+  }));
   const order = new Map<string, number>();
   return (
     <div ref={barRef} onTouchStart={stopFollow} onWheel={stopFollow} onPointerDown={stopFollow} className={vertical ? "flex flex-col gap-1" : `relative flex items-center gap-1 overflow-x-auto ${compact ? "pb-0.5" : ""}`}>
@@ -191,12 +214,14 @@ export function SectorTabBar({ sections, active, onChange, trailing, compact, av
                 </span>
                 <span className="flex items-end gap-1.5 w-full">
                   {avg != null && <RegAftValue avg={avg} aft={st?.aft} n={st?.aftN} sum={st?.sum} view={view} stacked className="whitespace-nowrap text-[12px]" />}
+                  {waiting.has(s.id) && <span className="text-[12px] text-gray-400" title="1주·1달 기준가 받는 중">…</span>}
                   {st && st.up + st.down > 0 && <span className="flex-1 min-w-0"><UpDownBar up={st.up} down={st.down} /></span>}
                 </span>
               </span>
             ) : (<>
               <span className="inline-flex items-center gap-1">{order.has(s.id) && <span className="text-[10px] font-normal text-gray-400 tabular-nums">{order.get(s.id)}.</span>}{s.short}</span>
               {avg != null && <RegAftValue avg={avg} aft={st?.aft} n={st?.aftN} sum={st?.sum} view={view} stacked className={`whitespace-nowrap ${compact ? "text-[10px]" : "text-[11px]"}`} />}
+              {waiting.has(s.id) && <span className={`text-gray-400 ${compact ? "text-[10px]" : "text-[11px]"}`} title="1주·1달 기준가 받는 중">…</span>}
               {st && <span className={`tabular-nums font-normal whitespace-nowrap ${compact ? "text-[9.5px]" : "text-[10px]"} text-gray-500`}>
                 <span className="text-rose-600">▲{st.up}</span> <span className="text-blue-600">▼{st.down}</span>
               </span>}

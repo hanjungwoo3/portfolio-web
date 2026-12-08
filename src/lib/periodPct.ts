@@ -93,3 +93,8 @@ export function periodPctOf(sym: string, price: number | null | undefined, p: Pe
 }
 /** 받는 중인지(남은 수) */
 export const periodPending = () => inflight.size;
+/** 이 종목 기준가를 아직 기다리는 중인지 — 받을 수 있는 종목인데 기억에도 없고 실패도 아님(왼쪽 업종 줄 '…' 표시용) */
+export function periodWaiting(sym: string): boolean {
+  load();
+  return (isKr(sym) || isUs(sym)) && !cache[sym] && !failed.has(sym);
+}

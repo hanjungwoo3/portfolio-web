@@ -871,7 +871,7 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
             {/* 좁은 화면은 가로 탭, 넓은 화면(lg)은 아래 왼쪽 세로 탭(사용자 2026-11-03 "탭을 왼쪽에") — 여기엔 차트 기간만 */}
             <div className="lg:hidden">
               <SectorTabBar sections={SECTOR_TABS} active={sectorTab} onChange={setSectorTab} trailing={<span className="inline-flex gap-1"><WatchTableToggle on={watchTable} onChange={setWatchTable} /><AvgMarketToggle /><ChartRangeToggle /></span>}
-                            avgOf={s => sectorAvg(s, sym => displayPctOf(sym, usMap.get(sym)), dimOf, regExtOf)} />
+                            avgOf={s => sectorAvg(s, sym => displayPctOf(sym, usMap.get(sym)), dimOf, regExtOf)} priceOf={sym => usMap.get(sym)?.price} />
             </div>
           </div>
         : sectionsOverride ? null : <GroupNavBar items={navItems} idPrefix="usidx-"
@@ -883,7 +883,7 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
       {page === "sobu" && (
         <aside className="hidden lg:flex lg:flex-col lg:gap-2 sticky shrink-0 w-[116px] overflow-y-auto overscroll-contain [scrollbar-width:thin] pr-0.5" style={{ top: navStickyTop + 8, maxHeight: `calc(100vh - ${navStickyTop + 16}px)` }}>   {/* 왼쪽 줄만 따로 스크롤(사용자 2026-12-07 "left 도 별도로 스크롤 — 모바일 top 처럼") */}   {/* 위 빈 줄 없이 — 차트 기간 단추도 왼쪽 줄 맨 위(사용자 2026-11-03) */}
           <SectorTabBar vertical sections={SECTOR_TABS} active={sectorTab} onChange={setSectorTab} extras={idxExtras}
-                        avgOf={s => sectorAvg(s, sym => displayPctOf(sym, usMap.get(sym)), dimOf, regExtOf)} />
+                        avgOf={s => sectorAvg(s, sym => displayPctOf(sym, usMap.get(sym)), dimOf, regExtOf)} priceOf={sym => usMap.get(sym)?.price} />
         </aside>
       )}
       <div className={`space-y-4 ${page === "sobu" ? "lg:flex-1 lg:min-w-0" : ""}`}>

@@ -2355,7 +2355,7 @@ export function MobileSimpleView() {
                   {/* 해외/국내 단추는 탭 줄 위 한 줄 — 탭 줄 끝에 붙어 너무 오른쪽이라 안 보였다(사용자 2026-11-18) */}
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-500"><AvgMarketToggle /><PeriodToggle /><PctViewToggle /><span className="whitespace-nowrap">기준으로 평균·정렬</span><WatchTableToggle on={watchTable} onChange={setWatchTable} small /></div>
                   <SectorTabBar sections={sectorTabsOf(pageSecs)} active={sectorTabM} onChange={setSectorTabM} compact
-                                avgOf={s => sectorAvg(s, sym => displayPctOf(sym, usMap.get(sym)), dimOf, regExtOfM)} />
+                                avgOf={s => sectorAvg(s, sym => displayPctOf(sym, usMap.get(sym)), dimOf, regExtOfM)} priceOf={sym => usMap.get(sym)?.price} />
                 </div>
               : <GroupNavBar items={dashboardGroupNav(sections)} idPrefix="midx-" compact floating
                              stickyTop={idxStickyTop} scrollMarginTop={idxScrollMargin} />}
