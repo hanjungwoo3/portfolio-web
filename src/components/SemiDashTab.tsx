@@ -1723,33 +1723,58 @@ const OPTION_GUIDE: [string, string][] = [
 ];
 // 외국인 콜·풋 누적 순매수(억) 시간별 — 앱이 켜진 동안 1분마다 쌓은 점(사용자 2026-12-07 "외국인 콜/풋 그래프")
 //   x = 08:45~15:45 고정, 빨강 = 콜 · 파랑 = 풋, 마우스 분의 값을 위에 표시
+// 외국인 콜·풋 — 10분 구간 막대(사용자 2026-12-08 "수급처럼 바그래프로, 더 많은 값이 강조되게")
+//   막대 = 그 10분 동안 누적 순매수가 변한 만큼(위 빨강 = 매수, 아래 파랑 = 매도). 줄마다 가장 큰 막대 기준 높이·진하기, 가장 큰 막대엔 시각·금액
+const OPT_BIN = 10, OPT_S = 8 * 60 + 45, OPT_E = 15 * 60 + 45, OPT_N = (OPT_E - OPT_S) / OPT_BIN;
+function optBins(tape: InvPt[], k: "f" | "i") {
+  const m = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const pts = tape.filter(p => m(p.t) >= OPT_S && m(p.t) <= OPT_E + 1);
+  const last: (number | null)[] = Array(OPT_N).fill(null);
+  for (const p of pts) last[Math.min(OPT_N - 1, Math.floor((m(p.t) - OPT_S) / OPT_BIN))] = p[k];
+  // 기준 = 0(장 시작부터 쌓았으면) / 늦게 켰으면 첫 기록값(그 전 누적은 한 막대로 몰지 않는다)
+  let prev = pts.length && m(pts[0].t) > OPT_S + 5 ? pts[0][k] : 0;
+  const bins = last.map(v => { if (v == null) return null; const d = v - prev; prev = v; return { d, cum: v }; });
+  return { bins, cum: pts.length ? pts[pts.length - 1][k] : null };
+}
+function OptBarRow({ label, color, bins, cum, hov, setHov }: { label: string; color: string; bins: ({ d: number; cum: number } | null)[]; cum: number | null; hov: number | null; setHov: (i: number | null) => void }) {
+  const W = 300, H = 40, bw = W / OPT_N, mid = H / 2;
+  const ds = bins.map(b => b?.d ?? 0);
+  const mx = Math.max(1, ...ds.map(Math.abs));
+  const buy = ds.filter(d => d > 0).reduce((a, d) => a + d, 0), sell = ds.filter(d => d < 0).reduce((a, d) => a + d, 0);
+  const top = ds.reduce((bi, d, i) => (Math.abs(d) > Math.abs(ds[bi]) ? i : bi), 0);
+  const fmt = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v).toLocaleString()}억`;
+  const tOf = (i: number) => { const t = OPT_S + i * OPT_BIN; return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
+  const h = hov != null ? bins[hov] : null;
+  return (
+    <div>
+      <div className="flex flex-wrap items-baseline gap-x-1.5 text-gray-400">
+        <span className="font-medium" style={{ color }}>{label}</span>
+        {h ? <span>{tOf(hov!)}~ {fmt(h.d)} · 누적 {fmt(h.cum)}</span> : <span>({fmt(buy)} {fmt(sell)})</span>}
+        {cum != null && <b className={`ml-auto ${cum > 0 ? "text-rose-600" : cum < 0 ? "text-blue-600" : "text-gray-500"}`}>{fmt(cum)}</b>}
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full h-[38px] block"
+           onMouseMove={e => { const r = e.currentTarget.getBoundingClientRect(); setHov(Math.max(0, Math.min(OPT_N - 1, Math.floor(((e.clientX - r.left) / r.width) * OPT_N)))); }} onMouseLeave={() => setHov(null)}>
+        <line x1={0} x2={W} y1={mid} y2={mid} stroke="#e5e7eb" vectorEffect="non-scaling-stroke" />
+        {hov != null && <rect x={hov * bw} y={0} width={bw} height={H} fill="#f3f4f6" />}
+        {bins.map((b, i) => {
+          if (!b || Math.round(b.d * 10) === 0) return null;
+          const r = Math.abs(b.d) / mx, hh = Math.max(1, r * (mid - 1));
+          return <rect key={i} x={i * bw + bw * 0.15} width={bw * 0.7} y={b.d > 0 ? mid - hh : mid} height={hh}
+                       fill={b.d > 0 ? "#e11d48" : "#2563eb"} opacity={0.25 + 0.75 * r} />;
+        })}
+      </svg>
+      {bins[top] && Math.abs(ds[top]) >= 1 && <div className="text-[9px] text-gray-400 -mt-0.5" style={{ paddingLeft: `${Math.min(80, (top / OPT_N) * 100)}%` }}>▲ 최대 {tOf(top)} {fmt(ds[top])}</div>}
+    </div>
+  );
+}
 function OptFrgnChart({ tape }: { tape: InvPt[] }) {
   const [hov, setHov] = useState<number | null>(null);
-  const W = 300, H = 70, S = 8 * 60 + 45, E = 15 * 60 + 45;
-  const m = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-  const pts = tape.filter(p => m(p.t) >= S && m(p.t) <= E + 1);
-  const x = (t: string) => ((Math.min(E, m(t)) - S) / (E - S)) * W;
-  const vals = pts.flatMap(p => [p.f, p.i]);
-  const hi = Math.max(10, ...vals), lo = Math.min(-10, ...vals);
-  const y = (v: number) => 4 + ((hi - v) / (hi - lo)) * (H - 8);
-  const path = (k: "f" | "i") => pts.map((p, j) => `${j ? "L" : "M"}${x(p.t).toFixed(1)},${y(p[k]).toFixed(1)}`).join("");
-  const at = hov != null && pts.length ? pts.reduce((b, p) => (Math.abs(x(p.t) - hov) < Math.abs(x(b.t) - hov) ? p : b), pts[0]) : pts[pts.length - 1];
-  const fmt = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v).toLocaleString()}억`;
+  const c = optBins(tape, "f"), p = optBins(tape, "i");
   return (
-    <div className="h-full flex flex-col text-[10px] tabular-nums">
-      <div className="flex flex-wrap items-baseline gap-x-1.5 text-gray-400">
-        <span className="text-gray-600 font-medium">외국인 누적</span>
-        {at ? <><span>{at.t}</span><span className="text-rose-600">콜 {fmt(at.f)}</span><span className="text-blue-600">풋 {fmt(at.i)}</span></> : <span>앱이 켜진 동안 1분마다 쌓아요(장중 08:45~15:45)</span>}
-      </div>
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full flex-1 min-h-[90px] block"
-           onMouseMove={e => { const r = e.currentTarget.getBoundingClientRect(); setHov(((e.clientX - r.left) / r.width) * W); }} onMouseLeave={() => setHov(null)}>
-        <line x1={0} x2={W} y1={y(0)} y2={y(0)} stroke="#d1d5db" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
-        {["09:00", "12:00", "15:00"].map(t => <line key={t} x1={x(t)} x2={x(t)} y1={0} y2={H} stroke="#f3f4f6" vectorEffect="non-scaling-stroke" />)}
-        {pts.length > 1 && <path d={path("f")} fill="none" stroke="#e11d48" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />}
-        {pts.length > 1 && <path d={path("i")} fill="none" stroke="#2563eb" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />}
-        {pts.length === 1 && <><circle cx={x(pts[0].t)} cy={y(pts[0].f)} r={2} fill="#e11d48" /><circle cx={x(pts[0].t)} cy={y(pts[0].i)} r={2} fill="#2563eb" /></>}
-        {hov != null && at && <line x1={x(at.t)} x2={x(at.t)} y1={0} y2={H} stroke="#9ca3af" vectorEffect="non-scaling-stroke" />}
-      </svg>
+    <div className="h-full flex flex-col gap-0.5 text-[10px] tabular-nums">
+      <div className="text-gray-400"><span className="text-gray-600 font-medium">외국인 10분별</span> {tape.length ? "" : "· 앱이 켜진 동안 1분마다 쌓아요(장중 08:45~15:45)"}</div>
+      <OptBarRow label="콜" color="#e11d48" bins={c.bins} cum={c.cum} hov={hov} setHov={setHov} />
+      <OptBarRow label="풋" color="#2563eb" bins={p.bins} cum={p.cum} hov={hov} setHov={setHov} />
       <div className="flex justify-between text-gray-400"><span>08:45</span><span>12:00</span><span>15:45</span></div>
     </div>
   );
