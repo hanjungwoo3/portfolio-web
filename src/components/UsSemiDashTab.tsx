@@ -401,6 +401,25 @@ function FlowChart({ ms, etDate, kd, price, bg, base, T0, T1, onZoom, onPan, onR
     if (p.base && (!g || g.base !== p.base)) pGroups.push({ base: p.base, from: p.t, pts: [p] });
     else if (g) g.pts.push(p);
   }
+  // 봉의 기준가는 토스가 ET 20:00(데이마켓 시작)에 바꾼다 — 전일 종가 점선·색칠은 정규 끝(ET 16:00) 세로선에서 나눈다
+  //   (애프터는 방금 끝난 정규장 종가 대비, 사용자 2026-12-09 "전일종가 가로 점선은 어제 정규끝 세로 선까지")
+  for (let gi = 1; gi < pGroups.length; gi++) {
+    const g = pGroups[gi], prev = pGroups[gi - 1];
+    let cut = 0;
+    for (let d = 0; d < 5 && !cut; d++) {
+      const ds = new Date(Date.parse(`${etNow(g.from).date}T12:00:00Z`) - d * 86400_000).toISOString().slice(0, 10);
+      const wd = new Date(`${ds}T12:00:00Z`).getUTCDay();
+      if (wd === 0 || wd === 6) continue;
+      const at = etEpoch(ds, "16:00", kd);
+      if (at <= g.from) cut = at;
+    }
+    if (!cut || cut <= prev.from) continue;
+    const k = prev.pts.findIndex(p => p.t > cut);
+    if (k < 0) continue;
+    g.pts = [...prev.pts.slice(k), ...g.pts];
+    prev.pts = prev.pts.slice(0, k + 1);   // 정규 끝 봉까지 — 선이 끊기지 않게 경계 봉은 양쪽에
+    g.from = cut;
+  }
   // 기준가(전일 종가)는 가까울 때만 눈금에 넣는다 — 1시간처럼 좁게 보면 멀리 있는 전일 종가에 눌려 가격선이 납작해졌다(사용자 2026-11-21 확대 화면)
   const rawR = (Math.max(...prices) - Math.min(...prices)) || Math.max(...prices) * 0.002;
   const nearBase = (b: number) => b >= Math.min(...prices) - rawR * 1.5 && b <= Math.max(...prices) + rawR * 1.5;
