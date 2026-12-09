@@ -30,10 +30,11 @@ interface Props {
   onRename?: (oldName: string, newName: string) => void;
   onDelete?: (name: string) => void;
   folders?: GroupFolder[];   // 그룹 폴더 — 담긴 그룹은 드롭다운 하나로 합쳐 표시
+  folderSlot?: HTMLElement | null;   // 있으면 폴더 그룹 선택 상자를 여기(카드/표 줄 왼쪽)에 그린다 — 없으면 탭 줄 아래(사용자 2026-12-09)
   leading?: ReactNode;       // 탭 바 맨 앞에 끼워넣을 요소 (예: 헤더 펼치기 버튼)
 }
 
-export function Tabs({ tabs, activeKey, onChange, onRename, onDelete, folders, leading }: Props) {
+export function Tabs({ tabs, activeKey, onChange, onRename, onDelete, folders, leading, folderSlot }: Props) {
   const handleRename = async (oldKey: string, displayLabel: string) => {
     const next = await appPrompt(`"${displayLabel}" 그룹명 변경 — 새 이름:`, displayLabel);
     if (next == null) return;
@@ -261,14 +262,14 @@ export function Tabs({ tabs, activeKey, onChange, onRename, onDelete, folders, l
         if (!f) return null;
         const members = f.groups.filter(g => presentGroups.has(g)).sort((a, b) => a.localeCompare(b, "ko"));
         if (!members.length || (members.length === 1 && f.name !== BROKER_FOLDER)) return null;
-        return (
-          <div className="py-1.5">
-            <FolderSelect folder={f.name} members={members} allKey={folderAllKey(f.name)} active={activeKey}
-                          countOf={k => countByKey.get(k) ?? 0} onPick={onChange}
-                          onRename={onRename ? g => void handleRename(g, g) : undefined}
-                          onDelete={onDelete ? async g => { if (await appConfirm(`"${g}" 그룹의 ${countByKey.get(g) ?? 0}건을 모두 삭제할까요?\n(되돌릴 수 없음)`)) onDelete(g); } : undefined} />
-          </div>
+        const sel = (
+          <FolderSelect folder={f.name} members={members} allKey={folderAllKey(f.name)} active={activeKey}
+                        countOf={k => countByKey.get(k) ?? 0} onPick={onChange}
+                        onRename={onRename ? g => void handleRename(g, g) : undefined}
+                        onDelete={onDelete ? async g => { if (await appConfirm(`"${g}" 그룹의 ${countByKey.get(g) ?? 0}건을 모두 삭제할까요?\n(되돌릴 수 없음)`)) onDelete(g); } : undefined} />
         );
+        // 카드/표 줄이 있으면 그 왼쪽에 — 따로 한 줄 먹던 것(사용자 2026-12-09 "pc 에서는 카드/표 라인 왼쪽에")
+        return folderSlot ? createPortal(sel, folderSlot) : <div className="py-1.5">{sel}</div>;
       })()}
     </>
   );

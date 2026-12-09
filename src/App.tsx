@@ -267,6 +267,7 @@ function Dashboard() {
     return [...sys, ...my, ...money, ...idx, ...broker, ...loose, ...others];
   }, [tabs, reloadKey]);
   const groupFolders = useMemo(() => getGroupFolders(), [reloadKey]);
+  const [folderSlot, setFolderSlot] = useState<HTMLDivElement | null>(null);   // 카드/표 줄 왼쪽 — 폴더 그룹 선택 상자 자리
   // 사용자 그룹 이름들 (폴더 관리용) — 빈 계좌·관심ETF 제외
   const userGroups = useMemo(() => {
     const set = new Set<string>();
@@ -961,7 +962,7 @@ function Dashboard() {
                    if (activeTab === name) setActiveTab("");
                    setReloadKey(k => k + 1);
                  }}
-                 folders={groupFolders}
+                 folders={groupFolders} folderSlot={folderSlot}
                  leading={headerCollapsed ? (
                    <button onClick={toggleHeader}
                            title="헤더 펼치기 (포트폴리오~설정 보이기)"
@@ -1094,6 +1095,7 @@ function Dashboard() {
                  className="pg-menu sticky z-30 bg-white/95 backdrop-blur
                             flex items-center justify-end gap-2 mb-2 py-1.5
                             -mx-3 px-3 border-b border-gray-200">
+              <div ref={setFolderSlot} className="empty:hidden shrink-0" />   {/* 폴더 그룹 선택 상자(Tabs 가 portal 로 넣음) */}
               {/* 시장분리 점프바 (좌측) — 코스피/코스닥/ETF/기타 섹션으로 스크롤. 분리 OFF 면 스페이서만 */}
               {marketSplit && marketNavItems.length > 0 ? (
                 <GroupNavBar items={marketNavItems} idPrefix="pcmsplit-" sticky={false}
