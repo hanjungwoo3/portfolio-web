@@ -239,7 +239,7 @@ function StockPanel({ s, inInfo, flow, kd, pastName, shortDays, hold, holdDate, 
       </span>
       <div className="flex items-baseline gap-2 flex-wrap">
         {pxNow != null && <b className="text-lg tabular-nums">${pxNow.toFixed(2)}</b>}
-        {pct != null && <b className={`text-sm tabular-nums ${tone(pct)}`}>{pct >= 0 ? "+" : ""}{pct.toFixed(2)}%</b>}
+        {pct != null && <b className={`text-xl tabular-nums ${tone(pct)}`}>{/* 통합 등락률 크게(사용자 2026-12-10) */}{pct >= 0 ? "+" : ""}{pct.toFixed(2)}%</b>}
         {flow.priceKrw ? <span className="text-[11px] text-gray-400 tabular-nums">{Math.round(flow.priceKrw).toLocaleString()}원</span> : null}
         {split && (
           <span className="self-center inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-yellow-400/60 bg-yellow-50 text-[11px] leading-tight whitespace-nowrap"
@@ -419,6 +419,14 @@ function FlowChart({ ms, etDate, kd, price, bg, base, T0, T1, onZoom, onPan, onR
     g.pts = [...prev.pts.slice(k), ...g.pts];
     prev.pts = prev.pts.slice(0, k + 1);   // 정규 끝 봉까지 — 선이 끊기지 않게 경계 봉은 양쪽에
     g.from = cut;
+  }
+  // 애프터 중(ET 16:00~20:00)엔 토스가 아직 기준가를 안 바꿔 다음 구간이 없다 — 정규장 종가(regRef)로 새 구간을 직접 만든다(사용자 2026-12-10 "정규끝나고 가로선 없어")
+  {
+    const g = pGroups[pGroups.length - 1];
+    if (g && regRef && regEnd && g.base !== regRef && g.from < regEnd) {
+      const k = g.pts.findIndex(p => p.t > regEnd);
+      if (k >= 0) { pGroups.push({ base: regRef, from: regEnd, pts: g.pts.slice(k) }); g.pts = g.pts.slice(0, k + 1); }
+    }
   }
   // 기준가(전일 종가)는 가까울 때만 눈금에 넣는다 — 1시간처럼 좁게 보면 멀리 있는 전일 종가에 눌려 가격선이 납작해졌다(사용자 2026-11-21 확대 화면)
   const rawR = (Math.max(...prices) - Math.min(...prices)) || Math.max(...prices) * 0.002;
