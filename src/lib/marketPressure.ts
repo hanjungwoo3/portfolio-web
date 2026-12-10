@@ -72,11 +72,14 @@ export function lendingGauge(byStock: { name: string; pts: LendingTradingPoint[]
   const now = sum(sorted.map(p => p[n - 1].balanceAmount));
   const chg = series[n - 1] - 100;
   const tone: Tone = chg <= -5 ? "better" : chg >= 5 ? "worse" : "flat";
+  // 종목별 값을 따로 — 평균만 보이면 한 종목(하이닉스 +27%)이 끌어올린 것인지 모른다(사용자 2026-12-10, 대차잔고 타일 하나로 합침)
+  const per = ok.map((s, i) => ({ name: s.name.replace(/^SK/, "").replace(/전자$/, ""), c: sorted[i][0].balanceVolume > 0 ? (sorted[i][n - 1].balanceVolume / sorted[i][0].balanceVolume - 1) * 100 : 0 }));
+  const pf = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`;
   return {
-    key: "lend", title: `대차잔고(${ok.map(s => s.name).join("·")})`, tone, series,
+    key: "lend", title: "대차잔고 20일", tone, series,
     why: tone === "flat" ? `20일 ${chg >= 0 ? "+" : ""}${chg.toFixed(1)}% — ±5% 안쪽(두 종목 평균)` : tone === "worse" ? `20일 +${chg.toFixed(1)}% — 빌려 간 주식이 늘었다` : `20일 ${chg.toFixed(1)}% — 빌린 주식을 갚는 중`,
     rule: "두 종목 대차잔고(주식 수)의 20거래일 증감률 평균이 −5% 아래면 완화, +5% 넘으면 하방 강화 · ±5% 안은 중립",
-    value: `20일 ${chg >= 0 ? "+" : ""}${chg.toFixed(1)}%`,
+    value: per.map(x => `${x.name} ${pf(x.c)}`).join(" · "),
     text: `빌려 간 주식(${(now / 1e12).toFixed(1)}조원어치)이 주식 수로 한 달(20거래일) 전보다 평균 ${Math.abs(chg).toFixed(1)}% ${chg >= 0 ? "늘었습니다 — 공매도로 팔 준비를 하는 물량이 늘어난 것" : "줄었습니다 — 빌린 주식을 갚는 중이라 공매도 걱정이 줄어든 것"}입니다.`,
     help: "대차잔고 = 남에게 빌려 간 주식의 양. 공매도는 주식을 빌려서 먼저 팔고 나중에 싸게 사서 갚는 것이라, 빌린 주식이 많으면 '팔 준비 물량'이 많다는 뜻입니다.",
   };
@@ -90,11 +93,13 @@ export function shortGauge(byStock: { name: string; pts: ShortSellingPoint[] }[]
   const series = Array.from({ length: n }, (_, i) => avg(ok.map(s => { const p = [...s.pts].sort((a, b) => a.date.localeCompare(b.date)); return p[p.length - n + i].amountRatio; })));
   const recent = avg(series.slice(-5)), base = avg(series.slice(-25, -5));
   const tone: Tone = recent <= base * 0.8 ? "better" : recent >= base * 1.2 ? "worse" : "flat";
+  // 종목별 최근 5일 평균 — 대차잔고 타일처럼 따로 숫자로(사용자 2026-12-10 "공매도 비중도 삼성/sk 따로")
+  const per = ok.map(s => { const p = [...s.pts].sort((a, b) => a.date.localeCompare(b.date)); return { name: s.name.replace(/^SK/, "").replace(/전자$/, ""), v: avg(p.slice(-5).map(x => x.amountRatio)) }; });
   return {
-    key: "short", title: `공매도 비중(${ok.map(s => s.name).join("·")})`, tone, series,
+    key: "short", title: "공매도 비중 5일", tone, series,
     why: `최근 5일 ${recent.toFixed(1)}% vs 그 전 한 달 ${base.toFixed(1)}% — ${tone === "flat" ? "±20% 안쪽, 비슷함" : tone === "worse" ? "공매도가 늘었다" : "공매도가 줄었다"}`,
     rule: "최근 5일 평균 공매도 비중이 그 전 한 달보다 20% 넘게 낮으면 완화, 20% 넘게 높으면 하방 강화 · ±20% 안은 그대로",
-    value: `${recent.toFixed(1)}%`,
+    value: per.map(x => `${x.name} ${x.v.toFixed(1)}%`).join(" · "),
     text: `최근 5일 거래 100원 중 ${recent.toFixed(1)}원이 공매도였습니다. 그 전 한 달(${base.toFixed(1)}원)보다 ${recent < base ? "줄어 하락에 거는 쪽이 덜 판다는 뜻" : "늘어 하락에 거는 쪽이 더 판다는 뜻"}입니다.`,
     help: "공매도 비중 = 하루 거래 중 '빌려서 판' 거래의 비율. 높을수록 주가 하락에 거는 사람이 많다는 뜻입니다.",
   };

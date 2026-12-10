@@ -98,11 +98,12 @@ export function MarketPressureCard() {
               {r.series && r.series.length > 1 && <div className="absolute inset-x-0 bottom-0 h-[70%] opacity-35 pointer-events-none overflow-hidden rounded-b-md"><MiniLine data={r.series} ref0={r.ref} hiLast={r.hiLast} color={r.tag === "fuel" ? "#d97706" : r.tag === "better" ? "#e11d48" : r.tag === "worse" ? "#2563eb" : "#6b7280"} /></div>}
               <div className="relative text-[10.5px] text-gray-500 truncate">{r.title}</div>
               {/* 값과 방향을 한 줄로(사용자 2026-11-21 "3줄인데 2줄로") */}
-              <div className="relative flex items-baseline gap-1.5 min-w-0">
-                <span className="text-[13px] font-bold tabular-nums text-gray-900 truncate">{r.value ?? "—"}</span>
+              {/* 종목별 숫자 둘(대차잔고·공매도 비중)은 한 줄 통째로 — 꼬리표와 한 줄이면 잘렸다(사용자 2026-12-10) */}
+              <div className={`relative flex items-baseline gap-1.5 min-w-0 ${(r.value ?? "").includes(" · ") ? "flex-wrap" : ""}`}>
+                <span className={`${(r.value ?? "").includes(" · ") ? "text-[12px] w-full whitespace-nowrap" : "text-[13px] truncate"} font-bold tabular-nums text-gray-900`} title={r.value}>{r.value ?? "—"}</span>
                 {/* 꼬리표에 마우스를 올리면 '왜' 레이어(타일 안 한 줄은 숨김 — 사용자 2026-11-21 "아래쪽은 숨기고 hover 시 레이어로") */}
                 <span className={`group/why relative ml-auto shrink-0 text-[10px] font-bold cursor-help underline decoration-dotted underline-offset-2 ${r.tag === "fuel" ? "text-amber-700" : r.tag === "better" ? "text-rose-600" : r.tag === "worse" ? "text-blue-600" : "text-gray-400"}`}>
-                  {r.tag === "fuel" ? "반등 연료" : TONE[r.tag].label}
+                  {r.tag === "fuel" ? "반등 연료" : TONE[r.tag].label}{r.fuelNote && <span className="text-amber-700"> · 연료</span>}
                   {(r.why || r.rule) && (
                     <span className="hidden group-hover/why:block absolute right-0 top-full mt-1 z-40 w-[260px] rounded-md border border-gray-300 bg-white shadow-lg px-2 py-1.5 text-left text-[11.5px] font-normal text-gray-700 leading-snug no-underline">
                       {r.tag === "flat" && <span className="block text-gray-500 mb-0.5">중립 = 기준선 안쪽이라 어느 쪽도 아님</span>}
@@ -214,7 +215,7 @@ function DeltaBars({ newV, repV }: { newV: number[]; repV: number[] }) {
     </svg>
   );
 }
-type Reason = { tag: Tone | "fuel"; title: string; text: string; value?: string; series?: number[]; help?: string; rule?: string; why?: string; ref?: number; hiLast?: number };   // ref = 점선 자리(없으면 평균), hiLast = 끝에서 N개를 판정 구간으로 칠함
+type Reason = { fuelNote?: string; tag: Tone | "fuel"; title: string; text: string; value?: string; series?: number[]; help?: string; rule?: string; why?: string; ref?: number; hiLast?: number };   // ref = 점선 자리(없으면 평균), hiLast = 끝에서 N개를 판정 구간으로 칠함
 /** 결론 한 줄 + 보조 한 줄 + 근거 목록 + 지켜볼 자리 — 숫자로 확인되는 것만 말한다 */
 function conclude(gs: Gauge[], ss: ShortStats[], liveOf?: (name: string) => number | undefined): { head: string; sub: string; reasons: Reason[]; watch: string } {
   const b = gs.filter(g => g.tone === "better").length, w = gs.filter(g => g.tone === "worse").length;
@@ -229,14 +230,20 @@ function conclude(gs: Gauge[], ss: ShortStats[], liveOf?: (name: string) => numb
   if (allProfit) subs.push("공매도한 쪽은 아직 이익이라 급하게 되살 압박은 약합니다.");
   const reasons: Reason[] = gs.map(g => ({ tag: g.tone, title: g.title, text: g.text, value: g.value, series: g.series, help: g.help, rule: g.rule, why: g.why, hiLast: g.key === "fut" || g.key === "short" ? 5 : undefined }));
   for (const s of ss) {
-    if ((s.c20 ?? 0) >= 15) reasons.push({ tag: "fuel", title: `${s.name} 대차잔고`, value: `20일 ${fmtPct(s.c20!)}`, series: s.bal.slice(-60), text: `빌려 간 주식이 크게 늘었다${s.pos >= 0.95 ? "(100일 중 최고)" : ""} — 오를 때 되사기 물량이 된다`,
-      rule: "그 종목 대차잔고가 20거래일 전보다 15% 넘게 늘면 '반등 연료'", why: `빌린 주식 ${(s.b0 / 1e4).toFixed(0)}만 주 — 되사서 갚아야 할 물량`,
-      help: "대차잔고는 공매도 등에 쓰려고 빌려 간 주식 수입니다. 빌린 주식은 결국 되사서 갚아야 해서, 많이 쌓인 상태에서 주가가 오르기 시작하면 되사기(숏커버링)가 몰려 오름폭이 커질 수 있습니다. 차익거래·대여 물량도 섞여 있습니다." });
     if (s.pnl20 != null) reasons.push({ tag: s.pnl20 >= 5 ? "flat" : "better", title: `${s.name} 공매도 손익`, series: s.closes, ref: s.a20, value: s.pnl20 >= 0 ? `이익 ${s.pnl20.toFixed(0)}%` : `손해 ${(-s.pnl20).toFixed(0)}%`,
       text: s.pnl20 >= 0 ? `최근 20일 공매도 평균가 ${s.a20 ? fmtWon(s.a20) : ""} — ${s.pnl20 >= 5 ? "이익 중이라 급하게 되살 이유가 약하다" : "본전 근처"}` : `최근 20일 공매도 평균가 ${s.a20 ? fmtWon(s.a20) : ""} — 손해라 되사기 압박이 생기는 쪽`,
       why: s.pnl20 >= 5 ? `평균 ${s.a20 ? fmtWon(s.a20) : ""}에 팔아 지금 이익 — 급히 되살 이유 없음` : s.pnl20 >= 0 ? "본전 근처 — 더 오르면 되사기 압박" : "손해 중 — 되사기 압박",
       rule: "최근 20일 공매도 평균가 대비 지금 값 — 공매도 쪽이 5% 넘게 이익이면 중립(급히 되살 이유 약함), 그보다 덜 이익이거나 손해면 완화(되사기 압박)",
       help: "최근 20거래일 동안 공매도한 가격의 평균(수량 가중)과 지금 값을 비교했습니다. 공매도는 비싸게 팔고 싸게 되사야 이익이라, 지금 값이 평균가보다 낮으면 공매도한 쪽이 이익입니다. 이익 중이면 급하게 되살 이유가 적고, 손해로 돌아서면 되사기(숏커버링) 압박이 커집니다." });
+  }
+  // 대차잔고는 한 타일로 — 늘면 '팔 준비 물량'(하방 강화)이면서 '오르면 되사기 연료'. 따로 있던 종목별 '반등 연료' 타일은 합쳤다(사용자 2026-12-10)
+  const lendR = reasons.find(r => r.title === "대차잔고 20일");
+  if (lendR && fuel.length) {
+    const nm = (x: string) => x.replace(/^SK/, "");
+    lendR.fuelNote = `오르면 숏커버 연료(${fuel.map(s => nm(s.name)).join("·")})`;
+    lendR.why = `${lendR.why ?? ""} · 단, ${fuel.map(s => `${nm(s.name)}${s.pos >= 0.95 ? "(100일 최고)" : ""}`).join("·")}는 20일 15% 넘게 늘어 오르기 시작하면 되사기(숏커버) 물량이 된다`;
+    lendR.rule = `${lendR.rule ?? ""} · 한 종목이라도 20일 +15% 넘으면 '연료'를 같이 표시`;
+    lendR.help = `${lendR.help ?? ""} 빌린 주식은 결국 되사서 갚아야 해서, 많이 쌓인 상태에서 주가가 오르기 시작하면 되사기가 몰려 오름폭이 커질 수 있습니다(차익거래·대여 물량도 섞여 있음).`;
   }
   const ord = { fuel: 0, better: 1, worse: 2, flat: 3 } as const;   // 방향이 있는 근거를 위로, 그대로는 아래로
   reasons.sort((x, y) => ord[x.tag] - ord[y.tag]);
