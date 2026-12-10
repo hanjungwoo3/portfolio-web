@@ -272,7 +272,16 @@ export async function fetchKisK200OptInvestor(): Promise<KisOptInvestor> {
 export interface KisIdxBar { dt: string; close: number; base?: number }
 export interface KisIdxMinute { rows: KisIdxBar[]; prev?: number; pages: number; days: number; err?: string; from?: string; n1?: number; n10?: number }
 // 한 번에 오는 봉 수가 적다(앱 실측 2026-12-10 — 1분봉은 최근 한 시간 남짓만, "한투 분봉 1일") → 10분봉(600초)으로 앞쪽·어제를 채우고 최근은 1분봉
-export async function fetchKisIndexMinute(code = "0503", maxPages = 4): Promise<KisIdxMinute> {
+// 여러 화면(반도체수급·지수 탭·모바일)이 같이 부른다 — 50초 안엔 같은 결과를 나눠 쓴다(한투 초당 한도)
+const idxMinCache = new Map<string, { at: number; p: Promise<KisIdxMinute> }>();
+export function fetchKisIndexMinute(code = "0503"): Promise<KisIdxMinute> {
+  const c = idxMinCache.get(code);
+  if (c && Date.now() - c.at < 50_000) return c.p;
+  const p = fetchKisIndexMinuteRaw(code);
+  idxMinCache.set(code, { at: Date.now(), p });
+  return p;
+}
+async function fetchKisIndexMinuteRaw(code: string, maxPages = 4): Promise<KisIdxMinute> {
   if (!isKisLinkOn()) return { rows: [], pages: 0, days: 0, err: "한투 미연결" };
   let prev: number | undefined, pages = 0, lastErr = "";
   const get = async (sec: string): Promise<KisIdxBar[]> => {

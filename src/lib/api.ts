@@ -4375,8 +4375,14 @@ export async function fetchCnbcDay(symbol: string): Promise<DaySeries | null> {
 // 국내 정규장 축 08:30~16:00(09:00~15:30 앞뒤 30분) — 지수·ETF·NXT 미상장 종목
 export const KR_REGULAR_AXIS: [number, number] = [8 * 60 + 30, 7.5 * 60];
 const KR_INDEX_TOSS: Record<string, string> = { "^KS11": "KGG01P", "^KQ11": "QGG01P" };
-export const KR_INDEX_DAY_SYMBOLS = Object.keys(KR_INDEX_TOSS);
+// V-KOSPI — 토스·CNBC 엔 분봉이 없다. 앱 + 한투 연결이면 한투 업종 분봉(0503) 이틀치(사용자 2026-12-10 "지수창이나 다른 곳은 그대로") — 아니면 null(3개월 일봉 그대로)
+export const KR_INDEX_DAY_SYMBOLS = [...Object.keys(KR_INDEX_TOSS), "VKOSPI"];
 export async function fetchKrIndexDay(symbol: string): Promise<DaySeries | null> {
+  if (symbol === "VKOSPI") {
+    const { fetchKisIndexMinute } = await import("./kisFutures");
+    const r = await fetchKisIndexMinute("0503");
+    return r.rows.length ? buildTwoDaySeries(r.rows, true, KR_REGULAR_AXIS) : null;
+  }
   const code = KR_INDEX_TOSS[symbol];
   if (!code) return null;
   const rows = await fetchTossMinuteBars(`kr-s/${code}`, 1);
