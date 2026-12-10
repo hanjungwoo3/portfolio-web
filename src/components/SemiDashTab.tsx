@@ -395,12 +395,18 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
           : pcr < 1.2 ? "풋이 조금 더 많다 → 하락 대비(보험)가 약간 우세하지만 균형 범위."
           : pcr < 1.5 ? "풋이 훨씬 많다 → 하락 대비 수요가 커졌다."
           : "풋이 압도적 → 공포 구간. 이만큼 치솟으면 공포의 끝(반등 신호)으로 거꾸로 보기도 한다.";
-        const oi = `오늘 미결제는 콜 ${eok(opt.callOiChg)} · 풋 ${eok(opt.putOiChg)}계약`
-          + (opt.putOiChg < 0 && opt.callOiChg >= 0 ? " → 하락 보험을 풀고 상승 쪽 포지션을 쌓는 중."
-            : opt.putOiChg > 0 && opt.callOiChg <= 0 ? " → 하락 보험을 새로 사들이는 중."
-            : opt.putOiChg > 0 && opt.callOiChg > 0 ? " → 양쪽 다 새 계약 — 큰 움직임에 대비."
-            : " → 양쪽 다 정리 중.");
-        return `${ratio}. ${read} ${oi} (근월물·현재가 근처 합산)`;
+        // 그래프(현재가 근처 13개)와 넓은 범위(받아 온 전체) 를 같이 — 한 숫자만 쓰면 그래프와 안 맞았다(사용자 2026-12-10 "풋/콜 설명이 이상한데")
+        const readOi = (c: number, p: number) => (p < 0 && c >= 0 ? "하락 보험을 풀고 상승 쪽 포지션을 쌓는 중"
+          : p > 0 && c <= 0 ? "하락 보험을 새로 사들이는 중"
+          : p > 0 && c > 0 ? "양쪽 다 새 계약 — 큰 움직임에 대비"
+          : "양쪽 다 정리 중");
+        const near = opt.strikes?.length ? nearStrikes(opt.strikes, ks200) : [];
+        const nc = near.reduce((t, r) => t + r.callChg, 0), np = near.reduce((t, r) => t + r.putChg, 0);
+        const wide = readOi(opt.callOiChg, opt.putOiChg);
+        const nearTxt = near.length ? `그래프 범위(${near[near.length - 1].k}~${near[0].k}) 콜 ${eok(nc)} · 풋 ${eok(np)} / ` : "";
+        const oi = `어제보다 남은 계약(미결제) — ${nearTxt}넓은 범위${opt.range ? `(${opt.range[0]}~${opt.range[1]})` : ""} 콜 ${eok(opt.callOiChg)} · 풋 ${eok(opt.putOiChg)}계약 → ${wide}`
+          + (near.length && readOi(nc, np) !== wide ? ` (현재가 근처만 보면 ${readOi(nc, np)} — 가까운 곳과 먼 곳이 엇갈림)` : "") + ".";
+        return `${ratio}. ${read} ${oi} (근월물)`;
       })() });
   }
   // 외국인 옵션 방향(한투, 앱 전용) — 콜·풋 순매수 부호 조합으로 한 줄(사용자 2026-12-07 "외국인이 어떤 포지션인지 … 시장 신호 칸에 자동 문장")
@@ -1827,11 +1833,16 @@ function foreignOptRead(f?: KisOptInvestor, opt?: { callOiChg: number; putOiChg:
 type KisOptSideLike = { qty: number; amtEok: number };
 // 행사가별 미결제 증감 — 왼쪽 풋(파랑)·오른쪽 콜(빨강), 진한 막대 = 새 계약(+) · 옅은 막대 = 청산(−)
 //   누가 샀는지는 모른다(외국인 행사가별은 무료 출처 없음). 현재가 근처 13개만, 현재가 자리에 가로선(사용자 2026-12-07 "1")
-function StrikeBars({ rows: all, px }: { rows: { k: number; callOi: number; putOi: number; callChg: number; putChg: number }[]; px?: number }) {
-  const N = 13;
+type StrikeRow = { k: number; callOi: number; putOi: number; callChg: number; putChg: number };
+/** 현재가 근처 13개 행사가(높은 값 → 낮은 값) — 그래프와 설명 문장이 같은 범위를 본다 */
+function nearStrikes<T extends { k: number }>(all: T[], px?: number, N = 13): T[] {
+  if (!all.length) return [];
   const at = px && px > 0 ? all.reduce((bi, r, i) => (Math.abs(r.k - px) < Math.abs(all[bi].k - px) ? i : bi), 0) : Math.floor(all.length / 2);
   const s0 = Math.max(0, Math.min(all.length - N, at - Math.floor(N / 2)));
-  const rows = all.slice(s0, s0 + N);
+  return all.slice(s0, s0 + N);
+}
+function StrikeBars({ rows: all, px }: { rows: StrikeRow[]; px?: number }) {
+  const rows = nearStrikes(all, px);
   const max = Math.max(1, ...rows.flatMap(r => [Math.abs(r.callChg), Math.abs(r.putChg)]));
   const w = (v: number) => `${Math.max(Math.abs(v) / max * 100, v ? 2 : 0)}%`;
   const n = (v: number) => (v === 0 ? "" : `${v > 0 ? "+" : ""}${v.toLocaleString()}`);
@@ -1846,17 +1857,22 @@ function StrikeBars({ rows: all, px }: { rows: { k: number; callOi: number; putO
           <div className="grid grid-cols-[3.6em_1fr_3.2em_1fr_3.6em] items-center h-[13px]" title={`${r.k} — 콜 미결제 ${r.callOi.toLocaleString()}(${n(r.callChg) || "0"}) · 풋 ${r.putOi.toLocaleString()}(${n(r.putChg) || "0"})`}>
             <span className={`text-left ${r.putChg >= 0 ? "text-blue-600" : "text-gray-400"}`}>{n(r.putChg)}</span>
             <div className="relative h-[9px]">
-              <div className={`absolute right-0 h-full rounded-l-sm ${r.putChg >= 0 ? "bg-blue-500" : "bg-blue-200"}`} style={{ width: w(r.putChg) }} />
+              <div className={`absolute right-0 h-full rounded-l-sm ${r.putChg >= 0 ? "bg-blue-500" : "border border-dashed border-blue-400 bg-blue-50"}`} style={{ width: w(r.putChg) }} />
             </div>
             <span className="text-center text-gray-700">{r.k}</span>
             <div className="relative h-[9px]">
-              <div className={`absolute left-0 h-full rounded-r-sm ${r.callChg >= 0 ? "bg-rose-500" : "bg-rose-200"}`} style={{ width: w(r.callChg) }} />
+              <div className={`absolute left-0 h-full rounded-r-sm ${r.callChg >= 0 ? "bg-rose-500" : "border border-dashed border-rose-400 bg-rose-50"}`} style={{ width: w(r.callChg) }} />
             </div>
             <span className={`text-right ${r.callChg >= 0 ? "text-rose-600" : "text-gray-400"}`}>{n(r.callChg)}</span>
           </div>
         </div>
       ))}
-      <div className="text-gray-400 mt-0.5">진한 막대 = 새 계약 · 옅은 막대 = 청산 · 누가 샀는지는 출처 없음</div>
+      {/* 청산을 옅은 막대로 그리니 큰 청산(−474)이 '큰 새 계약'처럼 보였다 — 청산은 점선 테두리 막대로(사용자 2026-12-10 "진한색 연한색도 이상") */}
+      <div className="text-gray-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-blue-500 rounded-sm" /><i className="inline-block w-3 h-2 bg-rose-500 rounded-sm" />꽉 찬 막대 = 어제보다 늘어난 계약(새로 쌓임)</span>
+        <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 border border-dashed border-blue-400 bg-blue-50 rounded-sm" /><i className="inline-block w-3 h-2 border border-dashed border-rose-400 bg-rose-50 rounded-sm" />점선 막대 = 줄어든 계약(청산)</span>
+        <span>· 길이 = 늘거나 준 수 · 누가 샀는지는 출처 없음</span>
+      </div>
     </div>
   );
 }
