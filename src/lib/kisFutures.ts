@@ -166,7 +166,7 @@ export async function fetchKisKospi200Options(): Promise<KisOptionSummary | null
   const val = (r: Record<string, string>, re: RegExp) => { const k = Object.keys(r).find(x => re.test(x)); return k ? num(r[k]) : NaN; };
   const sum = (rows: Record<string, string>[]) => {
     let vol = 0, oi = 0, chg = 0, max = { k: 0, oi: -1 }, lo = Infinity, hi = 0;
-    const by = new Map<number, { oi: number; chg: number }>();
+    const by = new Map<number, { oi: number; chg: number; vol: number }>();
     for (const r of rows) {
       const k = val(r, /^acpr$|optn_acpr|stck_acpr|acpr/i);
       const o = val(r, /otst_stpl_qty$|hts_otst_stpl_qty/i), c = val(r, /otst_stpl_qty_icdc/i), v = val(r, /acml_vol/i);
@@ -175,7 +175,7 @@ export async function fetchKisKospi200Options(): Promise<KisOptionSummary | null
       if (v > 0) vol += v;
       if (o > 0) { oi += o; if (o > max.oi) max = { k, oi: o }; }
       if (Number.isFinite(c)) chg += c;
-      by.set(k, { oi: o > 0 ? o : 0, chg: Number.isFinite(c) ? c : 0 });
+      by.set(k, { oi: o > 0 ? o : 0, chg: Number.isFinite(c) ? c : 0, vol: v > 0 ? v : 0 });
     }
     return { vol, oi, chg, max: max.oi > 0 ? max.k : undefined, lo, hi, by };
   };
@@ -186,7 +186,7 @@ export async function fetchKisKospi200Options(): Promise<KisOptionSummary | null
     month: exp.replace(/-/g, ""), callVol: c.vol, putVol: p.vol, callOi: c.oi, putOi: p.oi, callOiChg: c.chg, putOiChg: p.chg,
     maxCallOi: c.max, maxPutOi: p.max, range: [Math.min(c.lo, p.lo), Math.max(c.hi, p.hi)], time: `${k.slice(11, 16)}:00`, src: "한투",
     strikes: [...new Set([...c.by.keys(), ...p.by.keys()])].sort((a, b) => b - a).map(x => ({
-      k: x, callOi: c.by.get(x)?.oi ?? 0, putOi: p.by.get(x)?.oi ?? 0, callChg: c.by.get(x)?.chg ?? 0, putChg: p.by.get(x)?.chg ?? 0 })),
+      k: x, callOi: c.by.get(x)?.oi ?? 0, putOi: p.by.get(x)?.oi ?? 0, callChg: c.by.get(x)?.chg ?? 0, putChg: p.by.get(x)?.chg ?? 0, callVol: c.by.get(x)?.vol ?? 0, putVol: p.by.get(x)?.vol ?? 0 })),
   };
 }
 

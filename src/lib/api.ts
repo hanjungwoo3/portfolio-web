@@ -6534,7 +6534,7 @@ export interface OptionSummary {
   strikes?: OptStrike[];       // 행사가별 미결제·증감(사용자 2026-12-07 "행사가를 얼마로 풋/콜을 샀는지" — 누가 샀는지는 출처 없음)
 }
 /** 행사가 하나 — k 행사가, 미결제(계약)와 전일 대비 증감 */
-export interface OptStrike { k: number; callOi: number; putOi: number; callChg: number; putChg: number }
+export interface OptStrike { k: number; callOi: number; putOi: number; callChg: number; putChg: number; callVol?: number; putVol?: number }   // vol = 오늘 그 행사가 거래량(흐린 막대, 사용자 2026-12-10)
 // 근월물 옵션 — 행사가가 위에서부터(높은 값 먼저) 10개씩 페이지로 온다(343개 = 35쪽).
 //   지금 가격 근처 3쪽(약 ±37pt)만 받는다 — 1분마다 3~4콜.
 export async function fetchKospi200OptionSummary(underlying: number): Promise<OptionSummary | null> {
@@ -6569,7 +6569,7 @@ export async function fetchKospi200OptionSummary(underlying: number): Promise<Op
     const co = n(c?.option_trader?.mivol), po = n(p?.option_trader?.mivol);
     callVol += n(c?.option_trader?.volume); putVol += n(p?.option_trader?.volume);
     callOi += co; putOi += po; callPre += n(c?.premivol); putPre += n(p?.premivol);
-    strikes.push({ k, callOi: co, putOi: po, callChg: co - n(c?.premivol), putChg: po - n(p?.premivol) });
+    strikes.push({ k, callOi: co, putOi: po, callChg: co - n(c?.premivol), putChg: po - n(p?.premivol), callVol: n(c?.option_trader?.volume), putVol: n(p?.option_trader?.volume) });
     if (co > maxC.oi) maxC = { k, oi: co };
     if (po > maxP.oi) maxP = { k, oi: po };
     const tt = c?.option_trader?.chetime ?? "";
