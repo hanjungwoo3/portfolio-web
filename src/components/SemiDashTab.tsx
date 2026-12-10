@@ -1843,6 +1843,8 @@ function nearStrikes<T extends { k: number }>(all: T[], px?: number, N = 13): T[
 }
 function StrikeBars({ rows: all, px }: { rows: StrikeRow[]; px?: number }) {
   const rows = nearStrikes(all, px);
+  // 머리 괄호 = 그래프에 보이는 행사가 합(사용자 2026-12-10 "풋 토탈, 콜 토탈을 괄호에")
+  const tot = rows.reduce((t, r) => ({ p: t.p + r.putChg, c: t.c + r.callChg }), { p: 0, c: 0 });
   const max = Math.max(1, ...rows.flatMap(r => [Math.abs(r.callChg), Math.abs(r.putChg)]));
   const w = (v: number) => `${Math.max(Math.abs(v) / max * 100, v ? 2 : 0)}%`;
   const n = (v: number) => (v === 0 ? "" : `${v > 0 ? "+" : ""}${v.toLocaleString()}`);
@@ -1850,7 +1852,7 @@ function StrikeBars({ rows: all, px }: { rows: StrikeRow[]; px?: number }) {
   const pxAfter = px && px > 0 ? rows.findIndex(r => r.k < px) : -1;
   return (
     <div className="mt-1.5 border-t border-gray-100 pt-1 text-[10px] tabular-nums">
-      <div className="grid grid-cols-[3.6em_1fr_3.2em_1fr_3.6em] text-gray-400 mb-0.5"><span className="col-span-2 text-gray-600 font-bold">◀ 풋 미결제 증감</span><span className="text-center">행사가</span><span className="col-span-2 text-right text-gray-600 font-bold">콜 미결제 증감 ▶</span></div>
+      <div className="grid grid-cols-[3.6em_1fr_3.2em_1fr_3.6em] text-gray-400 mb-0.5"><span className="col-span-2 text-gray-600 font-bold">◀ 풋 미결제 증감 <span className={tot.p >= 0 ? "text-rose-600" : "text-blue-600"}>({n(tot.p) || "0"})</span></span><span className="text-center">행사가</span><span className="col-span-2 text-right text-gray-600 font-bold">콜 미결제 증감 <span className={tot.c >= 0 ? "text-rose-600" : "text-blue-600"}>({n(tot.c) || "0"})</span> ▶</span></div>
       {rows.map((r, i) => (
         <div key={r.k}>
           {i === pxAfter && <div className="flex items-center gap-1 h-[11px] text-[9px] text-amber-600"><span className="flex-1 border-t border-dashed border-amber-500" />현재 {px!.toFixed(1)}<span className="flex-1 border-t border-dashed border-amber-500" /></div>}
