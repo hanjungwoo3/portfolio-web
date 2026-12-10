@@ -1897,14 +1897,14 @@ function StrikeBars({ rows: all, px }: { rows: StrikeRow[]; px?: number }) {
           <div className="grid grid-cols-[3.6em_1fr_3.2em_1fr_3.6em] items-center h-[13px]" title={`${r.k} — 콜 미결제 ${r.callOi.toLocaleString()}(${n(r.callChg) || "0"}) 거래 ${(r.callVol ?? 0).toLocaleString()} · 풋 ${r.putOi.toLocaleString()}(${n(r.putChg) || "0"}) 거래 ${(r.putVol ?? 0).toLocaleString()}`}>
             <span className={`text-left ${r.putChg >= 0 ? "text-rose-600" : "text-blue-600"}`}>{n(r.putChg)}</span>
             <div className="relative h-[9px]">
-              <div className="absolute right-0 h-full rounded-l-sm bg-rose-200/60" style={{ width: vw(r.putVol) }} />
-              {r.putVol ? <span className="absolute left-0 top-1/2 -translate-y-1/2 text-[8px] leading-none text-rose-300">{vk(r.putVol)}</span> : null}
+              <div className="absolute right-0 h-full rounded-l-sm bg-gray-200" style={{ width: vw(r.putVol) }} />
+              {r.putVol ? <span className="absolute left-0 top-1/2 -translate-y-1/2 text-[8px] leading-none text-gray-400">{vk(r.putVol)}</span> : null}
               <div className={`absolute right-0 top-[2px] h-[5px] rounded-l-sm ${r.putChg >= 0 ? "bg-rose-500" : "bg-blue-500"}`} style={{ width: w(r.putChg) }} />
             </div>
             <span className="text-center text-gray-700">{r.k}</span>
             <div className="relative h-[9px]">
-              <div className="absolute left-0 h-full rounded-r-sm bg-rose-200/60" style={{ width: vw(r.callVol) }} />
-              {r.callVol ? <span className="absolute right-0 top-1/2 -translate-y-1/2 text-[8px] leading-none text-rose-300">{vk(r.callVol)}</span> : null}
+              <div className="absolute left-0 h-full rounded-r-sm bg-gray-200" style={{ width: vw(r.callVol) }} />
+              {r.callVol ? <span className="absolute right-0 top-1/2 -translate-y-1/2 text-[8px] leading-none text-gray-400">{vk(r.callVol)}</span> : null}
               <div className={`absolute left-0 top-[2px] h-[5px] rounded-r-sm ${r.callChg >= 0 ? "bg-rose-500" : "bg-blue-500"}`} style={{ width: w(r.callChg) }} />
             </div>
             <span className={`text-right ${r.callChg >= 0 ? "text-rose-600" : "text-blue-600"}`}>{n(r.callChg)}</span>
@@ -1915,7 +1915,7 @@ function StrikeBars({ rows: all, px }: { rows: StrikeRow[]; px?: number }) {
       <div className="text-gray-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
         <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-rose-500 rounded-sm" />빨강 = 어제보다 늘어난 계약(새로 쌓임)</span>
         <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-blue-500 rounded-sm" />파랑 = 줄어든 계약(청산)</span>
-        <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-rose-200/60 rounded-sm" />흐린 막대·작은 숫자 = 오늘 거래량(따로 눈금)</span>
+        <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-gray-200 rounded-sm" />회색 막대·작은 숫자 = 오늘 거래량(따로 눈금)</span>
         <span>· 거래는 많은데 진한 막대가 짧으면 사고팔기만 오가고 안 쌓인 자리 · 산 쪽/판 쪽은 출처 없음</span>
       </div>
     </div>
