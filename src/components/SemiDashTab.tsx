@@ -608,21 +608,21 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
                  bg={futToday} bgBase={fut ? fut.price - fut.chg : undefined} endHM="15:45" />
         <FlowBox title="현물 · 코스닥" note="1분" axis={flowAxis} flow={kqFlow} unit="억" preFlow={kosdaqNxt} dim={kqFlow?.date !== todayIso} hoverM={flowHover} onHover={setFlowHover} lines={flowLines} bg={kqToday?.points.map(p => ({ t: p.t, v: p.c }))} bgBase={q("^KQ11")?.prevClose} />
         {/* 옵션·종목 수급은 한 칸에 세로로 — 남는 폭을 수급 그래프 세 칸에(사용자 요청 2026-10-23) */}
-        <div className="grid grid-rows-[auto_1fr] gap-1.5 min-h-0">   {/* 위 = 옵션, 아래 = 시장 공통 신호(사용자 2026-11-04) */}
+        <div className="grid grid-rows-[auto_1fr] gap-1.5 min-h-0">   {/* 옵션만 — 시장 신호는 아래 외국인 선물 그래프 읽기 오른쪽으로(사용자 2026-12-10) */}
         {/* 종목 수급 표는 뺐다(사용자 2026-11-04 "삭제") */}
         <OptionBox opt={opt} vk={vk} dim={!weekday} frgn={kisOptInv} px={ks200} tape={optTape} gross={optGross} />   {/* 장 마감 뒤에도 흐리지 않는다 — 주말만(사용자 2026-11-11 "여기도 흐림 안 되게") */}
-        {sigBox("시장 신호", sig.filter(n => !n.code), "아직 없음 — 코스피 외국인·선물·옵션 신호가 여기에", false, "max-h-[300px]",
+        </div>
+      </div>
+
+      {/* 외국인 K200 선물 — 누적 순매수·정리율·15분 변화 + 시장 미결제약정(사용자 2026-11-03) */}
+      <ForeignFuturesPanel flow={ff} fut={fut} spotFlow={kf} price={futToday} kospi={ksToday?.points.map(p => ({ t: p.t, v: p.c }))} kospiBase={ksToday?.base ?? q("^KS11")?.prevClose}
+        side={sigBox("시장 신호", sig.filter(n => !n.code), "아직 없음 — 코스피 외국인·선물·옵션 신호가 여기에", false, "lg:max-h-[360px] max-h-[300px]",
           mktSummary && (
             <div className="mb-1.5 px-2 py-1.5 rounded bg-gray-50 border border-gray-200 text-[12.5px] leading-snug" title="아래 신호들을 숫자 규칙으로 묶은 것(AI 아님) — 하락·상승 쪽 신호 수로 결론">
               <b className={mktSummary.tone}>요약: {mktSummary.verdict}</b> <span className="text-[11px] text-gray-400">(하락 {mktSummary.bear} · 상승 {mktSummary.bull})</span>
               <div className="text-gray-700">{mktSummary.text}</div>
             </div>
-          ))}   {/* 길어지면 안에서 스크롤 — 줄 높이를 밀어 올리지 않게 */}
-        </div>
-      </div>
-
-      {/* 외국인 K200 선물 — 누적 순매수·정리율·15분 변화 + 시장 미결제약정(사용자 2026-11-03) */}
-      <ForeignFuturesPanel flow={ff} fut={fut} spotFlow={kf} price={futToday} kospi={ksToday?.points.map(p => ({ t: p.t, v: p.c }))} kospiBase={ksToday?.base ?? q("^KS11")?.prevClose} />
+          ))} />   {/* 시장 신호 — 길어지면 안에서 스크롤 */}
       </div>
 
     </div>
@@ -1806,46 +1806,66 @@ function foreignOptRead(f?: KisOptInvestor, opt?: { callOiChg: number; putOiChg:
 type KisOptSideLike = { qty: number; amtEok: number };
 // 행사가별 미결제 증감 — 왼쪽 풋(파랑)·오른쪽 콜(빨강), 진한 막대 = 새 계약(+) · 옅은 막대 = 청산(−)
 //   누가 샀는지는 모른다(외국인 행사가별은 무료 출처 없음). 현재가 근처 13개만, 현재가 자리에 가로선(사용자 2026-12-07 "1")
+/** 분석 문장 강조(사용자 2026-12-10 "색상으로 강조") — 머리(— 앞) 굵게 · +수 빨강 · −수 파랑 · → 뒤 결론 굵게 · 벽 행사가 밑줄 */
+function OptHl({ t }: { t: string }) {
+  const dash = t.indexOf(" — ");
+  const head = dash > 0 && dash < 24 ? t.slice(0, dash) : "";
+  const body = head ? t.slice(dash) : t;
+  const arrow = body.indexOf("→");
+  const parts = arrow >= 0 ? [body.slice(0, arrow), body.slice(arrow)] : [body];
+  const nums = (x: string, k: string) => x.split(/([+\-−][\d,]+(?:\.\d+)?)/).map((seg, i) => (
+    /^[+\-−][\d,]/.test(seg) ? <b key={`${k}${i}`} className={seg[0] === "+" ? "text-rose-600" : "text-blue-600"}>{seg}</b> : seg
+  ));
+  return <>{head && <b className="text-gray-900">{head}</b>}{nums(parts[0], "a")}{parts[1] && <b className="text-amber-700">{nums(parts[1], "b")}</b>}</>;
+}
 /** 옵션 분석 문장 — 행사가 그래프 바로 아래(사용자 2026-12-10). 숫자 규칙, AI 아님 */
-function optAnalysis(opt: { callVol: number; putVol: number; callOiChg: number; putOiChg: number; range?: [number, number]; strikes?: StrikeRow[] }, px?: number, frgn?: KisOptInvestor): { t: string; c?: string }[] {
-  const out: { t: string; c?: string }[] = [];
+function optAnalysis(opt: { callVol: number; putVol: number; callOiChg: number; putOiChg: number; range?: [number, number]; strikes?: StrikeRow[] }, px?: number, frgn?: KisOptInvestor): { head: { t: string; c: string } | null; lines: { t: string; c?: string }[] } {
+  // 그래프를 다시 읽어 주는 게 아니라 결론부터(사용자 2026-12-10 "분석한 결과를 보여줘") — 숫자는 괄호 근거로만
+  const lines: { t: string; c?: string }[] = [];
   const near = opt.strikes?.length ? nearStrikes(opt.strikes, px) : [];
   const hasPx = !!px && px > 0;
-  // ① 현재가 위·아래 — 위 콜 = 상승 베팅 또는 '못 넘는다' 매도, 아래 풋 = 하락 보험 또는 '안 깨진다' 매도
+  const heads: string[] = [];
+  let tone = "text-gray-800";
   if (near.length && hasPx) {
     const sum = (f: (r: StrikeRow) => boolean, g: (r: StrikeRow) => number) => near.filter(f).reduce((t, r) => t + g(r), 0);
-    const cUp = sum(r => r.k > px!, r => r.callChg), cDn = sum(r => r.k <= px!, r => r.callChg);
-    const pDn = sum(r => r.k < px!, r => r.putChg), pUp = sum(r => r.k >= px!, r => r.putChg);
-    out.push({ t: `현재가 ${px!.toFixed(1)} 기준 — 콜: 위 ${eok(cUp)} · 아래 ${eok(cDn)} / 풋: 아래 ${eok(pDn)} · 위 ${eok(pUp)}계약. 의미가 큰 쪽은 '위 콜'(오른다에 걸거나, 못 넘는다며 파는 쪽)과 '아래 풋'(하락 보험이거나, 안 깨진다며 파는 쪽).` });
-    // ② 벽 후보 — 위 콜·아래 풋 중 가장 많이 쌓인 행사가(현재가 바로 위·아래 포함)
+    const cUp = sum(r => r.k > px!, r => r.callChg), pDn = sum(r => r.k < px!, r => r.putChg);
     const top = (rows: StrikeRow[], g: (r: StrikeRow) => number) => rows.reduce<StrikeRow | null>((b, r) => (g(r) > 0 && (!b || g(r) > g(b)) ? r : b), null);
     const wc = top(near.filter(r => r.k >= px!), r => r.callChg), wp = top(near.filter(r => r.k <= px!), r => r.putChg);
-    if (wc || wp) out.push({ t: `벽 후보 — ${wc ? `위 ${wc.k}(콜 ${eok(wc.callChg)})` : "위 없음"} · ${wp ? `아래 ${wp.k}(풋 ${eok(wp.putChg)})` : "아래 없음"}. 계약이 크게 쌓인 행사가는 흔히 저항(위)·지지(아래)로 본다${wc && wp ? ` → ${wp.k}~${wc.k} 사이 박스권에 양쪽이 진을 친 모양` : ""}.` });
+    // ① 박스권 — 위 콜 최다 = 저항, 아래 풋 최다 = 지지
+    if (wc && wp) {
+      const du = wc.k - px!, dd = px! - wp.k;
+      heads.push(`${wp.k}~${wc.k} 박스권`);
+      lines.push({ t: `박스권 ${wp.k}~${wc.k} — 지지 ${wp.k}(풋 ${eok(wp.putChg)}) · 저항 ${wc.k}(콜 ${eok(wc.callChg)}). 지금은 ${du < dd ? `저항에 더 가깝다(위 ${du.toFixed(1)} · 아래 ${dd.toFixed(1)}) → 위가 막히는지 볼 자리` : du > dd ? `지지에 더 가깝다(아래 ${dd.toFixed(1)} · 위 ${du.toFixed(1)}) → 아래가 버티는지 볼 자리` : "가운데"}` });
+    } else if (wc) lines.push({ t: `저항 ${wc.k}(콜 ${eok(wc.callChg)}) — 아래 지지는 뚜렷하지 않다` });
+    else if (wp) lines.push({ t: `지지 ${wp.k}(풋 ${eok(wp.putChg)}) — 위 저항은 뚜렷하지 않다` });
+    // ② 기울기 — 위 콜 vs 아래 풋 쌓인 양
+    if (cUp > 0 || pDn > 0) {
+      const r = pDn / Math.max(1, cUp);
+      const lean = r >= 1.3 ? "하락 대비가 더 두껍다" : r <= 1 / 1.3 ? "상승 기대가 더 크다" : "위·아래 비슷 — 중립";
+      if (r >= 1.3) tone = "text-blue-700"; else if (r <= 1 / 1.3) tone = "text-rose-700";
+      heads.push(lean.split(" — ")[0]);
+      lines.push({ t: `기울기 — ${lean} (아래 풋 ${eok(pDn)} vs 위 콜 ${eok(cUp)})`, c: r >= 1.3 ? "text-blue-700" : r <= 1 / 1.3 ? "text-rose-700" : undefined });
+    }
   }
-  // ③ 풋/콜 거래량
+  // ③ 거래 쏠림
   if (opt.callVol > 0) {
     const pcr = opt.putVol / opt.callVol;
-    const read = pcr <= 0.6 ? "콜이 압도적 → 상승에 거는 쪽이 크게 우세. 이만큼 쏠리면 낙관 과열로도 본다."
-      : pcr <= 0.8 ? "콜이 훨씬 많다 → 상승에 거는 쪽이 우세."
-      : pcr < 1 ? "콜이 조금 더 많다 → 약간 상승 기대, 균형 범위."
-      : pcr < 1.2 ? "풋이 조금 더 많다 → 하락 대비(보험)가 약간 우세하지만 균형 범위."
-      : pcr < 1.5 ? "풋이 훨씬 많다 → 하락 대비 수요가 커졌다."
-      : "풋이 압도적 → 공포 구간. 이만큼 치솟으면 공포의 끝(반등 신호)으로 거꾸로 보기도 한다.";
-    out.push({ t: `풋/콜 거래량 ${pcr.toFixed(2)} — 콜 100계약당 풋 ${Math.round(pcr * 100)}계약. ${read}`, c: pcr >= 1.2 ? "text-blue-700" : pcr <= 0.8 ? "text-rose-700" : undefined });
+    const v = pcr >= 1.5 ? "풋 압도 — 공포(반대로 바닥 신호로도 봄)" : pcr >= 1.2 ? "풋 쏠림 — 하락 대비 수요 큼" : pcr <= 0.6 ? "콜 압도 — 낙관 과열" : pcr <= 0.8 ? "콜 쏠림 — 상승 쪽 우세" : "균형";
+    lines.push({ t: `거래 — ${v} (풋/콜 ${pcr.toFixed(2)})`, c: pcr >= 1.2 ? "text-blue-700" : pcr <= 0.8 ? "text-rose-700" : undefined });
   }
-  // ④ 미결제 증감 — 그래프 범위와 넓은 범위
-  const readOi = (c: number, p: number) => (p < 0 && c >= 0 ? "하락 보험을 풀고 상승 쪽 포지션을 쌓는 중"
-    : p > 0 && c <= 0 ? "하락 보험을 새로 사들이는 중"
-    : p > 0 && c > 0 ? "양쪽 다 새 계약 — 큰 움직임에 대비"
-    : "양쪽 다 정리 중");
-  const nc = near.reduce((t, r) => t + r.callChg, 0), np = near.reduce((t, r) => t + r.putChg, 0);
+  // ④ 미결제 — 양쪽 다 늘면 큰 움직임 대비
+  const readOi = (c: number, p: number) => (p < 0 && c >= 0 ? "하락 보험 정리·상승 쪽 쌓기"
+    : p > 0 && c <= 0 ? "하락 보험 새로 사들임"
+    : p > 0 && c > 0 ? "양쪽 다 새 계약 — 큰 움직임 대비"
+    : "양쪽 다 정리 — 관망");
   const wide = readOi(opt.callOiChg, opt.putOiChg);
-  out.push({ t: `어제보다 남은 계약 — ${near.length ? `그래프 범위 콜 ${eok(nc)} · 풋 ${eok(np)} / ` : ""}넓은 범위${opt.range ? `(${opt.range[0]}~${opt.range[1]})` : ""} 콜 ${eok(opt.callOiChg)} · 풋 ${eok(opt.putOiChg)} → ${wide}${near.length && readOi(nc, np) !== wide ? ` (현재가 근처만 보면 ${readOi(nc, np)} — 엇갈림)` : ""}.` });
+  if (opt.putOiChg > 0 && opt.callOiChg > 0) heads.push("큰 움직임 대비");
+  lines.push({ t: `포지션 — ${wide} (콜 ${eok(opt.callOiChg)} · 풋 ${eok(opt.putOiChg)})` });
   // ⑤ 외국인 옵션(한투, 앱 전용)
   const fo = foreignOptRead(frgn, opt);
-  if (fo) out.push({ t: `${fo.t} — ${fo.d}`, c: fo.dir > 0 ? "text-rose-700" : fo.dir < 0 ? "text-blue-700" : undefined });
-  out.push({ t: "※ 새 계약을 산 쪽인지 판 쪽인지는 무료 출처에 없다 — 방향은 단정하지 말고 '어디에 쌓였나'로 읽을 것.", c: "text-gray-400" });
-  return out;
+  if (fo) lines.push({ t: `외국인 — ${fo.short.replace(/^외국인 옵션은\s*/, "")}`, c: fo.dir > 0 ? "text-rose-700" : fo.dir < 0 ? "text-blue-700" : undefined });
+  lines.push({ t: "※ 산 쪽·판 쪽은 출처 없음 — 쌓인 위치로 읽은 것, 예측 아님", c: "text-gray-400" });
+  return { head: heads.length ? { t: heads.join(" · "), c: tone } : null, lines };
 }
 type StrikeRow = { k: number; callOi: number; putOi: number; callChg: number; putChg: number };
 /** 현재가 근처 13개 행사가(높은 값 → 낮은 값) — 그래프와 설명 문장이 같은 범위를 본다 */
@@ -1933,8 +1953,10 @@ function OptionBox({ opt, vk, dim: dimIn, frgn, px, tape, gross }: { opt?: Await
       )}
       {opt?.strikes?.length ? <StrikeBars rows={opt.strikes} px={px} /> : null}
       {opt && <div className="mt-1 border-t border-gray-100 pt-1 text-[10.5px] leading-snug text-gray-700 space-y-0.5">
-        <div className="font-bold text-gray-800">분석</div>
-        {optAnalysis(opt, px, frgn).map((x, i) => <div key={i} className={x.c}>· {x.t}</div>)}
+        {(() => { const a = optAnalysis(opt, px, frgn); return <>
+          <div className="font-bold text-gray-800">분석 {a.head && <span className={`text-[12px] ${a.head.c}`}>— {a.head.t}</span>}</div>
+          {a.lines.map((x, i) => <div key={i} className={x.c}>· <OptHl t={x.t} /></div>)}
+        </>; })()}
       </div>}
       {opt && <div className="mt-auto text-[10px] text-gray-400 truncate">행사가 {opt.range[0]}~{opt.range[1]} 합계{"src" in opt ? "(근월물 전체 · 한국투자)" : "(현재가 근처)"}</div>}
       {guide && (

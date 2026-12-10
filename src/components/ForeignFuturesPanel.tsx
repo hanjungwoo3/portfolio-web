@@ -51,7 +51,8 @@ function Chart({ series, baseZero, markers, height = 150, width = 600, color, ch
   );
 }
 
-export function ForeignFuturesPanel({ flow, fut, spotFlow, price, kospi, kospiBase }: {
+export function ForeignFuturesPanel({ flow, fut, spotFlow, price, kospi, kospiBase, side }: {
+  side?: React.ReactNode;   // 그래프 읽기 오른쪽 칸(시장 신호, 사용자 2026-12-10 "시장신호는 아래 그래프 줄이고 그래프 읽기 오른쪽에")
   flow?: IntradayFlow; fut?: KrFuturesLive | null; spotFlow?: IntradayFlow; price?: { t: string; v: number }[];
   kospi?: { t: string; v: number }[]; kospiBase?: number;   // 배경 코스피(1분) · 전일 종가 — 위 빨강·아래 파랑 면(현물 칸과 같은 모양, 사용자 2026-11-04)
 }) {
@@ -174,8 +175,10 @@ export function ForeignFuturesPanel({ flow, fut, spotFlow, price, kospi, kospiBa
         )}
         {fut && fut.oi > 0 && <span className="ml-auto font-bold tabular-nums text-gray-800">미결제 {fut.oi.toLocaleString()} <span className={`text-[11px] ${tone(fut.oiChg)}`}>({fut.oiChg > 0 ? "+" : ""}{fut.oiChg.toLocaleString()})</span></span>}
       </div>
+      <div className="mt-1 flex flex-col lg:flex-row gap-2">
+      <div className="flex-1 min-w-0">
       {!last && oi.length < 2 ? <div className="text-gray-400 text-[12px] py-6 text-center">오늘 수급이 아직 없습니다(장 전·휴장) — 주간 선물장 08:45~15:45, 앱을 켜 둔 시간부터 기록합니다.</div> : (
-        <div className="mt-1 flex gap-2">
+        <div className="flex gap-2">
           <div className="flex-1 min-w-0">
             <Chart series={fs.map(p => ({ t: p.t, v: p.v }))} baseZero color="#1e3a8a" height={H} width={CW}
                    markers={ext && !extAtEnd ? [{ t: ext.t, v: ext.v, label: `장중 ${ext.v < 0 ? "최저" : "최고"} ${ext.t} ${eok(ext.v)} (${ext.c > 0 ? "+" : ""}${ext.c.toLocaleString()}계약)`, color: "#2563eb" }] : []}>
@@ -246,6 +249,9 @@ export function ForeignFuturesPanel({ flow, fut, spotFlow, price, kospi, kospiBa
           )}
         </div>
       )}
+      </div>
+      {side && <div className="lg:w-[400px] shrink-0 flex min-h-0">{side}</div>}
+      </div>
     </div>
   );
 }
