@@ -1850,27 +1850,27 @@ function StrikeBars({ rows: all, px }: { rows: StrikeRow[]; px?: number }) {
   const pxAfter = px && px > 0 ? rows.findIndex(r => r.k < px) : -1;
   return (
     <div className="mt-1.5 border-t border-gray-100 pt-1 text-[10px] tabular-nums">
-      <div className="grid grid-cols-[3.6em_1fr_3.2em_1fr_3.6em] text-gray-400 mb-0.5"><span className="col-span-2 text-blue-500">◀ 풋 미결제 증감</span><span className="text-center">행사가</span><span className="col-span-2 text-right text-rose-500">콜 증감 ▶</span></div>
+      <div className="grid grid-cols-[3.6em_1fr_3.2em_1fr_3.6em] text-gray-400 mb-0.5"><span className="col-span-2 text-gray-600 font-bold">◀ 풋 미결제 증감</span><span className="text-center">행사가</span><span className="col-span-2 text-right text-gray-600 font-bold">콜 미결제 증감 ▶</span></div>
       {rows.map((r, i) => (
         <div key={r.k}>
           {i === pxAfter && <div className="flex items-center gap-1 h-[11px] text-[9px] text-amber-600"><span className="flex-1 border-t border-dashed border-amber-500" />현재 {px!.toFixed(1)}<span className="flex-1 border-t border-dashed border-amber-500" /></div>}
           <div className="grid grid-cols-[3.6em_1fr_3.2em_1fr_3.6em] items-center h-[13px]" title={`${r.k} — 콜 미결제 ${r.callOi.toLocaleString()}(${n(r.callChg) || "0"}) · 풋 ${r.putOi.toLocaleString()}(${n(r.putChg) || "0"})`}>
-            <span className={`text-left ${r.putChg >= 0 ? "text-blue-600" : "text-gray-400"}`}>{n(r.putChg)}</span>
+            <span className={`text-left ${r.putChg >= 0 ? "text-rose-600" : "text-blue-600"}`}>{n(r.putChg)}</span>
             <div className="relative h-[9px]">
-              <div className={`absolute right-0 h-full rounded-l-sm ${r.putChg >= 0 ? "bg-blue-500" : "border border-dashed border-blue-400 bg-blue-50"}`} style={{ width: w(r.putChg) }} />
+              <div className={`absolute right-0 h-full rounded-l-sm ${r.putChg >= 0 ? "bg-rose-500" : "bg-blue-500"}`} style={{ width: w(r.putChg) }} />
             </div>
             <span className="text-center text-gray-700">{r.k}</span>
             <div className="relative h-[9px]">
-              <div className={`absolute left-0 h-full rounded-r-sm ${r.callChg >= 0 ? "bg-rose-500" : "border border-dashed border-rose-400 bg-rose-50"}`} style={{ width: w(r.callChg) }} />
+              <div className={`absolute left-0 h-full rounded-r-sm ${r.callChg >= 0 ? "bg-rose-500" : "bg-blue-500"}`} style={{ width: w(r.callChg) }} />
             </div>
-            <span className={`text-right ${r.callChg >= 0 ? "text-rose-600" : "text-gray-400"}`}>{n(r.callChg)}</span>
+            <span className={`text-right ${r.callChg >= 0 ? "text-rose-600" : "text-blue-600"}`}>{n(r.callChg)}</span>
           </div>
         </div>
       ))}
-      {/* 청산을 옅은 막대로 그리니 큰 청산(−474)이 '큰 새 계약'처럼 보였다 — 청산은 점선 테두리 막대로(사용자 2026-12-10 "진한색 연한색도 이상") */}
+      {/* 풋·콜 모두 늘면 빨강·줄면 파랑(사용자 2026-12-10 "풋 콜에 각각 +는 빨강 -는 파랑") — 옅은/점선으로 나누니 헷갈렸다 */}
       <div className="text-gray-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-        <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-blue-500 rounded-sm" /><i className="inline-block w-3 h-2 bg-rose-500 rounded-sm" />꽉 찬 막대 = 어제보다 늘어난 계약(새로 쌓임)</span>
-        <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 border border-dashed border-blue-400 bg-blue-50 rounded-sm" /><i className="inline-block w-3 h-2 border border-dashed border-rose-400 bg-rose-50 rounded-sm" />점선 막대 = 줄어든 계약(청산)</span>
+        <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-rose-500 rounded-sm" />빨강 = 어제보다 늘어난 계약(새로 쌓임)</span>
+        <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-blue-500 rounded-sm" />파랑 = 줄어든 계약(청산)</span>
         <span>· 길이 = 늘거나 준 수 · 누가 샀는지는 출처 없음</span>
       </div>
     </div>
