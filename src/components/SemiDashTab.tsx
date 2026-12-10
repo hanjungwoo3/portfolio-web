@@ -461,7 +461,7 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
   );
   const vkCard = (
         <Card title="V-KOSPI" price={vk?.price} pct={vk?.pct} dim={!openIndex}
-              sub={vk ? `${vk.price >= 30 ? "공포" : vk.price >= 20 ? "경계" : "안정"} · 20↑ 경계 30↑ 공포 · ${vkMin ? `한투 분봉${vkMinRaw ? ` ${vkMinRaw.days}일` : ""}` : `그래프 일봉${vkMinOn ? (vkMinRaw ? ` (한투 분봉 없음: ${vkMinRaw.err ?? "?"})` : " (한투 분봉 받는 중)") : ""}`}` : undefined}
+              sub={vk ? `${vk.price >= 30 ? "공포" : vk.price >= 20 ? "경계" : "안정"} · 20↑ 경계 30↑ 공포 · ${vkMin ? `한투 분봉${vkMinRaw ? ` ${vkMinRaw.days}일 · ${vkMinRaw.from}부터(1분 ${vkMinRaw.n1}·10분 ${vkMinRaw.n10})` : ""}` : `그래프 일봉${vkMinOn ? (vkMinRaw ? ` (한투 분봉 없음: ${vkMinRaw.err ?? "?"})` : " (한투 분봉 받는 중)") : ""}`}` : undefined}
               chart={vkMin ? <FutSpark s={vkMin} live={vk?.price} /> : vkChart && vkChart.length > 1 && <Sparkline data={trimByRange(vkChart, chartRange)} width={300} height={70} className="w-full h-full" strokeWidth={1.2}
                                                                color={vk && vk.pct > 0 ? "#dc2626" : "#2563eb"} />} />
   );

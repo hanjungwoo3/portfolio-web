@@ -270,33 +270,41 @@ export async function fetchKisK200OptInvestor(): Promise<KisOptInvestor> {
 //   앱 전용(사용자 2026-12-10 "웹은 그냥두고 앱에서 해보자"). CNBC 는 일봉만. 지수는 거래량이 없을 수 있어 volume 은 넣지 않는다(빈 봉으로 오판).
 //   날짜 입력이 없고 이어받기(tr_cont)로 과거로 간다 — 어제까지 오는지는 실측 전(진단 문구로 확인).
 export interface KisIdxBar { dt: string; close: number; base?: number }
-export interface KisIdxMinute { rows: KisIdxBar[]; prev?: number; pages: number; days: number; err?: string }
-export async function fetchKisIndexMinute(code = "0503", maxPages = 8): Promise<KisIdxMinute> {
+export interface KisIdxMinute { rows: KisIdxBar[]; prev?: number; pages: number; days: number; err?: string; from?: string; n1?: number; n10?: number }
+// 한 번에 오는 봉 수가 적다(앱 실측 2026-12-10 — 1분봉은 최근 한 시간 남짓만, "한투 분봉 1일") → 10분봉(600초)으로 앞쪽·어제를 채우고 최근은 1분봉
+export async function fetchKisIndexMinute(code = "0503", maxPages = 4): Promise<KisIdxMinute> {
   if (!isKisLinkOn()) return { rows: [], pages: 0, days: 0, err: "한투 미연결" };
-  const out: KisIdxBar[] = [];
-  let prev: number | undefined, trCont = "", pages = 0;
-  try {
-    for (; pages < maxPages; ) {
-      const { body, trCont: next } = await kisGet<{ rt_cd?: string; output1?: Record<string, string>; output2?: Record<string, string>[] }>(
-        "/uapi/domestic-stock/v1/quotations/inquire-time-indexchartprice", "FHKUP03500200",
-        { FID_COND_MRKT_DIV_CODE: "U", FID_ETC_CLS_CODE: "0", FID_INPUT_ISCD: code, FID_INPUT_HOUR_1: "60", FID_PW_DATA_INCU_YN: "Y" }, trCont);
-      pages++;
-      if (prev == null) { const p = Number(body.output1?.prdy_nmix); if (p > 0) prev = p; }
-      const rs = body.output2 ?? [];
-      for (const r of rs) {
-        const d = r.stck_bsop_date ?? "", h = r.stck_cntg_hour ?? "", c = Number(r.bstp_nmix_prpr);
-        if (d.length !== 8 || h.length < 4 || !(c > 0)) continue;
-        out.push({ dt: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T${h.slice(0, 2)}:${h.slice(2, 4)}:00+09:00`, close: c });
+  let prev: number | undefined, pages = 0, lastErr = "";
+  const get = async (sec: string): Promise<KisIdxBar[]> => {
+    const out: KisIdxBar[] = [];
+    let trCont = "";
+    try {
+      for (let k = 0; k < maxPages; k++) {
+        const { body, trCont: next } = await kisGet<{ rt_cd?: string; output1?: Record<string, string>; output2?: Record<string, string>[] }>(
+          "/uapi/domestic-stock/v1/quotations/inquire-time-indexchartprice", "FHKUP03500200",
+          { FID_COND_MRKT_DIV_CODE: "U", FID_ETC_CLS_CODE: "0", FID_INPUT_ISCD: code, FID_INPUT_HOUR_1: sec, FID_PW_DATA_INCU_YN: "Y" }, trCont);
+        pages++;
+        if (prev == null) { const p = Number(body.output1?.prdy_nmix); if (p > 0) prev = p; }
+        const rs = body.output2 ?? [];
+        for (const r of rs) {
+          const d = r.stck_bsop_date ?? "", h = r.stck_cntg_hour ?? "", c = Number(r.bstp_nmix_prpr);
+          if (d.length !== 8 || h.length < 4 || !(c > 0)) continue;
+          out.push({ dt: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T${h.slice(0, 2)}:${h.slice(2, 4)}:00+09:00`, close: c });
+        }
+        if (!rs.length || (next !== "F" && next !== "M")) break;
+        trCont = "N";
       }
-      if (!rs.length || (next !== "F" && next !== "M")) break;
-      trCont = "N";
-    }
-  } catch (e) {
-    if (!out.length) return { rows: [], pages, days: 0, err: e instanceof Error ? e.message : String(e) };
-  }
-  const uniq = [...new Map(out.map(r => [r.dt, r])).values()].sort((a, b) => (a.dt < b.dt ? 1 : -1));   // 최신 먼저(buildTwoDaySeries 형식)
+    } catch (e) { lastErr = e instanceof Error ? e.message : String(e); }
+    return out;
+  };
+  const m1 = await get("60");
+  const m10 = await get("600");
+  const first1 = m1.reduce((a, r) => (r.dt < a ? r.dt : a), "9999");
+  const all = [...m1, ...m10.filter(r => r.dt < first1)];   // 최근 = 1분봉, 그 앞 = 10분봉
+  const uniq = [...new Map(all.map(r => [r.dt, r])).values()].sort((a, b) => (a.dt < b.dt ? 1 : -1));   // 최신 먼저(buildTwoDaySeries 형식)
   const days = new Set(uniq.map(r => r.dt.slice(0, 10)));
   const latest = uniq[0]?.dt.slice(0, 10);
   if (prev) for (const r of uniq) if (r.dt.slice(0, 10) === latest) r.base = prev;   // 오늘 칸 기준 = 전일 지수
-  return { rows: uniq, prev, pages, days: days.size, err: uniq.length ? undefined : "빈 응답" };
+  const old = uniq[uniq.length - 1]?.dt;
+  return { rows: uniq, prev, pages, days: days.size, err: uniq.length ? undefined : (lastErr || "빈 응답"), from: old ? `${+old.slice(5, 7)}/${+old.slice(8, 10)} ${old.slice(11, 16)}` : undefined, n1: m1.length, n10: m10.length };
 }
