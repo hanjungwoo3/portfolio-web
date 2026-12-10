@@ -4373,7 +4373,7 @@ export async function fetchCnbcDay(symbol: string): Promise<DaySeries | null> {
 // 코스피·코스닥 지수 24시간 — 토스 5분봉(kr-s/KGG01P·QGG01P, 종목과 같은 경로). 야후 ^KS11 은 장이 열려도 한동안 지난 거래일에
 //   머물러 오늘 시가선이 안 나왔다(사용자 2026-11-02 "종가만 있고 시가가 안 나와"). 종목 카드와 같은 어제+오늘 빌더.
 // 국내 정규장 축 08:30~16:00(09:00~15:30 앞뒤 30분) — 지수·ETF·NXT 미상장 종목
-const KR_REGULAR_AXIS: [number, number] = [8 * 60 + 30, 7.5 * 60];
+export const KR_REGULAR_AXIS: [number, number] = [8 * 60 + 30, 7.5 * 60];
 const KR_INDEX_TOSS: Record<string, string> = { "^KS11": "KGG01P", "^KQ11": "QGG01P" };
 export const KR_INDEX_DAY_SYMBOLS = Object.keys(KR_INDEX_TOSS);
 export async function fetchKrIndexDay(symbol: string): Promise<DaySeries | null> {

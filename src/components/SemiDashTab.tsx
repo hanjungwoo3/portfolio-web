@@ -7,12 +7,12 @@
 //   신호 줄은 **숫자로 확인되는 사실만** — 매수·매도 추천 문장은 쓰지 않는다.
 import { readInvTape, recordInv, kstDate, OPT_TAPE_CODE, OPT_GROSS_CALL, OPT_GROSS_PUT, type InvPt } from "../lib/invTape";
 import { krRegStart, krRegEnd, krSchedule, isKrAfterWindow, isMarketOpen } from "../lib/format";
-import { fetchKrRegularPrices } from "../lib/api";
+import { fetchKrRegularPrices, buildTwoDaySeries, KR_REGULAR_AXIS } from "../lib/api";
 import { usRegExtOf, comboPct } from "../lib/avgMarket";
 import { US_SEMI_MORE, KR_SEMI_CHIPS } from "../lib/usTickFlow";
 import { openForeignStockInfo } from "../lib/foreignInfo";
 import { fmtEok } from "../lib/eokFmt";
-import { fetchKisFutQuote, fetchKisFutDay, hasStockFutures, kisFutAvailable, fetchKisViToday, fetchKisKospi200Options, fetchKisInvestorEstimate, fetchKisK200OptInvestor, type KisOptionSummary, type KisOptInvestor } from "../lib/kisFutures";
+import { fetchKisFutQuote, fetchKisFutDay, hasStockFutures, kisFutAvailable, fetchKisViToday, fetchKisKospi200Options, fetchKisInvestorEstimate, fetchKisK200OptInvestor, fetchKisIndexMinute, type KisOptionSummary, type KisOptInvestor } from "../lib/kisFutures";
 import { ForeignFuturesPanel } from "./ForeignFuturesPanel";
 import { MarketPressureCard } from "./MarketPressureCard";
 import { loadProgTape, loadProgTapePrev, progStatus, PROG_CODES, TAPE_EVENT, type ProgPt } from "../lib/futuresTape";
@@ -169,6 +169,13 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
     queryKey: ["yahoo-chart", "VKOSPI", hist], queryFn: () => fetchDashboardChart("VKOSPI", hist),   // 그래프 기간을 따른다(24시간이면 3개월 — 분봉이 없다)
     staleTime: 60 * 60 * 1000, refetchOnWindowFocus: false,
   });
+  // V-KOSPI 분봉 — 앱 + 한투 연결 + 24시간일 때만 한투 업종 분봉(0503) 이틀치(사용자 2026-12-10 "다른 카드처럼 24시간이면 2일치로"). 웹·미연결은 CNBC 일봉 그대로
+  const vkMinOn = kisFutAvailable() && chartRange === "day";
+  const { data: vkMinRaw } = useQuery({
+    queryKey: ["kis-idx-min", "0503"], queryFn: () => fetchKisIndexMinute("0503"), enabled: vkMinOn,
+    refetchInterval: 120_000, staleTime: 60_000, retry: 0,
+  });
+  const vkMin = vkMinOn && vkMinRaw?.rows.length ? buildTwoDaySeries(vkMinRaw.rows, true, KR_REGULAR_AXIS) : null;
   const ks200 = fut?.price ?? 0;
   const { data: hkOpt } = useQuery({
     queryKey: ["hk-option-summary", Math.round(ks200 / 2.5)], queryFn: () => fetchKospi200OptionSummary(ks200),
@@ -454,8 +461,8 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
   );
   const vkCard = (
         <Card title="V-KOSPI" price={vk?.price} pct={vk?.pct} dim={!openIndex}
-              sub={vk ? `${vk.price >= 30 ? "공포" : vk.price >= 20 ? "경계" : "안정"} · 20↑ 경계 30↑ 공포 · 그래프 일봉` : undefined}
-              chart={vkChart && vkChart.length > 1 && <Sparkline data={trimByRange(vkChart, chartRange)} width={300} height={70} className="w-full h-full" strokeWidth={1.2}
+              sub={vk ? `${vk.price >= 30 ? "공포" : vk.price >= 20 ? "경계" : "안정"} · 20↑ 경계 30↑ 공포 · ${vkMin ? `한투 분봉${vkMinRaw ? ` ${vkMinRaw.days}일` : ""}` : `그래프 일봉${vkMinOn ? (vkMinRaw ? ` (한투 분봉 없음: ${vkMinRaw.err ?? "?"})` : " (한투 분봉 받는 중)") : ""}`}` : undefined}
+              chart={vkMin ? <FutSpark s={vkMin} live={vk?.price} /> : vkChart && vkChart.length > 1 && <Sparkline data={trimByRange(vkChart, chartRange)} width={300} height={70} className="w-full h-full" strokeWidth={1.2}
                                                                color={vk && vk.pct > 0 ? "#dc2626" : "#2563eb"} />} />
   );
   const marketCards = (<>
