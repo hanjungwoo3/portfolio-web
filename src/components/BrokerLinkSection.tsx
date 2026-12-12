@@ -3,7 +3,7 @@
 //   계획서: docs/broker-api-integration-plan.md — 1단계(키 저장·연결 시험)
 import { useEffect, useState } from "react";
 import {
-  isBrokerAvailable, brokerStatus, brokerSet, brokerClear, fetchTossAccounts, brokerGet,
+  isBrokerAvailable, isBrokerViaExtension, brokerStatus, brokerSet, brokerClear, fetchTossAccounts, brokerGet,
   getTossEnabled, setTossEnabled, getTossAccountSeq, setTossAccountSeq, maskAccountNo,
   BrokerError, type TossAccount,
 } from "../lib/broker";
@@ -13,11 +13,15 @@ import { linkedGroupOf, setLinkedGroup, removeLinkedGroup, ensureLinkedGroupsInF
 import { syncTossHoldingsSafe, TOSS_SOURCE } from "../lib/tossSync";
 import { unlockSyncedHoldingsOfGroup } from "../lib/db";
 
+import { useExtensionProxyVersion, openExtensionOptions, EXTENSION_DOWNLOAD_URL, EXTENSION_TOSS_MIN_VERSION } from "../lib/extensionProxy";
 const APPS_RELEASE = "https://github.com/hanjungwoo3/portfolio-web/releases/tag/apps";
 const BROKER_GUIDE = "https://github.com/hanjungwoo3/portfolio-web/blob/main/docs/BROKER-CONNECT.md";
 
 export function BrokerLinkSection({ compact }: { compact?: boolean }) {
+  const extVer = useExtensionProxyVersion();   // 확장이 뒤늦게 감지되면 다시 그린다
   const available = isBrokerAvailable("toss");
+  const viaExt = isBrokerViaExtension("toss");   // 앱 없이 크롬 확장으로(사용자 2026-12-12) — 키는 확장 설정 화면에서만, 허용 IP = 이 브라우저의 공인 IP
+  const [locked, setLocked] = useState(false);
   const [configured, setConfigured] = useState(false);
   const [hint, setHint] = useState("");
   const [enabled, setEnabled] = useState(getTossEnabled());
@@ -96,10 +100,17 @@ export function BrokerLinkSection({ compact }: { compact?: boolean }) {
     if (!available) return;
     try {
       const s = await brokerStatus("toss");
-      setConfigured(s.configured); setHint(s.clientIdHint);
+      setConfigured(s.configured); setHint(s.clientIdHint); setLocked(!!s.locked);
     } catch { /* 보관함 접근 실패 — 미연결로 */ }
   };
-  useEffect(() => { void refresh(); }, [available]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void refresh(); }, [available, extVer]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 확장 설정 탭에서 키를 넣고 돌아오면 바로 반영
+  useEffect(() => {
+    if (!viaExt) return;
+    const h = () => { if (document.visibilityState === "visible") void refresh(); };
+    document.addEventListener("visibilitychange", h); window.addEventListener("focus", h);
+    return () => { document.removeEventListener("visibilitychange", h); window.removeEventListener("focus", h); };
+  }, [viaExt]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // 연결 시험 — 계좌 목록을 받아 본다(계좌 API 는 X-Tossinvest-Account 없이 되는 유일한 것)
   const test = async () => {
@@ -167,8 +178,9 @@ export function BrokerLinkSection({ compact }: { compact?: boolean }) {
       <div className={box}>
         {title}
         <p className="text-[11px] text-gray-600 leading-snug">
-          <b>맥·윈도우 앱에서만</b> 연결할 수 있습니다. 키는 그 PC 의 비밀 보관함(키체인·자격 증명 관리자)에만 저장되고, 앱이 직접 토스에 조회합니다 —
-          브라우저·휴대폰에는 키가 가지 않습니다. 앱에서 가져온 보유·거래는 지금처럼 구글 드라이브 동기화로 여기서도 보입니다.
+          <b>크롬 확장 {EXTENSION_TOSS_MIN_VERSION} 이상</b> 또는 <b>맥·윈도우 앱</b>에서 연결할 수 있습니다. 키는 확장(비밀번호로 암호화)이나 PC 비밀 보관함에만 저장되고, 이 웹페이지에는 가지 않습니다.
+          {extVer ? <> 지금 확장은 {extVer} 입니다 — <a className="text-blue-600 underline" href={EXTENSION_DOWNLOAD_URL}>새 버전 받기</a> 후 확장 관리 화면에서 새로고침해 주세요.</>
+                  : <> 가져온 보유·거래는 구글 드라이브 동기화로 다른 기기에서도 보입니다.</>}
         </p>
         {!compact && (
           <a href={APPS_RELEASE} target="_blank" rel="noopener noreferrer" className="text-[11px] text-blue-600 underline">데스크톱 앱 받기 ↗</a>
@@ -181,8 +193,9 @@ export function BrokerLinkSection({ compact }: { compact?: boolean }) {
     <div className={box}>
       {title}
       <p className="text-[11px] text-gray-600 leading-snug">
-        토스증권 웹(WTS) → 설정 → <b>Open API</b> 에서 키를 발급하고, <b>허용 IP 에 이 PC 의 공인 IP</b> 를 등록한 뒤 아래에 넣어 주세요.
-        키는 이 PC 의 비밀 보관함에만 저장되며 <b>조회만</b> 합니다(주문 불가).
+        토스증권 웹(WTS) → 설정 → <b>Open API</b> 에서 키를 발급하고, <b>허용 IP 에 {viaExt ? "지금 인터넷의 공인 IP(확장 설정 화면에서 확인)" : "이 PC 의 공인 IP"}</b> 를 등록한 뒤
+        {viaExt ? <> <b>확장 설정 화면</b>에서 넣어 주세요. 키는 확장 안에만 암호화해 저장됩니다.</> : <> 아래에 넣어 주세요. 키는 이 PC 의 비밀 보관함에만 저장됩니다.</>} <b>조회만</b> 합니다(주문 불가).
+        {viaExt && <> 집·회사·테더링·VPN 은 IP 가 달라, 등록하지 않은 곳에서는 토스가 막습니다(403).</>}
       </p>
 
       {/* 상태 줄 */}
@@ -197,18 +210,29 @@ export function BrokerLinkSection({ compact }: { compact?: boolean }) {
             </label>
             <button onClick={() => void test()} disabled={busy}
                     className="px-2 py-0.5 rounded border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-50">연결 시험</button>
+            {viaExt ? (
+              <button onClick={openExtensionOptions} className="px-2 py-0.5 rounded border border-violet-400 text-violet-700 bg-white hover:bg-violet-50">확장 설정(키 바꾸기·잠그기)</button>
+            ) : <>
             <button onClick={() => { setEditing(v => !v); setMsg(null); }} disabled={busy}
                     className="px-2 py-0.5 rounded border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-50">{editing ? "취소" : "키 바꾸기"}</button>
             <button onClick={() => void disconnect()} disabled={busy}
                     className="px-2 py-0.5 rounded border border-rose-300 text-rose-700 bg-white hover:bg-rose-50 disabled:opacity-50">연결 해제</button>
+            </>}
+          </>
+        ) : viaExt ? (
+          <>
+            <span className={`px-1.5 py-0.5 rounded font-bold ${locked ? "bg-amber-100 text-amber-800" : "bg-gray-100 text-gray-600"}`}>{locked ? "확장에 키 있음 — 잠김" : "확장에 키 없음"}</span>
+            {hint && <span className="text-gray-500 font-mono">{hint}••••</span>}
+            <button onClick={openExtensionOptions} className="px-2 py-0.5 rounded border border-violet-400 text-violet-700 bg-white hover:bg-violet-50">{locked ? "확장 설정에서 잠금 풀기" : "확장 설정에서 키 넣기"}</button>
           </>
         ) : (
           <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">미연결</span>
         )}
+        {viaExt && <button onClick={() => void refresh()} className="px-2 py-0.5 rounded border border-gray-300 bg-white hover:bg-gray-50">상태 다시 보기</button>}
       </div>
 
       {/* 키 입력 — 미연결이거나 '키 바꾸기' 눌렀을 때 */}
-      {(!configured || editing) && (
+      {!viaExt && (!configured || editing) && (
         <div className="space-y-1">
           <input type="text" value={clientId} onChange={e => setClientId(e.target.value)} placeholder="client_id" autoComplete="off" spellCheck={false}
                  className="w-full border rounded px-2 py-1 text-xs font-mono focus:outline-none focus:border-violet-500" />

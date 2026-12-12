@@ -2,7 +2,7 @@
 //   웹(브라우저)·안드로이드에서는 아무것도 못 한다 — isBrokerAvailable() 이 false. 설정 화면은 안내만 보여 준다.
 //   계획서: docs/broker-api-integration-plan.md
 import { isDesktopApp } from "./nativeProxy";
-import { extensionHasKis, extensionBrokerInvoke } from "./extensionProxy";
+import { extensionHasBroker, extensionBrokerInvoke } from "./extensionProxy";
 
 export type BrokerId = "toss" | "kis";   // kis = 한국투자증권(KIS Developers)
 
@@ -12,21 +12,22 @@ function tauriInvoke(): Invoke | null {
   return t?.invoke ? t.invoke.bind(t) : null;
 }
 
-/** 증권사 연결을 쓸 수 있는 환경인가 — 데스크톱 앱(맥·윈도우), 또는 한국투자만 크롬 확장 1.3.0+(사용자 2026-12-12 "앱은 사용 안 할거야").
- *  토스 Open API 는 허용 IP 가 필요해 앱에서만 */
+/** 증권사 연결을 쓸 수 있는 환경인가 — 데스크톱 앱(맥·윈도우), 또는 크롬 확장(한국투자 1.3.0+ · 토스 1.3.1+)(사용자 2026-12-12 "앱은 사용 안 할거야").
+ *  토스는 확장이어도 허용 IP(이 브라우저의 공인 IP)를 토스에 등록해야 한다 */
 export function isBrokerAvailable(broker: BrokerId): boolean {
   if (isDesktopApp() && !!tauriInvoke()) return true;
-  return broker === "kis" && extensionHasKis();
+  return extensionHasBroker(broker);
 }
-/** 한국투자를 확장으로 쓰는 중인가(앱이 아님) — 키 넣기는 확장 설정 화면에서 */
-export function isKisViaExtension(): boolean {
-  return !(isDesktopApp() && !!tauriInvoke()) && extensionHasKis();
+/** 그 증권사를 확장으로 쓰는 중인가(앱이 아님) — 키 넣기는 확장 설정 화면에서 */
+export function isBrokerViaExtension(broker: BrokerId): boolean {
+  return !(isDesktopApp() && !!tauriInvoke()) && extensionHasBroker(broker);
 }
-/** 앱이면 네이티브, 아니면(한국투자만) 확장 — 같은 명령 이름·같은 응답 모양 */
+export function isKisViaExtension(): boolean { return isBrokerViaExtension("kis"); }
+/** 앱이면 네이티브, 아니면 확장 — 같은 명령 이름·같은 응답 모양 */
 function brokerInvoke(broker: BrokerId): Invoke | null {
   const t = tauriInvoke();
   if (isDesktopApp() && t) return t;
-  return broker === "kis" && extensionHasKis() ? extensionBrokerInvoke : null;
+  return extensionHasBroker(broker) ? extensionBrokerInvoke : null;
 }
 /** 한국투자 웹소켓(kis_ws_poll) 전송 — kisWs 가 쓴다 */
 export function kisInvoke(): Invoke | null { return brokerInvoke("kis"); }
@@ -67,7 +68,7 @@ export async function brokerClear(broker: BrokerId): Promise<void> {
 /** 원시 요청 — 상태·본문·(한국투자) tr_cont 응답 헤더까지. 토스는 account, 한국투자는 trId/trCont */
 export async function brokerRequest(broker: BrokerId, path: string, opt: { account?: string; trId?: string; trCont?: string } = {}): Promise<{ status: number; body: string; json: unknown; trCont: string }> {
   const inv = brokerInvoke(broker);
-  if (!inv) throw new BrokerError(0, "unavailable", broker === "kis" ? "데스크톱 앱 또는 크롬 확장(1.3.0+)에서만 쓸 수 있습니다" : "데스크톱 앱에서만 쓸 수 있습니다");
+  if (!inv) throw new BrokerError(0, "unavailable", "데스크톱 앱 또는 크롬 확장에서만 쓸 수 있습니다");
   const r = await inv("broker_fetch", { broker, path, account: opt.account ?? null, trId: opt.trId ?? null, trCont: opt.trCont ?? null }) as { status: number; body: string; tr_cont?: string | null };
   let json: unknown = null;
   try { json = r.body ? JSON.parse(r.body) : null; } catch { /* 본문이 JSON 이 아님 */ }
@@ -76,8 +77,8 @@ export async function brokerRequest(broker: BrokerId, path: string, opt: { accou
 
 /** 조회(GET) — path 는 "/api/v1/..." (쿼리 포함). 토스 오류 envelope 는 BrokerError 로 던진다 */
 export async function brokerGet<T>(broker: BrokerId, path: string, account?: string): Promise<T> {
-  const inv = tauriInvoke();
-  if (!inv) throw new BrokerError(0, "unavailable", "데스크톱 앱에서만 쓸 수 있습니다");
+  const inv = brokerInvoke(broker);
+  if (!inv) throw new BrokerError(0, "unavailable", "데스크톱 앱 또는 크롬 확장에서만 쓸 수 있습니다");
   const r = await inv("broker_fetch", { broker, path, account: account ?? null, trId: null, trCont: null }) as { status: number; body: string };
   let json: unknown = null;
   try { json = r.body ? JSON.parse(r.body) : null; } catch { /* 본문이 JSON 이 아님 */ }
@@ -87,7 +88,7 @@ export async function brokerGet<T>(broker: BrokerId, path: string, account?: str
     // 403 — 허용 IP 문제가 흔하지만 전부는 아니다 → 토스가 보낸 code·message 를 같이 보여 준다(원인을 가리지 않게)
     const detail = err ? ` [${err.code ?? ""}${err.message ? ` · ${err.message}` : ""}]` : (r.body ? ` [${r.body.slice(0, 160)}]` : "");
     const msg = r.status === 403
-      ? `토스가 요청을 막았습니다(403)${detail} — 허용 IP 미등록이면 이 PC 의 공인 IP 를 등록해 주세요`
+      ? `토스가 요청을 막았습니다(403)${detail} — 허용 IP 미등록이면 지금 인터넷의 공인 IP 를 등록해 주세요(확장이면 확장 설정 화면에서 지금 IP 를 볼 수 있습니다)`
       : `${err?.message ?? `요청 실패 (${r.status})`}${err?.code ? ` [${err.code}]` : ""}`;
     throw new BrokerError(r.status, code, msg);
   }

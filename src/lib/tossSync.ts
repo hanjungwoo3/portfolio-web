@@ -111,17 +111,17 @@ export async function syncTossHoldingsSafe(): Promise<TossSyncResult | null> {
 }
 
 const AUTO_MS = 5 * 60_000;
-/** 데스크톱 앱 자동 갱신 — 켤 때 한 번 + 5분마다(화면이 보일 때만). 계좌 API 는 초당 1건이라 부담 없음 */
+/** 자동 갱신(앱 또는 크롬 확장) — 켤 때 한 번 + 5분마다(화면이 보일 때만). 계좌 API 는 초당 1건이라 부담 없음.
+ *  확장은 뜬 뒤 조금 있다 감지되므로 미리 거르지 않고 돌 때마다 본다(사용자 2026-12-12) */
 export function useTossAutoSync(): void {
   useEffect(() => {
-    if (!isBrokerAvailable("toss")) return;
     let stop = false;
     const run = () => {
-      if (stop || document.visibilityState !== "visible" || !getTossEnabled() || !linkedGroupOf("toss")) return;
+      if (stop || document.visibilityState !== "visible" || !isBrokerAvailable("toss") || !getTossEnabled() || !linkedGroupOf("toss")) return;
       void syncTossHoldingsSafe().catch(() => { /* 메타에 기록됨 */ });
       void publishTossRelayIfDue().catch(() => { /* 다음 주기에 */ });   // 앱에서만 받는 시세성 값을 Drive 로 웹·휴대폰에 중계
     };
-    const t0 = window.setTimeout(run, 4000);   // 첫 화면 시세 요청이 몰리는 순간은 피한다
+    const t0 = window.setTimeout(run, 6000);   // 첫 화면 시세 요청이 몰리는 순간은 피한다
     const id = window.setInterval(run, AUTO_MS);
     const onVis = () => { if (document.visibilityState === "visible") run(); };
     document.addEventListener("visibilitychange", onVis);

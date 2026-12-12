@@ -74,7 +74,7 @@ export function useExtensionProxyReady(): boolean {
 
 // 앱이 기대하는 확장 버전 — 확장을 고칠 때 manifest.json 과 함께 올린다.
 // 개발자 모드 설치는 자동 업데이트가 없어, 이 값보다 낮으면 설정에서 재설치를 안내한다.
-export const EXPECTED_EXTENSION_VERSION = "1.3.0";
+export const EXPECTED_EXTENSION_VERSION = "1.3.1";
 
 // ★ 확장 zip 받기 경로는 여기 하나뿐이다. GitHub `/releases/latest` 로 보내면 안 된다 —
 //   이 저장소는 확장(zip)과 앱(apk) 릴리스를 함께 내므로 앱 릴리스가 최신이면 확장
@@ -194,6 +194,15 @@ export async function fetchViaExtension(targetUrl: string, init?: RequestInit): 
 export const EXTENSION_KIS_MIN_VERSION = "1.3.0";
 export function extensionHasKis(): boolean {
   return ready && version != null && compareVersion(version, EXTENSION_KIS_MIN_VERSION) >= 0;
+}
+// 토스증권 Open API — 1.3.1+(사용자 2026-12-12 "토스 연결 어떻게 해?" → "진행해"). 허용 IP = 이 브라우저의 공인 IP
+export const EXTENSION_TOSS_MIN_VERSION = "1.3.1";
+export function extensionHasToss(): boolean {
+  return ready && version != null && compareVersion(version, EXTENSION_TOSS_MIN_VERSION) >= 0;
+}
+/** 그 증권사를 확장이 다룰 수 있나 */
+export function extensionHasBroker(broker: "toss" | "kis"): boolean {
+  return broker === "kis" ? extensionHasKis() : extensionHasToss();
 }
 /** 앱의 invoke 와 같은 모양 — 실패는 throw */
 export async function extensionBrokerInvoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {

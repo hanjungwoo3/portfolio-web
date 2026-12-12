@@ -75,6 +75,7 @@ const TOSS_DEVICE_ID = Array.from({ length: 32 }, () => Math.floor(Math.random()
 const HEADER_GROUPS = [
   {
     domains: ["wts-info-api.tossinvest.com", "wts-cert-api.tossinvest.com", "tossinvest.com"],
+    exclude: ["openapi.tossinvest.com"],   // requestDomains 는 하위 도메인까지 잡는다 — 공식 Open API(1.3.1~)에는 가짜 쿠키·Origin 을 싣지 않는다
     headers: { Origin: "https://tossinvest.com", Referer: "https://tossinvest.com/", Cookie: `_browserId=${TOSS_BROWSER_ID}; deviceId=WTS-${TOSS_DEVICE_ID}; BTK=${TOSS_BROWSER_ID}` },
   },
   {
@@ -112,7 +113,7 @@ async function installRules() {
   const kisRule = {
     id: 100, priority: 1,
     action: { type: "modifyHeaders", requestHeaders: [{ header: "Origin", operation: "remove" }] },
-    condition: { requestDomains: ["openapi.koreainvestment.com", "openapivts.koreainvestment.com"], tabIds: [-1], resourceTypes: ["xmlhttprequest", "other"] },
+    condition: { requestDomains: ["openapi.koreainvestment.com", "openapivts.koreainvestment.com", "openapi.tossinvest.com"], tabIds: [-1], resourceTypes: ["xmlhttprequest", "other"] },
   };
   const rules = [kisRule, ...HEADER_GROUPS.map((g, i) => ({
     id: i + 1,
@@ -125,6 +126,7 @@ async function installRules() {
     },
     condition: {
       requestDomains: g.domains,
+      ...(g.exclude ? { excludedRequestDomains: g.exclude } : {}),
       tabIds: [-1],                                  // 확장이 보낸 요청만
       resourceTypes: ["xmlhttprequest", "other"],
     },
@@ -438,11 +440,78 @@ async function kisWsPoll(msg) {
   return { status, data };
 }
 
-// 웹페이지 → 앱과 같은 명령 이름. 토스 Open API 는 허용 IP 가 필요해 확장에선 안 한다(kis 만)
+// ─── 토스증권 Open API(1.3.1~, 사용자 2026-12-12 "토스 연결 어떻게 해?" → "진행해") ───
+//   앱(broker.rs)과 같은 규칙: 토큰은 HTTP Basic + 폼(grant_type) — 본문에 id/secret 을 넣으면 401(실측 2026-09-09), 경로 /api/v1/, 계좌 헤더 X-Tossinvest-Account.
+//   ⚠️ 허용 IP 필수 — 요청은 이 브라우저가 쓰는 인터넷의 공인 IP 로 나간다. 등록 안 된 곳(회사·테더링·VPN)이면 403.
+//   한도: 계좌성 경로는 1.1초에 1건, 그 밖(시세)은 0.08초.
+const TOSS_HOST = "https://openapi.tossinvest.com";
+const TOSS_SLOW = ["/api/v1/accounts", "/api/v1/holdings", "/api/v1/orders", "/api/v1/conditional-orders", "/api/v1/buying-power", "/api/v1/sellable-quantity", "/api/v1/commissions"];
+const tossNext = { account: 0, market: 0 };
+async function tossTurn(path) {
+  const g = TOSS_SLOW.some(p => path.startsWith(p)) ? "account" : "market", gap = g === "account" ? 1100 : 80;
+  const now = Date.now(), at = Math.max(now, tossNext[g]);
+  tossNext[g] = at + gap;
+  if (at > now) await new Promise(r => setTimeout(r, at - now));
+}
+async function tossCreds() { return (await chrome.storage.session.get("toss_creds")).toss_creds || null; }
+let tossTokenBusy = null;
+async function tossToken(force) {
+  const c = await tossCreds();
+  if (!c) throw new Error("토스 키가 잠겨 있습니다 — 확장 설정에서 잠금을 풀어 주세요");
+  if (!force) {
+    const t = (await chrome.storage.session.get("toss_token")).toss_token;
+    if (t && t.exp > Date.now() / 1000 + 60) return t.token;
+  }
+  if (tossTokenBusy) return tossTokenBusy;
+  tossTokenBusy = (async () => {
+    const r = await fetch(`${TOSS_HOST}/oauth2/token`, {
+      method: "POST",
+      headers: { authorization: `Basic ${btoa(`${c.id}:${c.secret}`)}`, "content-type": "application/x-www-form-urlencoded" },
+      body: "grant_type=client_credentials",
+    });
+    const text = await r.text();
+    if (r.status !== 200) {
+      const b = text.toLowerCase();
+      if (r.status === 403 || b.includes("edge-blocked")) throw new Error("토스가 요청을 막았습니다(403) — 지금 인터넷의 공인 IP 가 토스 Open API 허용 IP 에 등록돼 있는지 확인해 주세요(집·회사·테더링·VPN 이 바뀌면 다시 등록). 확장 설정 화면에서 지금 IP 를 볼 수 있습니다");
+      if (r.status === 401 || b.includes("invalid_client")) throw new Error("토스 키가 맞지 않습니다(invalid_client) — WTS 설정 > Open API 의 복사 버튼으로 다시 넣어 주세요");
+      throw new Error(`토스 토큰 발급 실패 (${r.status}): ${text.slice(0, 200)}`);
+    }
+    const j = JSON.parse(text);
+    const exp = Date.now() / 1000 + (Number(j.expires_in) || 3600);
+    await chrome.storage.session.set({ toss_token: { token: j.access_token, exp } });
+    return j.access_token;
+  })();
+  try { return await tossTokenBusy; } finally { tossTokenBusy = null; }
+}
+async function tossStatus() {
+  const c = await tossCreds(), enc = (await chrome.storage.local.get("toss_enc")).toss_enc || null;
+  return { configured: !!c, client_id_hint: c ? c.id.slice(0, 4) : (enc ? enc.hint : ""), mode: null, locked: !c && !!enc };
+}
+async function tossFetch(msg) {
+  const path = String(msg.path || "");
+  if (!path.startsWith("/api/v1/") || path.includes("..") || path.includes("://")) return { error: `허용되지 않는 경로: ${path}` };
+  try {
+    let token = await tossToken(false);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await tossTurn(path);
+      const headers = { authorization: `Bearer ${token}` };
+      if (msg.account) headers["X-Tossinvest-Account"] = String(msg.account);
+      const r = await fetch(`${TOSS_HOST}${path}`, { method: "GET", headers });
+      const body = await r.text();
+      if (r.status === 401 && attempt === 0) { token = await tossToken(true); continue; }
+      return { status: r.status, body, tr_cont: "" };
+    }
+    return { error: "요청 재시도 실패" };
+  } catch (e) {
+    return { error: String(e && e.message ? e.message : e) };
+  }
+}
+
+// 웹페이지 → 앱과 같은 명령 이름(broker_status·broker_fetch·kis_ws_poll)
 async function brokerCmd(msg) {
   const a = msg.args || {};
-  if (msg.cmd === "broker_status") return a.broker === "kis" ? await kisStatus() : { configured: false, client_id_hint: "", mode: null };
-  if (msg.cmd === "broker_fetch") return a.broker === "kis" ? await kisFetch(a) : { error: "토스 Open API 는 확장에서 쓸 수 없습니다(허용 IP 필요)" };
+  if (msg.cmd === "broker_status") return a.broker === "kis" ? await kisStatus() : a.broker === "toss" ? await tossStatus() : { error: "모르는 증권사" };
+  if (msg.cmd === "broker_fetch") return a.broker === "kis" ? await kisFetch(a) : a.broker === "toss" ? await tossFetch(a) : { error: "모르는 증권사" };
   if (msg.cmd === "kis_ws_poll") return await kisWsPoll(a);
   if (msg.cmd === "open_options") { chrome.runtime.openOptionsPage(); return { ok: true }; }
   return { error: `모르는 명령: ${msg.cmd}` };
@@ -451,4 +520,5 @@ async function brokerCmd(msg) {
 // 설정 화면이 키를 바꾸거나 잠그면 토큰·웹소켓을 정리
 chrome.storage.onChanged.addListener((ch, area) => {
   if (area === "session" && ch.kis_creds) { wsStop(); WS.status = ""; WS.fails = 0; WS.key = ""; }
+  if (area === "session" && ch.toss_creds) { void chrome.storage.session.remove("toss_token"); }
 });
