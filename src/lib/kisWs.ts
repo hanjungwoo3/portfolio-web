@@ -1,18 +1,15 @@
 // 한국투자 실시간 체결(웹소켓) — 웹 쪽. 연결·접속키는 앱 네이티브(desktop/src-tauri/src/kis_ws.rs)만 다룬다(사용자 2026-11-02).
 //   여러 화면이 각자 종목을 원해도 네이티브 호출은 **하나**(모든 종목을 한 번에) — 화면마다 따로 부르면 서로의 종목 목록을 덮어쓴다.
 //   1초마다 kis_ws_poll(codes) → 그 사이 쌓인 체결을 종목별 구독자에게 나눠 준다. 구독자가 없으면 멈춘다(30초 뒤 네이티브가 연결 정리).
-import { isKisLinkOn } from "./broker";
+import { isKisLinkOn, kisInvoke } from "./broker";
 import type { TossTick } from "./api";
 
 // H0STCNT0 필드(공식 예제 ccnl_krx.py columns 순서) — 쓰는 것만
 const F = { CODE: 0, HOUR: 1, PRICE: 2, VOL: 12, CUM: 13, DVSN: 21 } as const;
 const NFIELD = 46;
 
-type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
-function invoke(): Invoke | null {
-  const t = (window as unknown as { __TAURI_INTERNALS__?: { invoke: Invoke } }).__TAURI_INTERNALS__;
-  return t?.invoke ? t.invoke.bind(t) : null;
-}
+// 전송 — 앱이면 네이티브, 아니면 크롬 확장(1.3.0+, 같은 kis_ws_poll 약속 — 사용자 2026-12-12 "앱은 사용 안 할거야")
+const invoke = kisInvoke;
 
 export type KisWsStatus = "" | "connecting" | "live" | `error: ${string}`;
 type Cb = (ticks: TossTick[]) => void;
@@ -21,7 +18,7 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let status: KisWsStatus = "";
 let liveAt = 0;
 
-/** 앱 + 한국투자 연동이면 웹소켓을 쓸 수 있다 */
+/** 앱(또는 확장) + 한국투자 연동이면 웹소켓을 쓸 수 있다 */
 export function kisWsAvailable(): boolean { return isKisLinkOn() && !!invoke(); }
 /** 지금 실시간으로 받고 있는가 — 아니면 토스 폴링으로 메운다 */
 export function kisWsLive(): boolean { return status === "live" && Date.now() - liveAt < 5_000; }

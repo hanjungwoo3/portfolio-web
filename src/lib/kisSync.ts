@@ -6,7 +6,7 @@
 //   해외 체결 inquire-ccnl TTTS3035R. 이어받기 = 응답 헤더 tr_cont F/M → 요청 tr_cont "N" + ctx_area_fk/nk.
 //   ⚠️ 실제 응답으로 미검증(키 없음) — 필드 이름은 공식 예제의 COLUMN_MAPPING 기준. 이상하면 설정의 진단 패널로 raw 를 본다.
 import { useEffect } from "react";
-import { kisGet, getKisAccount, isKisLinkOn, isBrokerAvailable, getKisEnabled } from "./broker";
+import { kisGet, getKisAccount, isKisLinkOn, getKisEnabled } from "./broker";
 import { linkedGroupOf, setLinkedGroup, type LinkedGroupMeta } from "./linkedGroups";
 import { replaceSyncedHoldingsOfGroup, loadHoldings, loadAllTrades, upsertTrades, type Trade } from "./db";
 import { setDeposit } from "./deposits";
@@ -269,13 +269,12 @@ export async function syncKisTradesIncremental(): Promise<number> {
 }
 
 const AUTO_MS = 5 * 60_000;
-/** 앱에서만 — 켜고 4초 뒤 + 5분마다(보이는 동안) */
+/** 앱(또는 크롬 확장) — 켜고 6초 뒤 + 5분마다(보이는 동안). 확장은 뜬 뒤 조금 있다 감지되므로 여기서 미리 거르지 않고 돌 때마다 본다 */
 export function useKisAutoSync(): void {
   useEffect(() => {
-    if (!isBrokerAvailable()) return;
     let stop = false;
     const run = () => {
-      if (stop || document.visibilityState !== "visible" || !getKisEnabled() || !linkedGroupOf("kis")) return;
+      if (stop || document.visibilityState !== "visible" || !isKisLinkOn() || !getKisEnabled() || !linkedGroupOf("kis")) return;
       void syncKisHoldingsSafe().catch(() => { /* 메타에 기록됨 */ });
     };
     const t0 = window.setTimeout(run, 6000);

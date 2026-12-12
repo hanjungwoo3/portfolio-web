@@ -114,7 +114,7 @@ const AUTO_MS = 5 * 60_000;
 /** 데스크톱 앱 자동 갱신 — 켤 때 한 번 + 5분마다(화면이 보일 때만). 계좌 API 는 초당 1건이라 부담 없음 */
 export function useTossAutoSync(): void {
   useEffect(() => {
-    if (!isBrokerAvailable()) return;
+    if (!isBrokerAvailable("toss")) return;
     let stop = false;
     const run = () => {
       if (stop || document.visibilityState !== "visible" || !getTossEnabled() || !linkedGroupOf("toss")) return;

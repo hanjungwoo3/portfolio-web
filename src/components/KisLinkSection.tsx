@@ -4,7 +4,7 @@
 //   계좌: 종합계좌번호 8자리 + 상품코드 2자리(위탁 01·연금 22/29).
 import { useEffect, useState } from "react";
 import {
-  isBrokerAvailable, brokerStatus, brokerSet, brokerClear, BrokerError, kisGet,
+  isBrokerAvailable, isKisViaExtension, brokerStatus, brokerSet, brokerClear, BrokerError, kisGet,
   getKisEnabled, setKisEnabled, getKisAccount, setKisAccount, getKisMode, setKisMode, type KisMode,
 } from "../lib/broker";
 import { linkedGroupOf, setLinkedGroup, removeLinkedGroup, ensureLinkedGroupsInFolder, DEFAULT_KIS_GROUP, LINKED_GROUPS_EVENT } from "../lib/linkedGroups";
@@ -12,9 +12,13 @@ import { syncKisHoldingsSafe, KIS_SOURCE } from "../lib/kisSync";
 import { unlockSyncedHoldingsOfGroup } from "../lib/db";
 import { getIndependentGroupsMode } from "../lib/groupMode";
 import { appConfirm } from "../lib/appDialog";
+import { useExtensionProxyVersion, openExtensionOptions, EXTENSION_KIS_MIN_VERSION, EXTENSION_DOWNLOAD_URL } from "../lib/extensionProxy";
 
 export function KisLinkSection({ compact }: { compact?: boolean }) {
-  const available = isBrokerAvailable();
+  const extVer = useExtensionProxyVersion();   // 확장이 뒤늦게 감지되면 다시 그린다
+  const available = isBrokerAvailable("kis");
+  const viaExt = isKisViaExtension();   // 앱 없이 크롬 확장으로(사용자 2026-12-12 "앱은 사용 안 할거야") — 키는 확장 설정 화면에서만
+  const [locked, setLocked] = useState(false);
   const [configured, setConfigured] = useState(false);
   const [hint, setHint] = useState("");
   const [enabled, setEnabled] = useState(getKisEnabled());
@@ -40,11 +44,18 @@ export function KisLinkSection({ compact }: { compact?: boolean }) {
     if (!available) return;
     try {
       const s = await brokerStatus("kis");
-      setConfigured(s.configured); setHint(s.clientIdHint);
+      setConfigured(s.configured); setHint(s.clientIdHint); setLocked(!!s.locked);
       if (s.mode) { setModeState(s.mode); setKisMode(s.mode); }
     } catch { /* 보관함 접근 실패 — 미연결로 */ }
   };
-  useEffect(() => { void refresh(); }, [available]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void refresh(); }, [available, extVer]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 확장 설정 탭에서 키를 넣고 돌아오면 바로 반영
+  useEffect(() => {
+    if (!viaExt) return;
+    const h = () => { if (document.visibilityState === "visible") void refresh(); };
+    document.addEventListener("visibilitychange", h); window.addEventListener("focus", h);
+    return () => { document.removeEventListener("visibilitychange", h); window.removeEventListener("focus", h); };
+  }, [viaExt]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveAccount = () => { setKisAccount(cano, prdt); const a = getKisAccount(); setCano(a.cano); setPrdt(a.prdt); return a; };
 
@@ -139,8 +150,9 @@ export function KisLinkSection({ compact }: { compact?: boolean }) {
       </div>
       {!available ? (
         <div className="text-[11px] text-gray-600 leading-relaxed">
-          한국투자 연결은 <b>데스크톱 앱(맥·윈도우)</b>에서만 됩니다 — 키가 PC 의 비밀 보관함에만 저장되기 때문입니다.
-          앱에서 연결하면 보유·예수금·거래가 Drive 동기화로 여기에도 보입니다.
+          한국투자 연결은 <b>크롬 확장 {EXTENSION_KIS_MIN_VERSION} 이상</b> 또는 <b>데스크톱 앱</b>에서 됩니다 — 키는 확장(비밀번호로 암호화)이나 PC 비밀 보관함에만 둡니다.
+          {extVer ? <> 지금 확장은 {extVer} 입니다 — <a className="text-sky-700 underline" href={EXTENSION_DOWNLOAD_URL}>새 버전 받기</a> 후 확장 관리 화면에서 새로고침해 주세요.</>
+                  : <> 크롬 확장을 설치하면 여기서 바로 연결할 수 있습니다.</>}
         </div>
       ) : (
         <>
@@ -163,7 +175,22 @@ export function KisLinkSection({ compact }: { compact?: boolean }) {
               <input value={prdt} onChange={e => setPrdt(e.target.value.replace(/\D/g, "").slice(0, 2))} onBlur={saveAccount} placeholder="01" className={`${inputCls} w-12`} />
             </div>
           </div>
-          {configured && !editing ? (
+          {viaExt ? (
+            <div className="space-y-1 text-[11px]">
+              <div className="flex flex-wrap items-center gap-2">
+                {configured ? <span className="text-emerald-700 font-semibold">확장에 키 있음(잠금 풀림)</span>
+                  : locked ? <span className="text-amber-700 font-semibold">확장에 키 있음 — 잠김</span>
+                  : <span className="text-rose-600 font-semibold">확장에 키 없음</span>}
+                {hint && <span className="text-gray-400 font-mono">{hint}…</span>}
+                <button className={`${btn} bg-white border border-sky-400 text-sky-700`} onClick={openExtensionOptions}>
+                  {configured ? "확장 설정(키 바꾸기·잠그기)" : locked ? "확장 설정에서 잠금 풀기" : "확장 설정에서 키 넣기"}
+                </button>
+                <button className={`${btn} bg-white border border-gray-300 text-gray-700`} onClick={() => void refresh()}>상태 다시 보기</button>
+                {configured && <button className={`${btn} bg-sky-600 text-white`} disabled={busy} onClick={() => void test()}>연결 시험</button>}
+              </div>
+              <div className="text-gray-500">키는 이 웹페이지가 아니라 <b>확장 설정 화면</b>에서만 넣습니다(비밀번호로 암호화, 브라우저를 다시 켜면 잠금을 한 번 풀어야 함).</div>
+            </div>
+          ) : configured && !editing ? (
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
               <span className="text-emerald-700 font-semibold">키 저장됨</span>
               {hint && <span className="text-gray-400 font-mono">{hint}…</span>}

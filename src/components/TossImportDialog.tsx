@@ -60,7 +60,7 @@ export function TossImportDialog({ isOpen, onClose, onImported, groups }: Props)
   const resetPages = () => { setPageDone(new Set()); setExtraTos({}); };
 
   // ── 토스 Open API(데스크톱 앱 + 연동 그룹) — 붙여넣기 없이 기간째 받아 같은 후보 목록에 채운다(3단계, 2026-10-26)
-  const apiLink = isBrokerAvailable() ? linkedGroupOf("toss") : null;
+  const apiLink = isBrokerAvailable("toss") ? linkedGroupOf("toss") : null;
   const [apiProgress, setApiProgress] = useState<string>("");
   const fetchViaApi = async () => {
     if (!apiLink) return;

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-vi.mock("../broker", () => ({ isKisLinkOn: () => false }));
+vi.mock("../broker", () => ({ isKisLinkOn: () => false, kisInvoke: () => null }));
 import { parseKisMembers } from "../kisWs";
 
 // 실시간 거래원 한 건 — 공식 예제 member_total 필드 78개 순서로 만든다

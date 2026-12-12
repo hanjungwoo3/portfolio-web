@@ -2,6 +2,7 @@
 //   웹(브라우저)·안드로이드에서는 아무것도 못 한다 — isBrokerAvailable() 이 false. 설정 화면은 안내만 보여 준다.
 //   계획서: docs/broker-api-integration-plan.md
 import { isDesktopApp } from "./nativeProxy";
+import { extensionHasKis, extensionBrokerInvoke } from "./extensionProxy";
 
 export type BrokerId = "toss" | "kis";   // kis = 한국투자증권(KIS Developers)
 
@@ -11,10 +12,24 @@ function tauriInvoke(): Invoke | null {
   return t?.invoke ? t.invoke.bind(t) : null;
 }
 
-/** 증권사 연결을 쓸 수 있는 환경인가 — 데스크톱 앱(맥·윈도우)만 */
-export function isBrokerAvailable(): boolean {
-  return isDesktopApp() && !!tauriInvoke();
+/** 증권사 연결을 쓸 수 있는 환경인가 — 데스크톱 앱(맥·윈도우), 또는 한국투자만 크롬 확장 1.3.0+(사용자 2026-12-12 "앱은 사용 안 할거야").
+ *  토스 Open API 는 허용 IP 가 필요해 앱에서만 */
+export function isBrokerAvailable(broker: BrokerId): boolean {
+  if (isDesktopApp() && !!tauriInvoke()) return true;
+  return broker === "kis" && extensionHasKis();
 }
+/** 한국투자를 확장으로 쓰는 중인가(앱이 아님) — 키 넣기는 확장 설정 화면에서 */
+export function isKisViaExtension(): boolean {
+  return !(isDesktopApp() && !!tauriInvoke()) && extensionHasKis();
+}
+/** 앱이면 네이티브, 아니면(한국투자만) 확장 — 같은 명령 이름·같은 응답 모양 */
+function brokerInvoke(broker: BrokerId): Invoke | null {
+  const t = tauriInvoke();
+  if (isDesktopApp() && t) return t;
+  return broker === "kis" && extensionHasKis() ? extensionBrokerInvoke : null;
+}
+/** 한국투자 웹소켓(kis_ws_poll) 전송 — kisWs 가 쓴다 */
+export function kisInvoke(): Invoke | null { return brokerInvoke("kis"); }
 
 export class BrokerError extends Error {
   status: number;
@@ -26,14 +41,14 @@ export class BrokerError extends Error {
   }
 }
 
-export interface BrokerStatus { configured: boolean; clientIdHint: string; mode?: KisMode }
+export interface BrokerStatus { configured: boolean; clientIdHint: string; mode?: KisMode; locked?: boolean }   // locked = 확장에 키는 있는데 잠김(비밀번호로 풀어야)
 export type KisMode = "real" | "paper";
 
 export async function brokerStatus(broker: BrokerId): Promise<BrokerStatus> {
-  const inv = tauriInvoke();
+  const inv = brokerInvoke(broker);
   if (!inv) return { configured: false, clientIdHint: "" };
-  const r = await inv("broker_status", { broker }) as { configured: boolean; client_id_hint: string; mode?: string | null };
-  return { configured: r.configured, clientIdHint: r.client_id_hint, mode: r.mode === "paper" ? "paper" : r.mode === "real" ? "real" : undefined };
+  const r = await inv("broker_status", { broker }) as { configured: boolean; client_id_hint: string; mode?: string | null; locked?: boolean };
+  return { configured: r.configured, clientIdHint: r.client_id_hint, mode: r.mode === "paper" ? "paper" : r.mode === "real" ? "real" : undefined, locked: !!r.locked };
 }
 
 /** 키 저장(OS 비밀 보관함). mode 는 한국투자만(실전 real / 모의 paper) */
@@ -51,8 +66,8 @@ export async function brokerClear(broker: BrokerId): Promise<void> {
 
 /** 원시 요청 — 상태·본문·(한국투자) tr_cont 응답 헤더까지. 토스는 account, 한국투자는 trId/trCont */
 export async function brokerRequest(broker: BrokerId, path: string, opt: { account?: string; trId?: string; trCont?: string } = {}): Promise<{ status: number; body: string; json: unknown; trCont: string }> {
-  const inv = tauriInvoke();
-  if (!inv) throw new BrokerError(0, "unavailable", "데스크톱 앱에서만 쓸 수 있습니다");
+  const inv = brokerInvoke(broker);
+  if (!inv) throw new BrokerError(0, "unavailable", broker === "kis" ? "데스크톱 앱 또는 크롬 확장(1.3.0+)에서만 쓸 수 있습니다" : "데스크톱 앱에서만 쓸 수 있습니다");
   const r = await inv("broker_fetch", { broker, path, account: opt.account ?? null, trId: opt.trId ?? null, trCont: opt.trCont ?? null }) as { status: number; body: string; tr_cont?: string | null };
   let json: unknown = null;
   try { json = r.body ? JSON.parse(r.body) : null; } catch { /* 본문이 JSON 이 아님 */ }
@@ -107,7 +122,7 @@ export function setTossAccountSeq(seq: string): void {
 }
 /** 연동이 실제로 쓸 수 있는 상태인가 — 앱 + 키 있음 + 스위치 켬 (키 유무는 호출 쪽에서 brokerStatus 로 확인) */
 export function isTossLinkOn(): boolean {
-  return isBrokerAvailable() && getTossEnabled();
+  return isBrokerAvailable("toss") && getTossEnabled();
 }
 
 /** 계좌번호 가리기 — 뒤 4자리만 */
@@ -133,7 +148,7 @@ export function setKisAccount(cano: string, prdt: string): void {
 }
 export function getKisMode(): KisMode { try { return localStorage.getItem(KEY_KIS_MODE) === "paper" ? "paper" : "real"; } catch { return "real"; } }
 export function setKisMode(m: KisMode): void { try { localStorage.setItem(KEY_KIS_MODE, m); } catch { /* noop */ } }
-export function isKisLinkOn(): boolean { return isBrokerAvailable() && getKisEnabled(); }
+export function isKisLinkOn(): boolean { return isBrokerAvailable("kis") && getKisEnabled(); }
 /** 모의투자면 tr_id 첫 글자를 V 로(공식 kis_auth 규칙: T·J·C 로 시작하는 실전 tr_id) */
 export function kisTrId(real: string): string {
   return getKisMode() === "paper" && /^[TJC]/.test(real) ? `V${real.slice(1)}` : real;

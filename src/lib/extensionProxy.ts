@@ -27,7 +27,7 @@ let seq = 0;
 // ready 는 핸드셰이크 후 비동기로 켜진다 → 구독으로 알린다(폴링 없이 UI 가 따라오게).
 const readyListeners = new Set<() => void>();
 
-if (typeof window !== "undefined") {
+if (typeof window !== "undefined" && typeof window.postMessage === "function" && typeof window.addEventListener === "function") {   // 시험 환경(가짜 window)에선 건너뜀
   window.addEventListener("message", (e: MessageEvent) => {
     if (e.source !== window) return;
     const m = e.data as Record<string, unknown> | null;
@@ -74,7 +74,7 @@ export function useExtensionProxyReady(): boolean {
 
 // 앱이 기대하는 확장 버전 — 확장을 고칠 때 manifest.json 과 함께 올린다.
 // 개발자 모드 설치는 자동 업데이트가 없어, 이 값보다 낮으면 설정에서 재설치를 안내한다.
-export const EXPECTED_EXTENSION_VERSION = "1.2.9";
+export const EXPECTED_EXTENSION_VERSION = "1.3.0";
 
 // ★ 확장 zip 받기 경로는 여기 하나뿐이다. GitHub `/releases/latest` 로 보내면 안 된다 —
 //   이 저장소는 확장(zip)과 앱(apk) 릴리스를 함께 내므로 앱 릴리스가 최신이면 확장
@@ -186,4 +186,25 @@ export async function fetchViaExtension(targetUrl: string, init?: RequestInit): 
     status: res.status ?? 502,
     headers: { "Content-Type": res.contentType ?? "application/octet-stream" },
   });
+}
+
+// ─── 한국투자(KIS) — 앱 없이 확장으로(사용자 2026-12-12 "앱은 사용 안 할거야") ─────────────────
+//   확장 1.3.0+ 가 데스크톱 앱과 같은 명령 이름(broker_status·broker_fetch·kis_ws_poll)을 받는다.
+//   키는 확장 안(설정 화면에서 넣고 비밀번호로 암호화)에만 있고, 여기로는 결과만 온다.
+export const EXTENSION_KIS_MIN_VERSION = "1.3.0";
+export function extensionHasKis(): boolean {
+  return ready && version != null && compareVersion(version, EXTENSION_KIS_MIN_VERSION) >= 0;
+}
+/** 앱의 invoke 와 같은 모양 — 실패는 throw */
+export async function extensionBrokerInvoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {
+  const r = await extensionRequest<ExtResponse & Record<string, unknown>>({ kind: "broker", cmd, args });
+  if (r.error) {
+    if (r.error === "extension-context-invalidated") { ready = false; version = null; readyListeners.forEach(l => l()); }
+    throw new Error(String(r.error));
+  }
+  return r;
+}
+/** 확장 설정 화면(한국투자 키 넣기·잠금 풀기) 열기 */
+export function openExtensionOptions(): void {
+  void extensionBrokerInvoke("open_options").catch(() => {});
 }

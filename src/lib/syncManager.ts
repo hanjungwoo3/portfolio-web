@@ -9,7 +9,7 @@ import { exportAll, replaceAllHoldings, replaceAllPeaks, replaceAllMemos, replac
 import type { ExportPayload } from "./db";
 import { signIn, signOut, wasSignedIn, getAccessToken } from "./googleAuth";
 import { downloadFile, uploadFile, getFileMeta, deleteFile, listRevisions, downloadRevision } from "./googleDrive";
-import { isBrokerAvailable } from "./broker";
+import { isBrokerAvailable, isKisLinkOn } from "./broker";
 
 type SyncMode = "on" | "off";
 const KEY_MODE = "gdrive_sync_mode";
@@ -251,7 +251,7 @@ async function applyPayload(data: ExportPayload): Promise<void> {
 // ─── 증권사 연동 값 합치기 ─────────────────────────────────────
 //   연동 그룹(보유·거래·예수금)은 증권사에서 받아 오는 값이라 '사람이 고친 것'과 충돌하지 않는다(사용자 2026-11-09 "증권사 연결로 바뀐 건 무조건 받아야").
 //   증권사를 직접 부르는 기기(앱 + 키) = 연동 값의 원본 → 이 기기 것. 그 밖(브라우저·폰) = Drive 것을 무조건 받는다. 나머지는 이 기기 것.
-function brokerSource(): boolean { try { return isBrokerAvailable(); } catch { return false; } }
+function brokerSource(): boolean { try { return isBrokerAvailable("toss") || isKisLinkOn(); } catch { return false; } }   // 확장으로 한국투자를 부르는 브라우저도 원본(사용자 2026-12-12)
 function mergeBroker(local: ExportPayload, remote: ExportPayload, useRemoteBroker: boolean): ExportPayload {
   const src = useRemoteBroker ? remote : local, other = useRemoteBroker ? local : remote;
   const linked = new Set(Object.keys({ ...(local.settings?.linkedGroups ?? {}), ...(remote.settings?.linkedGroups ?? {}) }));

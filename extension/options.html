@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>포트폴리오 확장 — 한국투자 연결</title>
+<style>
+  body { font: 14px/1.6 -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #1f2937; background: #f8fafc; margin: 0; }
+  main { max-width: 560px; margin: 32px auto; padding: 0 16px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 16px; margin: 14px 0; }
+  .muted { color: #6b7280; font-size: 12.5px; }
+  label { display: block; font-size: 12.5px; color: #374151; margin: 10px 0 3px; }
+  input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid #d1d5db; border-radius: 6px; font: 13px ui-monospace, Menlo, monospace; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  button { padding: 7px 12px; border-radius: 6px; border: 1px solid #0284c7; background: #0284c7; color: #fff; font-weight: 600; cursor: pointer; }
+  button.ghost { background: #fff; color: #374151; border-color: #d1d5db; }
+  button.danger { background: #fff; color: #e11d48; border-color: #fda4af; }
+  .status { font-weight: 700; }
+  .ok { color: #047857; } .warn { color: #b45309; } .err { color: #e11d48; }
+  .hidden { display: none; }
+  .mode label { display: inline-flex; gap: 4px; margin-right: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🏦 한국투자 Open API 연결</h1>
+  <div class="muted">키는 이 확장 안에만, 비밀번호로 암호화해 저장합니다. 포트폴리오 웹페이지에는 키가 넘어가지 않고 조회 결과만 갑니다. 조회(GET)만 하며 주문은 보내지 않습니다.</div>
+
+  <div class="card">
+    <div>지금 상태: <span id="status" class="status">확인 중…</span></div>
+    <div id="statusHelp" class="muted"></div>
+  </div>
+
+  <!-- 잠금 풀기 — 브라우저를 다시 켜면 한 번 -->
+  <div id="unlockBox" class="card hidden">
+    <b>잠금 풀기</b>
+    <div class="muted">브라우저를 닫으면 다시 잠깁니다. 저장할 때 정한 비밀번호를 넣어 주세요.</div>
+    <label for="unlockPw">비밀번호</label>
+    <input id="unlockPw" type="password" autocomplete="current-password">
+    <div class="row"><button id="unlockBtn">잠금 풀기</button></div>
+  </div>
+
+  <!-- 키 저장 -->
+  <div id="saveBox" class="card">
+    <b id="saveTitle">키 저장</b>
+    <div class="muted">KIS Developers(apiportal.koreainvestment.com)에서 앱을 등록해 받은 앱키·앱시크릿입니다. 실전과 모의 키가 다릅니다.</div>
+    <div class="mode" style="margin-top:10px">
+      <label><input type="radio" name="mode" value="real" checked> 실전</label>
+      <label><input type="radio" name="mode" value="paper"> 모의</label>
+    </div>
+    <label for="appKey">앱키(appkey)</label>
+    <input id="appKey" type="password" autocomplete="off">
+    <label for="appSecret">앱시크릿(appsecret)</label>
+    <input id="appSecret" type="password" autocomplete="off">
+    <label for="pw">비밀번호(새로 정하기, 8자 이상)</label>
+    <input id="pw" type="password" autocomplete="new-password">
+    <label for="pw2">비밀번호 확인</label>
+    <input id="pw2" type="password" autocomplete="new-password">
+    <div class="row"><button id="saveBtn">암호화해서 저장</button></div>
+  </div>
+
+  <div id="manageBox" class="card hidden">
+    <b>관리</b>
+    <div class="row">
+      <button id="lockBtn" class="ghost">지금 잠그기</button>
+      <button id="changeBtn" class="ghost">키 바꾸기</button>
+      <button id="clearBtn" class="danger">키 지우기</button>
+    </div>
+  </div>
+
+  <div id="msg" class="muted"></div>
+  <div class="muted" style="margin-top:20px">연결한 뒤 포트폴리오 웹 → 설정 → 증권사 연결 → 한국투자에서 계좌번호를 넣고 "연결 시험"을 누르세요.</div>
+</main>
+<script src="options.js"></script>
+</body>
+</html>

@@ -17,7 +17,7 @@ const APPS_RELEASE = "https://github.com/hanjungwoo3/portfolio-web/releases/tag/
 const BROKER_GUIDE = "https://github.com/hanjungwoo3/portfolio-web/blob/main/docs/BROKER-CONNECT.md";
 
 export function BrokerLinkSection({ compact }: { compact?: boolean }) {
-  const available = isBrokerAvailable();
+  const available = isBrokerAvailable("toss");
   const [configured, setConfigured] = useState(false);
   const [hint, setHint] = useState("");
   const [enabled, setEnabled] = useState(getTossEnabled());

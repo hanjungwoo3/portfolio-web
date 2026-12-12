@@ -24,7 +24,10 @@ window.addEventListener("message", (e) => {
   //   fetch            시세 중계 (원래 용도)
   //   googleToken      구글 액세스 토큰 (웹에서는 조용한 갱신이 막혀 있다 — background.js 주석)
   //   googleTokenClear 401 받았을 때 캐시 폐기
-  const payload = m.kind === "googleToken"
+  //   broker           한국투자(키는 확장 안에만 — 결과만 돌려준다)
+  const payload = m.kind === "broker"
+    ? { type: "broker", cmd: m.cmd, args: m.args || {} }
+    : m.kind === "googleToken"
     ? { type: "googleToken", interactive: !!m.interactive }
     : m.kind === "googleTokenClear"
       ? { type: "googleTokenClear", token: m.token }

@@ -109,7 +109,12 @@ const HEADER_GROUPS = [
 ];
 
 async function installRules() {
-  const rules = HEADER_GROUPS.map((g, i) => ({
+  const kisRule = {
+    id: 100, priority: 1,
+    action: { type: "modifyHeaders", requestHeaders: [{ header: "Origin", operation: "remove" }] },
+    condition: { requestDomains: ["openapi.koreainvestment.com", "openapivts.koreainvestment.com"], tabIds: [-1], resourceTypes: ["xmlhttprequest", "other"] },
+  };
+  const rules = [kisRule, ...HEADER_GROUPS.map((g, i) => ({
     id: i + 1,
     priority: 1,
     action: {
@@ -123,7 +128,7 @@ async function installRules() {
       tabIds: [-1],                                  // 확장이 보낸 요청만
       resourceTypes: ["xmlhttprequest", "other"],
     },
-  }));
+  }))];
   try {
     const old = await chrome.declarativeNetRequest.getSessionRules();
     await chrome.declarativeNetRequest.updateSessionRules({
@@ -254,4 +259,196 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     clearGoogleToken(msg.token).then(sendResponse);
     return true;
   }
+  if (msg.type === "broker") {
+    // 한국투자 — 앱 페이지(콘텐트 스크립트)에서 온 것만. 다른 사이트에서 온 메시지는 받지 않는다
+    const from = (_sender && (_sender.url || (_sender.tab && _sender.tab.url))) || "";
+    if (!/^https:\/\/hanjungwoo3\.github\.io\/|^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(from)) { sendResponse({ error: "허용되지 않은 페이지" }); return; }
+    brokerCmd(msg).then(sendResponse, (e) => sendResponse({ error: String(e && e.message ? e.message : e) }));
+    return true;
+  }
+});
+
+// ─── 한국투자(KIS) — 앱 없이 브라우저에서(사용자 2026-12-12 "앱은 사용 안 할거야" → 확장으로) ─────────
+//   데스크톱 앱(desktop/src-tauri/src/broker.rs·kis_ws.rs)이 하던 일을 그대로 옮겼다. 웹페이지에는 **결과만** 넘긴다.
+//   · 키: 확장 설정 화면(options.html)에서만 넣는다 — 웹페이지 JS 는 키를 본 적이 없다.
+//     비밀번호로 암호화(PBKDF2 → AES-GCM)해 chrome.storage.local 에, 푼 키는 chrome.storage.session(메모리, 브라우저를 닫으면 사라짐)에.
+//   · GET 만 — 주문·정정·취소는 전부 POST 라 이 길로는 애초에 못 보낸다. 예외 POST 는 토큰(/oauth2/tokenP)·웹소켓 접속키(/oauth2/Approval) 둘뿐.
+//   · 토큰은 1분에 1번만 발급(EGW00133) → session 에 두고 24시간 재사용.
+const KIS_HOST = { real: "https://openapi.koreainvestment.com:9443", paper: "https://openapivts.koreainvestment.com:29443" };
+const KIS_WS = { real: "ws://ops.koreainvestment.com:21000/tryitout", paper: "ws://ops.koreainvestment.com:31000/tryitout" };
+
+async function kisCreds() {
+  const s = await chrome.storage.session.get("kis_creds");
+  return s.kis_creds || null;   // { id, secret, mode }
+}
+async function kisLocked() {
+  const l = await chrome.storage.local.get("kis_enc");
+  return l.kis_enc || null;     // { salt, iv, data, hint, mode }
+}
+
+let kisTokenBusy = null;
+async function kisToken(force) {
+  const c = await kisCreds();
+  if (!c) throw new Error("한국투자 키가 잠겨 있습니다 — 확장 설정에서 잠금을 풀어 주세요");
+  if (!force) {
+    const t = (await chrome.storage.session.get("kis_token")).kis_token;
+    if (t && t.mode === c.mode && t.exp > Date.now() / 1000 + 60) return t.token;
+  }
+  if (kisTokenBusy) return kisTokenBusy;
+  kisTokenBusy = (async () => {
+    const r = await fetch(`${KIS_HOST[c.mode]}/oauth2/tokenP`, {
+      method: "POST", headers: { "content-type": "application/json; charset=utf-8" },
+      body: JSON.stringify({ grant_type: "client_credentials", appkey: c.id, appsecret: c.secret }),
+    });
+    const text = await r.text();
+    if (r.status !== 200) {
+      if (text.includes("EGW00133")) throw new Error("한국투자 토큰은 1분에 한 번만 발급됩니다 — 1분 뒤 다시 시도해 주세요");
+      if ([401, 403].includes(r.status) || /EGW0000[12]/.test(text)) throw new Error("앱키·앱시크릿이 맞지 않습니다 — 확장 설정에서 다시 넣어 주세요(실전/모의 키가 다릅니다)");
+      throw new Error(`한국투자 토큰 발급 실패 (${r.status}): ${text.slice(0, 200)}`);
+    }
+    const j = JSON.parse(text);
+    const exp = Date.now() / 1000 + (Number(j.expires_in) || 86400);
+    await chrome.storage.session.set({ kis_token: { token: j.access_token, exp, mode: c.mode } });
+    return j.access_token;
+  })();
+  try { return await kisTokenBusy; } finally { kisTokenBusy = null; }
+}
+
+// 앱의 broker_status 와 같은 모양 — 잠겨 있으면 configured:false + locked:true
+async function kisStatus() {
+  const c = await kisCreds(), enc = await kisLocked();
+  return { configured: !!c, client_id_hint: c ? c.id.slice(0, 4) : (enc ? enc.hint : ""), mode: c ? c.mode : (enc ? enc.mode : null), locked: !c && !!enc };
+}
+
+// 앱의 broker_fetch(kis) — GET 만, 경로는 /uapi/ 로 시작해야 한다
+async function kisFetch(msg) {
+  const path = String(msg.path || "");
+  if (!path.startsWith("/uapi/") || path.includes("..") || path.includes("://")) return { error: `허용되지 않는 경로: ${path}` };
+  try {
+    let token = await kisToken(false);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const c = await kisCreds();
+      if (!c) return { error: "한국투자 키가 잠겨 있습니다 — 확장 설정에서 잠금을 풀어 주세요" };
+      const r = await fetch(`${KIS_HOST[c.mode]}${path}`, {
+        method: "GET",
+        headers: { "content-type": "application/json; charset=utf-8", authorization: `Bearer ${token}`,
+                   appkey: c.id, appsecret: c.secret, custtype: "P", tr_id: msg.trId || "", tr_cont: msg.trCont || "" },
+      });
+      const body = await r.text();
+      if ((r.status === 401 || /EGW0012[13]/.test(body)) && attempt === 0) { token = await kisToken(true); continue; }
+      return { status: r.status, body, tr_cont: (r.headers.get("tr_cont") || "").trim() };
+    }
+    return { error: "요청 재시도 실패" };
+  } catch (e) {
+    return { error: String(e && e.message ? e.message : e) };
+  }
+}
+
+// ─── 실시간(웹소켓) — 앱의 kis_ws_poll 과 같은 약속: 웹이 1초마다 보고 싶은 종목 목록을 보내고, 그 사이 쌓인 원문을 가져간다 ───
+//   키: 6자리 = 체결 · Q+코드 = 호가 · M+코드 = 거래원 · F+선물코드 = 주식선물. 30초 동안 poll 이 없으면 등록을 풀고 끊는다.
+const WS = { sock: null, want: new Set(), subscribed: new Set(), buf: [], status: "", lastPoll: 0, key: "", mode: "real", fails: 0, timer: null, starting: false };
+const WS_MAX_CODES = 20, WS_MAX_BUF = 5000, WS_IDLE_MS = 30_000;
+function wsTrId(code, paper) {
+  const h = code[0];
+  if (h === "Q") return paper ? "H0STASP0" : "H0UNASP0";
+  if (h === "M") return paper ? "H0STMBC0" : "H0UNMBC0";
+  if (h === "F") return "H0ZFCNT0";
+  return paper ? "H0STCNT0" : "H0UNCNT0";
+}
+function wsSubMsg(code, on) {
+  const paper = WS.mode === "paper";
+  return JSON.stringify({ header: { approval_key: WS.key, custtype: "P", tr_type: on ? "1" : "2", "content-type": "utf-8" },
+                          body: { input: { tr_id: wsTrId(code, paper), tr_key: code.replace(/^[QMF]/, "") } } });
+}
+async function wsApproval() {
+  const c = await kisCreds();
+  if (!c) throw new Error("한국투자 키가 잠겨 있습니다 — 확장 설정에서 잠금을 풀어 주세요");
+  const r = await fetch(`${KIS_HOST[c.mode]}/oauth2/Approval`, {
+    method: "POST", headers: { "content-type": "application/json; charset=utf-8" },
+    body: JSON.stringify({ grant_type: "client_credentials", appkey: c.id, secretkey: c.secret }),
+  });
+  const text = await r.text();
+  let key = "";
+  try { key = JSON.parse(text).approval_key || ""; } catch { /* 본문이 JSON 아님 */ }
+  if (r.status !== 200 || !key) throw new Error(`접속키 발급 실패 (${r.status}): ${text.slice(0, 160)}`);
+  WS.key = key; WS.mode = c.mode;
+}
+function wsSync() {
+  const s = WS.sock;
+  if (!s || s.readyState !== WebSocket.OPEN) return;
+  if (Date.now() - WS.lastPoll > WS_IDLE_MS || !WS.want.size) { wsStop(); return; }
+  for (const c of [...WS.subscribed]) if (!WS.want.has(c)) { s.send(wsSubMsg(c, false)); WS.subscribed.delete(c); }
+  for (const c of WS.want) {
+    if (WS.subscribed.has(c)) continue;
+    if (WS.mode === "paper" && c.startsWith("F")) continue;   // 모의엔 주식선물 실시간이 없다
+    s.send(wsSubMsg(c, true)); WS.subscribed.add(c);
+  }
+}
+function wsStop() {
+  const s = WS.sock;
+  if (s && s.readyState === WebSocket.OPEN) { for (const c of WS.subscribed) { try { s.send(wsSubMsg(c, false)); } catch { /* noop */ } } }
+  try { s && s.close(); } catch { /* noop */ }
+  WS.sock = null; WS.subscribed.clear();
+  if (WS.timer) { clearInterval(WS.timer); WS.timer = null; }
+  if (WS.status === "live" || WS.status === "connecting") WS.status = "";
+}
+function wsConnect() {
+  WS.status = "connecting";
+  let s;
+  try { s = new WebSocket(KIS_WS[WS.mode]); } catch (e) { WS.status = `error: 웹소켓 연결 실패 — ${e && e.message ? e.message : e}`; return; }
+  WS.sock = s; WS.subscribed.clear();
+  s.onopen = () => { WS.status = "live"; wsSync(); };
+  s.onmessage = (ev) => {
+    const t = String(ev.data);
+    if (t[0] === "0" || t[0] === "1") {
+      WS.fails = 0;
+      WS.buf.push(t);
+      if (WS.buf.length > WS_MAX_BUF) WS.buf.splice(0, WS.buf.length - WS_MAX_BUF);
+    } else if (t.includes("PINGPONG")) {
+      try { s.send(t); } catch { /* noop */ }   // 브라우저 웹소켓은 Pong 프레임을 직접 못 보낸다 — 받은 PINGPONG 을 그대로 돌려준다(공식 예제 방식)
+    } else {
+      try { const v = JSON.parse(t); if (v.body && v.body.rt_cd && v.body.rt_cd !== "0") WS.status = `error: ${v.body.msg1 || ""}`; } catch { /* noop */ }
+    }
+  };
+  s.onclose = () => {
+    if (WS.sock !== s) return;   // 일부러 끊은 것
+    WS.sock = null; WS.subscribed.clear();
+    WS.fails++;
+    if (WS.fails >= 5) { WS.status = "error: 웹소켓이 계속 끊깁니다"; return; }
+    if (Date.now() - WS.lastPoll < WS_IDLE_MS && WS.want.size) setTimeout(wsConnect, 2000 * WS.fails);
+  };
+  s.onerror = () => { WS.status = "error: 웹소켓 연결 실패(브라우저가 막았거나 서버 응답 없음)"; };
+  if (!WS.timer) WS.timer = setInterval(wsSync, 500);
+}
+async function kisWsPoll(msg) {
+  const codes = (Array.isArray(msg.codes) ? msg.codes : [])
+    .filter(c => /^[QMF]?[\dA-Za-z]{6}$/.test(String(c))).slice(0, WS_MAX_CODES);
+  WS.want = new Set(codes);
+  WS.lastPoll = Date.now();
+  if (!WS.sock && WS.want.size && !WS.starting && !(WS.status.startsWith("error") && WS.fails >= 5)) {
+    WS.starting = true;
+    try { await wsApproval(); WS.fails = 0; wsConnect(); }
+    catch (e) { WS.status = `error: ${e && e.message ? e.message : e}`; }
+    finally { WS.starting = false; }
+  }
+  if (!WS.want.size && WS.sock) wsStop();
+  const data = WS.buf.splice(0);
+  const status = WS.status;
+  if (status.startsWith("error") && !WS.sock) { WS.status = ""; WS.fails = 0; }   // 다음 poll 에서 다시 시도
+  return { status, data };
+}
+
+// 웹페이지 → 앱과 같은 명령 이름. 토스 Open API 는 허용 IP 가 필요해 확장에선 안 한다(kis 만)
+async function brokerCmd(msg) {
+  const a = msg.args || {};
+  if (msg.cmd === "broker_status") return a.broker === "kis" ? await kisStatus() : { configured: false, client_id_hint: "", mode: null };
+  if (msg.cmd === "broker_fetch") return a.broker === "kis" ? await kisFetch(a) : { error: "토스 Open API 는 확장에서 쓸 수 없습니다(허용 IP 필요)" };
+  if (msg.cmd === "kis_ws_poll") return await kisWsPoll(a);
+  if (msg.cmd === "open_options") { chrome.runtime.openOptionsPage(); return { ok: true }; }
+  return { error: `모르는 명령: ${msg.cmd}` };
+}
+
+// 설정 화면이 키를 바꾸거나 잠그면 토큰·웹소켓을 정리
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area === "session" && ch.kis_creds) { wsStop(); WS.status = ""; WS.fails = 0; WS.key = ""; }
 });
