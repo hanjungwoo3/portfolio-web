@@ -127,7 +127,7 @@ export function useUsDayView(stockCodes: string[]) {
 }
 
 export function UsSemiDashTab() {
-  const flows = [useUsTickFlow(STOCKS[0].toss), useUsTickFlow(STOCKS[1].toss), useUsTickFlow(STOCKS[2].toss), useUsTickFlow(STOCKS[3].toss), useUsTickFlow(STOCKS[4].toss)];   // 칸 수 고정(훅 순서) — 종목을 늘리면 여기도
+  const flows = [useUsTickFlow(STOCKS[0].toss), useUsTickFlow(STOCKS[1].toss), useUsTickFlow(STOCKS[2].toss), useUsTickFlow(STOCKS[3].toss), useUsTickFlow(STOCKS[4].toss), useUsTickFlow(STOCKS[5].toss)];   // 칸 수 고정(훅 순서) — 종목을 늘리면 여기도
   const short = useQuery({ queryKey: ["us-short-volume"], queryFn: loadShort, staleTime: 3 * 3600_000, retry: 1 });
   const seohak = useSeohak();
   const { seriesToday, vT0, vT1, zoom, pan, resetView, pastDay, dayName, autoLabel, viewS, view, spanLabel, closed, regEnd } = useUsDayView(STOCKS.map(s => s.toss));
@@ -161,7 +161,7 @@ export function UsSemiDashTab() {
         <span className="inline-flex items-center gap-1"><i className="inline-block w-3 border-t border-dashed border-indigo-400" />세로선 = 정규장 시작·끝</span>
         <span className="inline-flex items-center gap-1"><i className="inline-block w-3 border-t border-dashed border-gray-400" />전일 종가(날마다 가로선)</span>
       </div>
-      <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">   {/* 한 줄 셋 — 마이크론·엔비디아·브로드컴 / 하이닉스 ADR·앤트로픽(사용자 2026-12-12) */}
+      <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">   {/* 한 줄 셋 — 마이크론·엔비디아·브로드컴 / 하이닉스 ADR·앤트로픽·AMD(사용자 2026-12-12) */}
         {STOCKS.map((s, i) => (
           <StockPanel key={s.ticker} s={s} flow={flows[i]} kd={kd}
                       shortDays={short.data?.days.flatMap(d => d.rows[s.ticker] ? [{ date: d.date, sv: d.rows[s.ticker][0], tv: d.rows[s.ticker][1] }] : [])}
