@@ -12,6 +12,8 @@ import { kisGet, isKisLinkOn } from "./broker";
 export const US_SEMI_STOCKS = [
   { ticker: "MU", toss: "US19890516001", name: "마이크론", desc: "메모리(D램·HBM·낸드) — 삼성전자·SK하이닉스와 같은 업종" },
   { ticker: "NVDA", toss: "US19990122001", name: "엔비디아", desc: "AI 칩 1위 — HBM 최대 구매자" },
+  // 브로드컴 — 위 카드에서 체결 칸으로 옮김(사용자 2026-12-12 "마이크론 엔비디아 옆에 브로드컴 넣자 위에서 빼고")
+  { ticker: "AVGO", toss: "US20090806002", name: "브로드컴", desc: "구글·메타 맞춤형 AI 칩(ASIC) — HBM 대량 구매" },
   // + 하이닉스 ADR·앤트로픽(사용자 2026-11-21 "2개 더 추가해서 4개로" → "브로드컴 대신 앤트로픽", "TSMC 대신 하이닉스 ADR")
   { ticker: "SKHY", toss: "NAS2607010002", name: "SK하이닉스 ADR", desc: "나스닥 상장 하이닉스 — 간밤 하이닉스 값" },
   { ticker: "ANT", toss: "NAS2611011001", name: "앤트로픽", desc: "AI 모델(Claude) — 반도체 수요 쪽, 2026-11 상장" },
@@ -22,7 +24,6 @@ export const US_SEMI_MORE: { sym: string; name: string; g: string; hint: string 
   { sym: "SNDK", name: "샌디스크", g: "메모리", hint: "낸드 — 마이크론(D램)과 겹치지 않는 낸드 쪽 신호" },
   { sym: "TSM", name: "TSMC", g: "생산", hint: "AI 칩 생산·패키징(CoWoS) — HBM 이 GPU 와 붙는 곳" },
   { sym: "AMD", name: "AMD", g: "HBM 수요", hint: "삼성 HBM 핵심 고객" },
-  { sym: "AVGO", name: "브로드컴", g: "HBM 수요", hint: "구글·메타 맞춤형 AI 칩 — HBM 대량 구매" },
   { sym: "MRVL", name: "마벨", g: "HBM 수요", hint: "아마존 등 맞춤형 AI 칩" },
   { sym: "ASML", name: "ASML", g: "장비", hint: "노광 독점 — 삼성·하이닉스 공장 투자 선행" },
   { sym: "LRCX", name: "램리서치", g: "장비", hint: "식각·증착(메모리 비중 큼) — 한국 장비주와 같이" },
@@ -148,7 +149,7 @@ export function startUsBackgroundTicks() {
 //   한투 해외 체결추이(HHDFS76200300)는 최근 100건만 주고 거슬러 못 간다(실측) — 대신 행마다 붙는 tvol·vpow 를 분마다 찍어 두면
 //   두 시점의 차이 = 그 1분의 매수·매도(국내 거슬러 채우기와 같은 식: 매수 누적 = tvol × r ÷ (100 + r)). 토스 100건 표본과 달리 빠짐이 없다.
 //   4종목 × 1분 1콜. 매분 3초에(앞 분이 막 끝난 뒤)
-const EXCD: Record<string, string> = { MU: "NAS", NVDA: "NAS", SKHY: "NAS", ANT: "NAS" };
+const EXCD: Record<string, string> = { MU: "NAS", NVDA: "NAS", AVGO: "NAS", SKHY: "NAS", ANT: "NAS" };
 type KisCcnl = { khms?: string; last?: string; tvol?: string; vpow?: string };
 async function kisSnap(ticker: string): Promise<{ khms: string; price: number; tvol: number; vpow: number } | null> {
   const { body } = await kisGet<{ rt_cd?: string; output2?: KisCcnl[] }>("/uapi/overseas-price/v1/quotations/inquire-ccnl", "HHDFS76200300",
