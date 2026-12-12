@@ -132,6 +132,11 @@ export function ingestUsTicks(code: string, ts: TossUsTick[]) {
 function usWeekendClosed(wd: number, min: number): boolean {
   return wd === 6 || (wd === 5 && min >= 20 * 60) || (wd === 0 && min < 20 * 60);
 }
+/** 지금 미국 주말 휴장인지 — 카드 흐림용(반도체 수급(미국) 위 카드, 사용자 2026-12-12 "여기는 흐림 안해?") */
+export function usWeekendClosedNow(): boolean {
+  const n = etNow();
+  return usWeekendClosed(new Date(`${n.date}T12:00:00Z`).getUTCDay(), n.min);
+}
 let bgTimer: ReturnType<typeof setInterval> | null = null;
 export function usBgRunning(): boolean { return bgTimer != null; }
 export function startUsBackgroundTicks() {

@@ -9,7 +9,7 @@ import { readInvTape, recordInv, kstDate, OPT_TAPE_CODE, OPT_GROSS_CALL, OPT_GRO
 import { krRegStart, krRegEnd, krSchedule, isKrAfterWindow, isMarketOpen } from "../lib/format";
 import { fetchKrRegularPrices, buildTwoDaySeries, KR_REGULAR_AXIS } from "../lib/api";
 import { usRegExtOf, comboPct } from "../lib/avgMarket";
-import { US_SEMI_MORE, KR_SEMI_CHIPS } from "../lib/usTickFlow";
+import { US_SEMI_MORE, KR_SEMI_CHIPS, usWeekendClosedNow } from "../lib/usTickFlow";
 import { openForeignStockInfo } from "../lib/foreignInfo";
 import { fmtEok } from "../lib/eokFmt";
 import { fetchKisFutQuote, fetchKisFutDay, hasStockFutures, kisFutAvailable, fetchKisViToday, fetchKisKospi200Options, fetchKisInvestorEstimate, fetchKisK200OptInvestor, fetchKisIndexMinute, type KisOptionSummary, type KisOptInvestor } from "../lib/kisFutures";
@@ -773,6 +773,8 @@ export function UsSemiMoreCards() {
   const qq = useQuery({ queryKey: ["us-semi-more"], queryFn: () => fetchYahooBatch(US_SEMI_MORE.map(x => ({ symbol: x.sym, name: x.name }))), refetchInterval: 60_000, staleTime: 30_000, retry: 1 });
   const sp = useQuery({ queryKey: ["us-semi-more-spark"], queryFn: () => fetchYahooSparkDay(syms), refetchInterval: 5 * 60_000, staleTime: 4 * 60_000, retry: 1 });
   const open = isMarketOpen("US_INDEX");
+  // 주말(ET 금 20:00 ~ 일 20:00)엔 애프터 값이 남아 있어도 흐리게 — 애프터 꼬리표만 보고 '거래 중'으로 봤다(사용자 2026-12-12)
+  const weekend = usWeekendClosedNow();
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-x-1.5 gap-y-3 pt-1.5 auto-rows-[118px] shrink-0">
       {US_SEMI_MORE.map(x => {
@@ -781,7 +783,7 @@ export function UsSemiMoreCards() {
         const ext = e && Math.abs(e.aft) >= 0.005 ? e : null;
         const pct = ext ? comboPct(ext.reg, ext.aft) : q ? (q.regularPct ?? q.pct) : undefined;
         const s = sp.data?.get(x.sym);
-        return <Card key={x.sym} title={`${x.name}`} price={ext ? ext.price : q?.price} pct={pct} unit={x.sym.startsWith("^") ? undefined : "$"} dim={!open && !ext}
+        return <Card key={x.sym} title={`${x.name}`} price={ext ? ext.price : q?.price} pct={pct} unit={x.sym.startsWith("^") ? undefined : "$"} dim={weekend || (!open && !ext)}
                      onTitle={x.sym.startsWith("^") ? undefined : () => openForeignStockInfo(x.sym, x.name)}
                      sub={`${x.g} · ${x.sym}`} subHint={x.hint}
                      tag={ext ? { reg: ext.reg, ext: ext.aft, label: ext.ses, hint: `정규 = 최근 정규장 종가 $${ext.regPrice.toFixed(2)}·등락 · ${ext.ses} = 그 뒤 움직임 · 큰 % = 전날 정규장 종가 대비(통합)` } : undefined}
