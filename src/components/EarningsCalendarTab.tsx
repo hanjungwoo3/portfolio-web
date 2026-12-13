@@ -1,4 +1,4 @@
-// 실적 일정 탭 — 이번 주부터 3주, 주별 × 요일별 달력. 날짜·시각은 전부 한국 시간.
+// 실적 일정 탭 — 이번 주부터 3주, 발표 있는 날만 세로 타임라인. 날짜·시각은 전부 한국 시간.
 //   데이터·한국 시간 변환 규칙은 lib/earnings. 내 관심종목은 노란 배경 + ★ 로 맨 위.
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -126,68 +126,57 @@ export function EarningsCalendarTab({ items, onOpenValuation }: {
         </span>
       </div>
 
-      {/* 주별로 나누지 않고 발표 있는 날만 이어서(사용자 2026-12-14 "없는 날은 빼자" · "주별로 나누지 말고") — 주말(미국 금요일 장 후 → 한국 토요일 새벽)도 있으면 들어온다 */}
+      {/* 타임라인 — 발표 있는 날만 세로로(사용자 2026-12-14 "없는 날은 빼자" · "주별로 나누지 말고" · "타임라인처럼 세로로").
+          날짜는 그 날 첫 줄에만, 같은 날 안에선 시각순(시각 미정은 뒤). 주말(미국 금요일 장 후 → 한국 토요일 새벽)도 있으면 들어온다 */}
       {(() => {
         const days = Array.from({ length: WEEKS * 7 }, (_, d) => addDays(monday, d)).filter(d => (byDay.get(d)?.length ?? 0) > 0);
-        if (!days.length) return <div className="border border-gray-200 rounded-lg bg-white px-2 py-1.5 text-[11px] text-gray-400">{q.isLoading ? "불러오는 중…" : "3주 안에 발표 없음"}</div>;
+        if (!days.length) return <div className="max-w-3xl border border-gray-200 rounded-lg bg-white px-2 py-1.5 text-[11px] text-gray-400">{q.isLoading ? "불러오는 중…" : "3주 안에 발표 없음"}</div>;
+        const tKey = (e: EarningsEvent) => e.kstTime ?? (e.session === "pre" ? "22:00" : e.session === "post" ? "05:00" : "99:99");
         return (
-          <div className="border border-gray-200 rounded-lg overflow-hidden">
-            {/* gap-px + 회색 바탕 = 칸 사이 선(줄이 바뀌어도 선이 맞는다) · 칸은 bg-white — 야간 배경에서 글자가 묻히지 않게 */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-px bg-gray-100">
-              {days.map(d => {
-                const list = byDay.get(d) ?? [];
-                const isToday = d === today;
+          <div className="max-w-3xl border border-gray-200 rounded-lg overflow-hidden bg-white divide-y divide-gray-100">   {/* bg-white — 야간 배경에서 글자가 묻히지 않게 */}
+            {days.flatMap(d => {
+              const isToday = d === today;
+              const list = [...(byDay.get(d) ?? [])].sort((a, b) => tKey(a).localeCompare(tKey(b)));   // 안정 정렬 — 같은 시각이면 내 종목 → 한국 영향 → 시총
+              return list.map((e, i) => {
+                const my = mine.has(e.code);
+                const impact = krImpactOf(e);
+                const t = timeLabel(e);
+                const url = discUrl(e);
+                // 앱에선 stopPropagation 만 하면 창 전체 링크 가로채기까지 막혀 아무것도 안 열렸다(사용자 2026-11-03 "앱에서 공시 클릭이 안 돼") → 직접 openExternal
+                const aiQ = () => `${aiNowStamp()} 기준. ${e.name}(${e.code}) ${e.kstDate} 실적 발표 — ① 결론 한 줄(어닝 서프라이즈·쇼크·부합) ② 매출·영업이익(미국은 매출·EPS)의 컨센서스 대비 한 줄 ③ 가이던스 한 줄 ④ 발표 뒤 주가 반응 한 줄.${url ? ` 공시: ${url}` : ""}`;
                 return (
-                  <div key={d} className={`min-w-0 p-1.5 bg-white ${isToday ? "bg-blue-50/60" : d < today ? "opacity-50" : ""}`}>
-                    <div className={`text-[12px] font-bold mb-1 ${isToday ? "text-blue-700" : "text-gray-700"}`}>
-                      {d.slice(5).replace("-", "/")} ({DOW[dowOf(d)]}){isToday && " · 오늘"}
-                      {list.length > 0 && <span className="ml-1 font-normal text-gray-400">{list.length}</span>}
+                  <div key={`${d}:${e.country}:${e.code}`}
+                       className={`flex items-center gap-2 px-2 py-1.5 text-[13px] ${impact ? "bg-rose-50/70" : my ? "bg-yellow-50" : ""} ${d < today ? "opacity-50" : ""}`}
+                       title={`${e.name} (${e.code}) · ${d} ${t || "시각 미정"} (한국 시간)${impact ? `\n한국 영향: ${impact}` : ""}`}>
+                    <div className={`w-[4.6rem] shrink-0 font-bold tabular-nums ${isToday ? "text-blue-700" : "text-gray-800"}`}>
+                      {i === 0 && <>{d.slice(5).replace("-", "/")} {DOW[dowOf(d)]}{isToday && <span className="block text-[10px] font-normal">오늘</span>}</>}
                     </div>
-                    {list.length === 0
-                      ? <div className="text-[11px] text-gray-300">—</div>
-                      : <ul className="space-y-0.5">
-                          {list.map(e => {
-                            const my = mine.has(e.code);
-                            const impact = krImpactOf(e);
-                            const t = timeLabel(e);
-                            return (
-                              <li key={`${e.country}:${e.code}`}
-                                  className={`flex items-baseline gap-1 text-[12px] leading-tight rounded px-0.5 border-l-2 ${impact ? "border-rose-500 font-bold text-gray-900" : "border-transparent text-gray-600"} ${my ? "bg-yellow-100 font-bold" : ""}`}
-                                  title={`${e.name} (${e.code}) · ${d} ${t || "시각 미정"} (한국 시간)${impact ? `\n한국 영향: ${impact}` : ""}`}>
-                                <span className="shrink-0 text-[10px]">{e.country === "US" ? "🇺🇸" : "🇰🇷"}</span>
-                                {e.logo && <img src={e.logo} alt="" loading="lazy" className="shrink-0 w-5 h-5 rounded-full self-center bg-white"
-                                                onError={ev => { (ev.currentTarget as HTMLImageElement).style.display = "none"; }} />}
-                                {e.country === "KR" && onOpenValuation
-                                  ? <button onClick={() => onOpenValuation(e.code, e.name)} className="truncate text-left hover:text-blue-600">{my && "★"}{e.name}</button>
-                                  : <span className="truncate">{my && "★"}{e.name}</span>}
-                                {impact && <span className="shrink-0 px-1 rounded text-[9px] font-bold text-rose-700 bg-rose-50 border border-rose-200 leading-tight">{impact}</span>}
-                                {(() => {
-                                  const url = discUrl(e);
-                                  if (!url && !e.reported) return null;
-                                  // 앱에선 stopPropagation 만 하면 창 전체 링크 가로채기까지 막혀 아무것도 안 열렸다(사용자 2026-11-03 "앱에서 공시 클릭이 안 돼")
-                                  //   → 직접 openExternal(앱 = 앱 안 보기 창, 웹 = 새 탭)
-                                  const aiQ = () => `${aiNowStamp()} 기준. ${e.name}(${e.code}) ${e.kstDate} 실적 발표 — ① 결론 한 줄(어닝 서프라이즈·쇼크·부합) ② 매출·영업이익(미국은 매출·EPS)의 컨센서스 대비 한 줄 ③ 가이던스 한 줄 ④ 발표 뒤 주가 반응 한 줄.${url ? ` 공시: ${url}` : ""}`;
-                                  return url
-                                    ? <span className="ml-auto shrink-0 flex items-center gap-0.5">
-                                        <a href={url} target="_blank" rel="noopener noreferrer"
-                                           onClick={ev => { ev.preventDefault(); ev.stopPropagation(); openExternal(url); }}
-                                           title={e.country === "US" ? "발표함 — SEC 공시 목록(실적 보도자료 8-K/6-K)" : "발표함 — DART 실적 공시 원문"}
-                                           className="text-[10px] font-bold text-emerald-700 hover:underline">✓공시</a>
-                                        <button onClick={ev => { ev.stopPropagation(); openGoogleAi(aiQ()); }}
-                                                title="구글 AI에 이 실적 발표 요약 요청"
-                                                className="px-1 rounded border border-blue-300/70 bg-blue-50 text-blue-700 text-[9.5px] font-bold leading-[14px] hover:bg-blue-100">AI</button>
-                                      </span>
-                                    : <span className="ml-auto shrink-0 text-[10px] font-normal text-emerald-600" title="발표함">✓</span>;
-                                })()}
-                                {t && <span className={`${e.reported || discUrl(e) ? "" : "ml-auto "}shrink-0 text-[10px] font-normal ${e.session === "post" ? "text-violet-600" : "text-gray-500"}`}>{t}</span>}
-                              </li>
-                            );
-                          })}
-                        </ul>}
+                    <div className={`w-[4.2rem] shrink-0 text-[12px] tabular-nums ${e.session === "post" ? "text-violet-600" : "text-gray-500"}`}>{t || "미정"}</div>
+                    <div className="min-w-0 flex-1 flex items-center gap-1.5">
+                      <span className="shrink-0 text-[11px]">{e.country === "US" ? "🇺🇸" : "🇰🇷"}</span>
+                      {e.logo && <img src={e.logo} alt="" loading="lazy" className="shrink-0 w-5 h-5 rounded-full bg-white"
+                                      onError={ev => { (ev.currentTarget as HTMLImageElement).style.display = "none"; }} />}
+                      {e.country === "KR" && onOpenValuation
+                        ? <button onClick={() => onOpenValuation(e.code, e.name)} className={`truncate text-left hover:text-blue-600 ${impact || my ? "font-bold text-gray-900" : "text-gray-700"}`}>{my && "★"}{e.name}</button>
+                        : <span className={`truncate ${impact || my ? "font-bold text-gray-900" : "text-gray-700"}`}>{my && "★"}{e.name}</span>}
+                      {e.country === "US" && <span className="shrink-0 px-1 rounded border border-gray-200 text-[10px] font-mono text-gray-500">{e.code}</span>}
+                      {url
+                        ? <span className="shrink-0 flex items-center gap-0.5">
+                            <a href={url} target="_blank" rel="noopener noreferrer"
+                               onClick={ev => { ev.preventDefault(); ev.stopPropagation(); openExternal(url); }}
+                               title={e.country === "US" ? "발표함 — SEC 공시 목록(실적 보도자료 8-K/6-K)" : "발표함 — DART 실적 공시 원문"}
+                               className="text-[10px] font-bold text-emerald-700 hover:underline">✓공시</a>
+                            <button onClick={ev => { ev.stopPropagation(); openGoogleAi(aiQ()); }}
+                                    title="구글 AI에 이 실적 발표 요약 요청"
+                                    className="px-1 rounded border border-blue-300/70 bg-blue-50 text-blue-700 text-[9.5px] font-bold leading-[14px] hover:bg-blue-100">AI</button>
+                          </span>
+                        : e.reported && <span className="shrink-0 text-[10px] text-emerald-600" title="발표함">✓</span>}
+                    </div>
+                    {impact && <span className="shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-bold text-white bg-rose-600">{impact}</span>}
                   </div>
                 );
-              })}
-            </div>
+              });
+            })}
           </div>
         );
       })()}
