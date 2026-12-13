@@ -1,4 +1,4 @@
-// 실적 일정 탭 — 이번 주부터 3주, 발표 있는 날만 세로 타임라인. 날짜·시각은 전부 한국 시간.
+// 실적 일정 탭 — 이번 주부터 12주, 발표 있는 날만 세로 타임라인. 날짜·시각은 전부 한국 시간.
 //   데이터·한국 시간 변환 규칙은 lib/earnings. 내 관심종목은 노란 배경 + ★ 로 맨 위.
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -7,9 +7,11 @@ import { fetchDartDayPreferServer } from "../lib/dartDisclosures";
 import { US_PAIRS } from "../lib/usMarketData";
 import { openExternal } from "../lib/toss";
 import { openGoogleAi, aiNowStamp } from "../lib/googleAi";
+import { canAnyStockInfo, openAnyStockInfo } from "../lib/foreignInfo";
+import { canStockInfo, openStockInfo } from "../lib/tickPopup";
 import type { ConsensusItem } from "./ConsensusTab";
 
-const WEEKS = 3;
+const WEEKS = 12;   // 다음 분기까지(서버 수집 창 +90일 안 — 주말엔 다음 월요일부터라 +85일까지, 사용자 2026-12-14 "제한 두지 말고 이후 건들도")
 const DOW = ["일", "월", "화", "수", "목", "금", "토"];
 const KRW_PER_USD = 1400;   // 미국·한국을 한 칸에서 시총순으로 섞을 때만 쓰는 대략값
 
@@ -27,9 +29,9 @@ function timeLabel(e: EarningsEvent): string {
   return e.session === "pre" ? "장 전" : e.session === "post" ? "장 후" : "";
 }
 
-export function EarningsCalendarTab({ items, onOpenValuation }: {
+export function EarningsCalendarTab({ items }: {
   items: ConsensusItem[];
-  onOpenValuation?: (ticker: string, name?: string) => void;
+  onOpenValuation?: (ticker: string, name?: string) => void;   // 안 쓴다 — 국내도 📊종목정보 창(기업가치 탭)으로 연다
 }) {
   const [country, setCountry] = useState<"all" | "US" | "KR">("all");
   const [mineOnly, setMineOnly] = useState(false);
@@ -79,6 +81,8 @@ export function EarningsCalendarTab({ items, onOpenValuation }: {
       return m;
     },
   });
+  // 실적이라 국내는 기업가치 탭부터(실적·컨센서스), 미국은 해외 종목정보 창
+  const openInfo = (e: EarningsEvent) => e.country === "KR" && canStockInfo(e.code) ? openStockInfo(e.code, e.name, "value") : openAnyStockInfo(e.code, e.name);
   const discUrl = (e: EarningsEvent): string | undefined => e.country === "KR"
     ? dartQ.data?.get(`${e.kstDate}:${e.code}`)
     : e.reported ? `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(e.code)}&owner=include&count=20` : undefined;
@@ -130,7 +134,7 @@ export function EarningsCalendarTab({ items, onOpenValuation }: {
           날짜는 그 날 첫 줄에만, 같은 날 안에선 시각순(시각 미정은 뒤). 주말(미국 금요일 장 후 → 한국 토요일 새벽)도 있으면 들어온다 */}
       {(() => {
         const days = Array.from({ length: WEEKS * 7 }, (_, d) => addDays(monday, d)).filter(d => (byDay.get(d)?.length ?? 0) > 0);
-        if (!days.length) return <div className="max-w-3xl border border-gray-200 rounded-lg bg-white px-2 py-1.5 text-[11px] text-gray-400">{q.isLoading ? "불러오는 중…" : "3주 안에 발표 없음"}</div>;
+        if (!days.length) return <div className="max-w-3xl border border-gray-200 rounded-lg bg-white px-2 py-1.5 text-[11px] text-gray-400">{q.isLoading ? "불러오는 중…" : "12주 안에 발표 없음"}</div>;
         const tKey = (e: EarningsEvent) => e.kstTime ?? (e.session === "pre" ? "22:00" : e.session === "post" ? "05:00" : "99:99");
         return (
           <div className="max-w-3xl border border-gray-200 rounded-lg overflow-hidden bg-white divide-y divide-gray-100">   {/* bg-white — 야간 배경에서 글자가 묻히지 않게 */}
@@ -156,8 +160,9 @@ export function EarningsCalendarTab({ items, onOpenValuation }: {
                       <span className="shrink-0 text-[11px]">{e.country === "US" ? "🇺🇸" : "🇰🇷"}</span>
                       {e.logo && <img src={e.logo} alt="" loading="lazy" className="shrink-0 w-5 h-5 rounded-full bg-white"
                                       onError={ev => { (ev.currentTarget as HTMLImageElement).style.display = "none"; }} />}
-                      {e.country === "KR" && onOpenValuation
-                        ? <button onClick={() => onOpenValuation(e.code, e.name)} className={`truncate text-left hover:text-blue-600 ${impact || my ? "font-bold text-gray-900" : "text-gray-700"}`}>{my && "★"}{e.name}</button>
+                      {/* 이름 = 📊종목정보 창(국내 = 종목정보, 미국 = 해외 종목정보 — 뉴스·컨센서스·공시 포함, 사용자 2026-12-14) */}
+                      {canAnyStockInfo(e.code)
+                        ? <button onClick={() => openInfo(e)} className={`truncate text-left hover:text-blue-600 hover:underline ${impact || my ? "font-bold text-gray-900" : "text-gray-700"}`}>{my && "★"}{e.name}</button>
                         : <span className={`truncate ${impact || my ? "font-bold text-gray-900" : "text-gray-700"}`}>{my && "★"}{e.name}</span>}
                       {e.country === "US" && <span className="shrink-0 px-1 rounded border border-gray-200 text-[10px] font-mono text-gray-500">{e.code}</span>}
                       {url

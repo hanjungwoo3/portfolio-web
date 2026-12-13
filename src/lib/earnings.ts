@@ -132,7 +132,7 @@ export async function fetchEarningsCalendar(
     krWatch.length ? scan("korea", { symbols: { tickers: krWatch.map(t => `KRX:${t}`) } }) : Promise.resolve([]),
   ]);
   // 웹은 시총 상위(다음·최근 발표)를 서버 수집본(1시간마다)에서 — 내 관심종목(시총이 작을 수 있다)만 직접 2콜.
-  //   서버본의 창(오늘-7 ~ +28일)이 요청 범위를 못 덮으면 전부 직접.
+  //   서버본의 창(오늘-7 ~ +90일)이 요청 범위를 못 덮으면 전부 직접.
   const live = preferServer()
     ? await fetchLive<{ fetchedAt: number; from: string; to: string; us: unknown[][]; kr: unknown[][] }>("earnings")
     : null;
@@ -144,9 +144,9 @@ export async function fetchEarningsCalendar(
   } else {
     [usTop, krTop, [usMine, krMine], usDone, krDone] = await Promise.all([
       scan("america", { filter: [inRange, { left: "market_cap_basic", operation: "greater", right: 40e9 }],
-        sort: { sortBy: "market_cap_basic", sortOrder: "desc" }, range: [0, 300] }),
+        sort: { sortBy: "market_cap_basic", sortOrder: "desc" }, range: [0, 1000] }),
       scan("korea", { filter: [inRange, { left: "market_cap_basic", operation: "greater", right: 3e12 }],
-        sort: { sortBy: "market_cap_basic", sortOrder: "desc" }, range: [0, 200] }),
+        sort: { sortBy: "market_cap_basic", sortOrder: "desc" }, range: [0, 600] }),
       watchScans(),
       // 이미 발표한 것(최근 발표일이 범위 안) — 같은 시총 기준. 실패해도 다음 발표 쪽은 살린다
       scan("america", { filter: [lastInRange, { left: "market_cap_basic", operation: "greater", right: 40e9 }],
