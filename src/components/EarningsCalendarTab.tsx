@@ -11,8 +11,6 @@ import type { ConsensusItem } from "./ConsensusTab";
 
 const WEEKS = 3;
 const DOW = ["일", "월", "화", "수", "목", "금", "토"];
-// Tailwind 는 조합한 클래스 이름(md:grid-cols-${n})을 못 찾는다 — 쓰일 값을 그대로 적어 둔다
-const MD_COLS: Record<number, string> = { 5: "md:grid-cols-5", 6: "md:grid-cols-6", 7: "md:grid-cols-7" };
 const KRW_PER_USD = 1400;   // 미국·한국을 한 칸에서 시총순으로 섞을 때만 쓰는 대략값
 
 const kstToday = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
@@ -128,22 +126,19 @@ export function EarningsCalendarTab({ items, onOpenValuation }: {
         </span>
       </div>
 
-      {Array.from({ length: WEEKS }, (_, w) => {
-        const start = addDays(monday, w * 7);
-        // 월~금 + (미국 금요일 장 후 → 한국 토요일 새벽처럼) 주말에 걸린 날만 덧붙인다
-        const days = Array.from({ length: 7 }, (_, d) => addDays(start, d))
-          .filter(d => { const k = dowOf(d); return (k >= 1 && k <= 5) || (byDay.get(d)?.length ?? 0) > 0; });
+      {/* 주별로 나누지 않고 발표 있는 날만 이어서(사용자 2026-12-14 "없는 날은 빼자" · "주별로 나누지 말고") — 주말(미국 금요일 장 후 → 한국 토요일 새벽)도 있으면 들어온다 */}
+      {(() => {
+        const days = Array.from({ length: WEEKS * 7 }, (_, d) => addDays(monday, d)).filter(d => (byDay.get(d)?.length ?? 0) > 0);
+        if (!days.length) return <div className="border border-gray-200 rounded-lg bg-white px-2 py-1.5 text-[11px] text-gray-400">{q.isLoading ? "불러오는 중…" : "3주 안에 발표 없음"}</div>;
         return (
-          <div key={start} className="border border-gray-200 rounded-lg overflow-hidden">
-            <div className="px-2 py-1 bg-amber-50 border-b border-amber-100 text-[12px] font-bold text-amber-900">
-              {w === 0 ? (monday > today ? "다음 주" : "이번 주") : w === 1 ? (monday > today ? "다다음 주" : "다음 주") : `${w + (monday > today ? 1 : 0)}주 뒤`} · {start.slice(5).replace("-", "/")} 주
-            </div>
-            <div className={`bg-white grid grid-cols-1 ${MD_COLS[days.length] ?? "md:grid-cols-5"} divide-y md:divide-y-0 md:divide-x divide-gray-100`}>   {/* bg-white — 야간 배경에서 칸이 투명해 글자가 묻히지 않게 */}
+          <div className="border border-gray-200 rounded-lg overflow-hidden">
+            {/* gap-px + 회색 바탕 = 칸 사이 선(줄이 바뀌어도 선이 맞는다) · 칸은 bg-white — 야간 배경에서 글자가 묻히지 않게 */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-px bg-gray-100">
               {days.map(d => {
                 const list = byDay.get(d) ?? [];
                 const isToday = d === today;
                 return (
-                  <div key={d} className={`min-w-0 p-1.5 ${isToday ? "bg-blue-50/60" : d < today ? "opacity-50" : ""}`}>
+                  <div key={d} className={`min-w-0 p-1.5 bg-white ${isToday ? "bg-blue-50/60" : d < today ? "opacity-50" : ""}`}>
                     <div className={`text-[12px] font-bold mb-1 ${isToday ? "text-blue-700" : "text-gray-700"}`}>
                       {d.slice(5).replace("-", "/")} ({DOW[dowOf(d)]}){isToday && " · 오늘"}
                       {list.length > 0 && <span className="ml-1 font-normal text-gray-400">{list.length}</span>}
@@ -195,7 +190,7 @@ export function EarningsCalendarTab({ items, onOpenValuation }: {
             </div>
           </div>
         );
-      })}
+      })()}
       <div className="text-[11px] text-gray-400 px-1 leading-relaxed">
         출처: TradingView(다음 실적 발표일). 회사가 확정 공지하기 전엔 추정일이라 하루쯤 어긋날 수 있다.
         미국 장 후 발표는 한국 다음 날 새벽, 장 전 발표는 한국 같은 날 밤(서머타임 끝나면 1시간 늦게)이다.
