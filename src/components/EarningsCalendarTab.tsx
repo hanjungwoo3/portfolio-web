@@ -40,8 +40,8 @@ export function EarningsCalendarTab({ items }: {
   const [impactOnly, setImpactOnly] = useState(true);   // 🇰🇷 영향 큰 것만 — 기본 켬(사용자 2026-12-14 "영향 큰 것만 디폴트로")
   // 실적·경제지표·만기일 켜고 끄기(사용자 2026-12-14 "옵션/선물 만기일 · CPI 발표일" → 한 타임라인에)
   const [kinds, setKinds] = useState({ earn: true, econ: true, expiry: true });
-  // 월간 달력이 기본(사용자 2026-12-14 "UI를 달력으로 바꾸자" · "월간 달력 형태로") — 목록(세로 타임라인)도 남겨 둔다
-  const [view, setView] = useState<"cal" | "list">(() => { try { return localStorage.getItem("earn_view") === "list" ? "list" : "cal"; } catch { return "cal"; } });
+  // 목록(세로 타임라인)이 기본(사용자 2026-12-14 "실적일정은 목록을 기본으로") — 월간 달력은 전환. 키를 v2 로 바꿔 전에 고른 '달력'도 목록부터
+  const [view, setView] = useState<"cal" | "list">(() => { try { return localStorage.getItem("earn_view_v2") === "cal" ? "cal" : "list"; } catch { return "list"; } });
   const [monthOff, setMonthOff] = useState(0);   // 0 = 이번 달
   const [openDays, setOpenDays] = useState<Set<string>>(new Set());   // "+N개 더" 펼친 날
   const [evPick, setEvPick] = useState<CalendarEvent | null>(null);     // 지표·만기 누르면 뜨는 작은 창(링크·AI, 사용자 2026-12-14 "금리 결정이나 그런건 링크는?")
@@ -163,8 +163,8 @@ export function EarningsCalendarTab({ items }: {
           🇰🇷 영향 큰 것만
         </button>
         <span className="inline-flex rounded border border-gray-300 overflow-hidden text-[12px] font-bold">
-          {([["cal", "📅 달력"], ["list", "☰ 목록"]] as const).map(([k, l]) => (
-            <button key={k} onClick={() => { setView(k); try { localStorage.setItem("earn_view", k); } catch { /* 이번만 */ } }}
+          {([["list", "☰ 목록"], ["cal", "📅 달력"]] as const).map(([k, l]) => (
+            <button key={k} onClick={() => { setView(k); try { localStorage.setItem("earn_view_v2", k); } catch { /* 이번만 */ } }}
                     className={`px-2 py-0.5 border-l first:border-l-0 border-gray-300 ${view === k ? "bg-gray-900 text-white" : "bg-white text-gray-600 hover:bg-gray-100"}`}>{l}</button>
           ))}
         </span>
