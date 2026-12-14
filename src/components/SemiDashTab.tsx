@@ -648,7 +648,7 @@ export function KrFlowGrid({ stocks, sortPct }: { stocks: readonly { code: strin
   const rank = new Map(sortPct ? [...stocks].sort((a, b) => (pctOf(b.code) ?? -1e9) - (pctOf(a.code) ?? -1e9)).map((x, i) => [x.code, i]) : []);
   const kospi = ks?.points.map(p => ({ t: p.t, v: p.c }));
   return (
-    <div className="grid gap-2 lg:grid-cols-2 xl:grid-cols-3">
+    <div className="grid gap-2 lg:grid-cols-2 min-[1400px]:grid-cols-4">   {/* 한 줄 4칸(사용자 2026-12-15) */}
       {stocks.map(s => (
         <KrFlowCell key={s.code} code={s.code} name={s.name} desc={s.desc} order={rank.get(s.code)}
                     price={pOf(s.code)?.price} base={pOf(s.code)?.prevClose || undefined} kospi={kospi} kospiBase={ks?.base} />
@@ -672,7 +672,7 @@ function KrFlowCell({ code, name, desc, order, price, base, kospi, kospiBase }: 
   return (
     <div style={order != null ? { order } : undefined} className="flex flex-col min-w-0">
       {desc && <div className="text-[10.5px] text-gray-400 text-right -mb-1">{desc}</div>}
-      <div className="h-[520px] grid min-h-0">
+      <div className="h-[430px] grid min-h-0">
         <TickPanel code={code} name={name} flow={flow} base={base} inv={inv} invTape={invTape} price={price} kospi={kospi} kospiBase={kospiBase} onTitle={() => openStockInfo(code, name)} />
       </div>
     </div>

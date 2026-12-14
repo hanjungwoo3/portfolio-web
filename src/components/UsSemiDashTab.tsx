@@ -180,9 +180,9 @@ export function UsFlowGrid({ stocks, wide, sortPct }: { stocks: readonly FlowSto
         <span className="inline-flex items-center gap-1"><i className="inline-block w-3 border-t border-dashed border-indigo-400" />세로선 = 정규장 시작·끝</span>
         <span className="inline-flex items-center gap-1"><i className="inline-block w-3 border-t border-dashed border-gray-400" />전일 종가(날마다 가로선)</span>
       </div>
-      <div className={`grid gap-3 lg:grid-cols-2 xl:grid-cols-3`}>   {/* 한 줄 셋 — 마이크론·엔비디아·브로드컴 / 하이닉스 ADR·앤트로픽·AMD(사용자 2026-12-12) */}
+      <div className={`grid gap-3 lg:grid-cols-2 ${wide ? "min-[1400px]:grid-cols-4" : "xl:grid-cols-3"}`}>   {/* 한 줄 셋 — 마이크론·엔비디아·브로드컴 / 하이닉스 ADR·앤트로픽·AMD(사용자 2026-12-12) */}
         {stocks.map((s, i) => (
-          <FlowCell key={s.toss} s={s} kd={kd} chartH={wide ? 380 : undefined} order={rank.get(s.toss)} onPct={sortPct ? onPct : undefined}
+          <FlowCell key={s.toss} s={s} kd={kd} chartH={wide ? 260 : undefined} order={rank.get(s.toss)} onPct={sortPct ? onPct : undefined}
                       shortDays={short.data?.days.flatMap(d => d.rows[s.ticker] ? [{ date: d.date, sv: d.rows[s.ticker][0], tv: d.rows[s.ticker][1] }] : [])}
                       pastName={pastDay ? dayName : undefined} bg={seriesToday[stocks.length]} price48={seriesToday[i]} regEnd={regEnd} t0={vT0} t1={vT1} onZoom={zoom} onPan={pan} onReset={resetView}
                       hold={seohak?.hold.find(h => h.t === s.ticker)} holdDate={seohak?.meta.holdDate}
