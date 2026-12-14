@@ -151,7 +151,11 @@ export function UsSemiDashTab() {
 /** 체결 칸 묶음 — 반도체 수급(미국)과 ETF 구성 '수급보기'가 같이 쓴다(사용자 2026-12-15 "ETF 구성 종목들을 넣어서 보고 싶은데").
  *  종목 수가 달라도 되게 칸마다 자기 훅(FlowCell) — 시간창·확대·마우스 시각은 묶음 전체가 같이 움직인다 */
 export type FlowStock = { ticker: string; toss: string; name: string; desc: string };
-export function UsFlowGrid({ stocks }: { stocks: readonly FlowStock[] }) {
+export function UsFlowGrid({ stocks, wide, sortPct }: { stocks: readonly FlowStock[]; wide?: boolean; sortPct?: boolean }) {
+  // 등락률 정렬(사용자 2026-12-15) — 칸이 자기 % 를 알려 주면 CSS order 로만 자리를 바꾼다(다시 만들지 않아 쌓인 체결·훅 그대로)
+  const [pcts, setPcts] = useState<Record<string, number>>({});
+  const onPct = (code: string, v: number | undefined) => setPcts(m => (v == null || m[code] === v ? m : { ...m, [code]: v }));
+  const rank = new Map(sortPct ? [...stocks].sort((a, b) => (pcts[b.toss] ?? -1e9) - (pcts[a.toss] ?? -1e9)).map((x, i) => [x.toss, i]) : []);
   const short = useQuery({ queryKey: ["us-short-volume"], queryFn: loadShort, staleTime: 3 * 3600_000, retry: 1 });
   const seohak = useSeohak();
   const { seriesToday, vT0, vT1, zoom, pan, resetView, pastDay, dayName, autoLabel, viewS, view, spanLabel, closed, regEnd } = useUsDayView(stocks.map(s => s.toss));
@@ -176,9 +180,9 @@ export function UsFlowGrid({ stocks }: { stocks: readonly FlowStock[] }) {
         <span className="inline-flex items-center gap-1"><i className="inline-block w-3 border-t border-dashed border-indigo-400" />세로선 = 정규장 시작·끝</span>
         <span className="inline-flex items-center gap-1"><i className="inline-block w-3 border-t border-dashed border-gray-400" />전일 종가(날마다 가로선)</span>
       </div>
-      <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">   {/* 한 줄 셋 — 마이크론·엔비디아·브로드컴 / 하이닉스 ADR·앤트로픽·AMD(사용자 2026-12-12) */}
+      <div className={`grid gap-3 lg:grid-cols-2 xl:grid-cols-3`}>   {/* 한 줄 셋 — 마이크론·엔비디아·브로드컴 / 하이닉스 ADR·앤트로픽·AMD(사용자 2026-12-12) */}
         {stocks.map((s, i) => (
-          <FlowCell key={s.toss} s={s} kd={kd}
+          <FlowCell key={s.toss} s={s} kd={kd} chartH={wide ? 380 : undefined} order={rank.get(s.toss)} onPct={sortPct ? onPct : undefined}
                       shortDays={short.data?.days.flatMap(d => d.rows[s.ticker] ? [{ date: d.date, sv: d.rows[s.ticker][0], tv: d.rows[s.ticker][1] }] : [])}
                       pastName={pastDay ? dayName : undefined} bg={seriesToday[stocks.length]} price48={seriesToday[i]} regEnd={regEnd} t0={vT0} t1={vT1} onZoom={zoom} onPan={pan} onReset={resetView}
                       hold={seohak?.hold.find(h => h.t === s.ticker)} holdDate={seohak?.meta.holdDate}
@@ -188,9 +192,9 @@ export function UsFlowGrid({ stocks }: { stocks: readonly FlowStock[] }) {
     </>
   );
 }
-function FlowCell({ s, ...rest }: Omit<React.ComponentProps<typeof StockPanel>, "flow"> & { s: FlowStock }) {
+function FlowCell({ s, order, ...rest }: Omit<React.ComponentProps<typeof StockPanel>, "flow"> & { s: FlowStock; order?: number }) {
   const flow = useUsTickFlow(s.toss);
-  return <StockPanel s={s} flow={flow} {...rest} />;
+  return <div style={order != null ? { order } : undefined}><StockPanel s={s} flow={flow} {...rest} /></div>;
 }
 
 /** 종목 하나 — 해외 종목정보 창 ⚡실시간 자리(사용자 2026-11-27 "이 정보를 기반으로 미국 종목도 종목정보 창"). 반도체 수급(미국) 칸과 같은 그림 */
@@ -217,8 +221,8 @@ export function UsStockLive({ ticker, toss, name, desc }: { ticker: string; toss
   );
 }
 
-function StockPanel({ s, inInfo, flow, kd, pastName, shortDays, hold, holdDate, dayNet, bg, price48, t0, t1, onZoom, onPan, onReset, regEnd }: {
-  regEnd?: number;
+function StockPanel({ onPct, chartH, s, inInfo, flow, kd, pastName, shortDays, hold, holdDate, dayNet, bg, price48, t0, t1, onZoom, onPan, onReset, regEnd }: {
+  regEnd?: number; chartH?: number; onPct?: (code: string, v: number | undefined) => void;
   s: { ticker: string; toss: string; name: string; desc: string }; inInfo?: boolean; flow: UsTickFlow; kd: number; pastName?: string; t0: number; t1: number; onZoom: (f: number, frac: number) => void; onPan: (d: number) => void; onReset: () => void; bg?: { t: number; close: number; base?: number }[]; price48?: { t: number; close: number; base?: number; volume?: number }[];
   shortDays?: { date: string; sv: number; tv: number }[];
   hold?: { amt: number; rank: number; prevRank?: number; prevAmt?: number }; holdDate?: string;
@@ -240,6 +244,7 @@ function StockPanel({ s, inInfo, flow, kd, pastName, shortDays, hold, holdDate, 
   const split = offReg && pxNow && regPx && regPx > 0 && regPct != null && Math.abs(pxNow / regPx - 1) < 0.15
     ? { reg: regPct, ext: (pxNow / regPx - 1) * 100, regPx, ses: usSessionLabel() } : null;
   const pct = split ? comboPct(split.reg, split.ext) : pct0;
+  useEffect(() => { onPct?.(s.toss, pct); }, [onPct, s.toss, pct]);
   const bigMin = bigThreshold(flow.big);   // 그 이상이 5건 넘게 쌓이는 가장 높은 단계(국내와 같은 규칙)
   const bigs = flow.big.filter(b => b.amt >= bigMin).slice(0, 30);
   return (
@@ -284,7 +289,7 @@ function StockPanel({ s, inInfo, flow, kd, pastName, shortDays, hold, holdDate, 
         <div className="sm:flex-1 sm:min-w-0">
           <div className="relative">
             <div className={pastName ? "opacity-45" : undefined}>
-              <FlowChart ms={ms} etDate={flow.etDate} kd={kd} price={price48} bg={bg} base={pxBase} T0={t0} T1={t1} onZoom={onZoom} onPan={onPan} onReset={onReset} regRef={split?.regPx} regEnd={regEnd} live={flow.price} />
+              <FlowChart ms={ms} etDate={flow.etDate} kd={kd} price={price48} bg={bg} base={pxBase} T0={t0} T1={t1} onZoom={onZoom} onPan={onPan} onReset={onReset} regRef={split?.regPx} regEnd={regEnd} live={flow.price} h={chartH} />
             </div>
             {pastName && <span className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 rounded bg-white/90 border border-gray-300 px-1.5 py-0.5 text-[11px] font-bold text-gray-600">{pastName} 거래(미국 날짜) — 오늘 아님</span>}
           </div>
@@ -344,9 +349,10 @@ function useHovT() {
   return t;
 }
 
-function FlowChart({ ms, etDate, kd, price, bg, base, T0, T1, onZoom, onPan, onReset, regRef, regEnd, live }: {
+function FlowChart({ h = 250, ms, etDate, kd, price, bg, base, T0, T1, onZoom, onPan, onReset, regRef, regEnd, live }: {
   ms: { t: string; buyAmt: number; sellAmt: number; close: number; est?: boolean }[]; etDate: string; kd: number;
   price?: { t: number; close: number; base?: number; volume?: number }[]; bg?: { t: number; close: number; base?: number }[]; base?: number;
+  h?: number;   // 그래프 높이(기본 250, ETF 수급보기 380)
   T0: number; T1: number; onZoom: (f: number, frac: number) => void; onPan: (d: number) => void; onReset: () => void; regRef?: number; regEnd?: number; live?: number;   // 정규장 밖 — 최고·최저·현재가 % 를 최근 정규장 종가 대비로(노란 꼬리표 데이·프리·애프터와 같은 기준, 사용자 2026-12-02 "1로")
 }) {
   const BIN = binOf((T1 - T0) / 3600_000);
@@ -403,11 +409,11 @@ function FlowChart({ ms, etDate, kd, price, bg, base, T0, T1, onZoom, onPan, onR
   const pts: { t: number; close: number; base?: number; volume?: number }[] = [...(price ?? [])];
   const lastReal = real[real.length - 1];
   if (lastReal && (!pts.length || lastReal.at > pts[pts.length - 1].t)) pts.push({ t: lastReal.at, close: lastReal.close, base: pts[pts.length - 1]?.base ?? base });
-  if (pts.length < 2) return <div {...boxProps} className="mt-1 h-[250px] rounded-md border border-dashed border-gray-200 flex items-center justify-center text-[11px] text-gray-400">가격을 받는 중…</div>;
+  if (pts.length < 2) return <div {...boxProps} style={{ height: h }} className="mt-1 rounded-md border border-dashed border-gray-200 flex items-center justify-center text-[11px] text-gray-400">가격을 받는 중…</div>;
   const x = (t: number) => ((t - T0) / (T1 - T0)) * (W - PR - 8) + 4;
   const inR = <T extends { t: number }>(a: T[]) => a.filter(p => p.t >= T0 && p.t <= T1);
   const P = inR(pts);
-  if (P.length < 2) return <div {...boxProps} className="mt-1 h-[250px] rounded-md border border-dashed border-gray-200 flex items-center justify-center text-[11px] text-gray-400 cursor-grab select-none">이 구간엔 거래가 없습니다 — 끌어서 옮기거나 두 번 클릭(처음 화면)</div>;
+  if (P.length < 2) return <div {...boxProps} style={{ height: h }} className="mt-1 rounded-md border border-dashed border-gray-200 flex items-center justify-center text-[11px] text-gray-400 cursor-grab select-none">이 구간엔 거래가 없습니다 — 끌어서 옮기거나 두 번 클릭(처음 화면)</div>;
   const prices = P.map(p => p.close);
   // 종목 가격은 날마다 자기 기준가(그 전 정규장 종가) 위 빨강·아래 파랑(사용자 2026-11-21 "나스닥은 선으로만, 종목에 색상") — 봉의 base 가 바뀌는 곳에서 나눈다
   const pGroups: { base: number; from: number; pts: typeof P }[] = [];
@@ -526,7 +532,7 @@ function FlowChart({ ms, etDate, kd, price, bg, base, T0, T1, onZoom, onPan, onR
   const lab = "absolute pointer-events-none text-[10px] tabular-nums px-0.5 rounded bg-white/80 whitespace-nowrap";
   return (
     <div {...boxProps} className="relative mt-1 cursor-grab active:cursor-grabbing select-none touch-pan-y">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[250px]" preserveAspectRatio="none">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: h }} preserveAspectRatio="none">
         {/* 배경 나스닥100(QQQ) — 선만(사용자 2026-11-21 "나스닥은 선으로만") */}
         {B.length > 1 && segs(B, i => by(B[i].close)).map((pp, i) => <polyline key={i} fill="none" stroke="#a78bfa" strokeWidth={1.1} opacity={0.75} points={pp} />)}
         {P.map(p => p.volume ? <rect key={`v${p.t}`} x={x(p.t) - vw / 2} y={H - 14 - (p.volume / vMax) * VH} width={vw} height={(p.volume / vMax) * VH} fill="#94a3b8" opacity={0.35} /> : null)}

@@ -54,6 +54,7 @@ function MiniPriceCard({ price, chart, showTrend = true }:
 
 // 구성종목 중 미국(토스 해외코드 US…/NAS…/NYS…/AMX…) — 수급보기 칸. 티커는 칸 제목·공매도 조회용이라 모르면 이름으로 둔다
 //   (체결·그래프는 토스코드로만 부른다). 비중 = 설명 자리
+const FLOW_KEY = "etf_flow_view_v1";
 const US_TOSS_CODE = /^(US|NAS|NYS|AMX)\d/;
 function usFlowStocks(items?: { stockCode: string; name: string; ratio: number }[], syms?: Map<string, string>): FlowStock[] {
   return (items ?? [])
@@ -86,7 +87,10 @@ export function EtfCompositionDialog({ isOpen, onClose, ticker, etfName, onReque
   // 그래프 비교 팝업 (분봉/주봉 등락률)
   const [graphOpen, setGraphOpen] = useState(false);
   // 수급보기 — 미국 구성종목 체결 흐름(반도체 수급(미국)과 같은 칸, 사용자 2026-12-15)
-  const [flowOpen, setFlowOpen] = useState(false);
+  // 한 번 수급보기로 보면 다음에 열 때도 수급보기(사용자 2026-12-15 "수급보기를 보면 수급보기가 기본으로") — 기기별 기억
+  const [flowOpen, setFlowOpenRaw] = useState(() => { try { return localStorage.getItem(FLOW_KEY) === "1"; } catch { return false; } });
+  const setFlowOpen = (f: (o: boolean) => boolean) => setFlowOpenRaw(o => { const v = f(o); try { localStorage.setItem(FLOW_KEY, v ? "1" : "0"); } catch { /* noop */ } return v; });
+  const [flowSort, setFlowSort] = useState<"pct" | "ratio">("pct");   // 수급보기 칸 순서 — 등락률(기본)·ETF 비중
   const { data: ownComp } = useQuery({
     queryKey: ["etf-compositions", ticker],
     queryFn: () => fetchEtfCompositions(ticker),
@@ -111,7 +115,7 @@ export function EtfCompositionDialog({ isOpen, onClose, ticker, etfName, onReque
   // 모달 닫힐 때 비교 state 도 초기화
   useEffect(() => {
     if (!isOpen) {
-      setSecondEtf(null); setCompareOpen(false); setCompareQuery(""); setFlowOpen(false);
+      setSecondEtf(null); setCompareOpen(false); setCompareQuery("");
     }
   }, [isOpen]);
 
@@ -207,12 +211,12 @@ export function EtfCompositionDialog({ isOpen, onClose, ticker, etfName, onReque
 
   const isCompare = !!secondEtf;
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-stretch sm:items-center
-                    justify-center p-0 sm:p-4 overflow-y-auto"
+    <div className={`fixed inset-0 z-50 bg-black/40 flex items-stretch sm:items-center
+                    justify-center p-0 ${flowOpen ? "sm:p-2" : "sm:p-4"} overflow-y-auto`}
          onClick={onClose}>
       <div className={`bg-white w-full h-full sm:h-auto sm:max-h-[95vh]
                        rounded-none sm:rounded-lg shadow-xl flex flex-col my-auto
-                       ${isCompare || (flowOpen && usHoldings.length > 0) ? "max-w-7xl" : "max-w-3xl"}`}
+                       ${flowOpen && usHoldings.length > 0 && !isCompare ? "max-w-none sm:h-[97vh] sm:max-h-[97vh]" : isCompare ? "max-w-7xl" : "max-w-3xl"}`}
            onClick={e => e.stopPropagation()}>
         {/* 상단 thin 바 — 비교하기 버튼 + 검색 + 닫기 */}
         <header className="px-4 py-2 border-b bg-gray-50 flex items-center gap-2 flex-wrap">
@@ -247,13 +251,13 @@ export function EtfCompositionDialog({ isOpen, onClose, ticker, etfName, onReque
             </button>
           )}
           {!isCompare && usHoldings.length > 0 && (
-            <button onClick={() => setFlowOpen(o => !o)}
-                    title="미국 구성종목의 실시간 체결(매수·매도) 흐름 — 반도체 수급(미국)과 같은 그림"
-                    className={`inline-flex items-center gap-1 px-2 py-1 border rounded text-[11px] font-bold
-                                ${flowOpen ? "border-emerald-600 bg-emerald-600 text-white"
-                                           : "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"}`}>
-              ⚡ 수급보기{flowOpen ? " ✕" : ""}
-            </button>
+            // 카드보기 | 수급보기 둘 중 하나(사용자 2026-12-15 "수급보기X 는 카드보기 ?")
+            <span className="inline-flex rounded border border-emerald-300 overflow-hidden text-[11px] font-bold">
+              {([[false, "🗂️ 카드보기", "구성종목 카드·파이"], [true, "⚡ 수급보기", "미국 구성종목의 실시간 체결(매수·매도) 흐름 — 반도체 수급(미국)과 같은 그림"]] as const).map(([v, l, t]) => (
+                <button key={l} type="button" onClick={() => setFlowOpen(() => v)} title={t}
+                        className={`px-2 py-1 ${flowOpen === v ? "bg-emerald-600 text-white" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"}`}>{l}</button>
+              ))}
+            </span>
           )}
           {isCompare && secondEtf && (
             <button onClick={() => setGraphOpen(true)}
@@ -388,7 +392,14 @@ export function EtfCompositionDialog({ isOpen, onClose, ticker, etfName, onReque
               체결은 <b>이 화면을 켠 동안만</b> 쌓입니다(꺼져 있던 시간은 1분봉으로 최근 2시간만 메움).
               {usHoldings.length < (ownComp?.items.length ?? 0) && " 국내·일본 등 미국 밖 종목은 빠집니다."}
             </div>
-            <UsFlowGrid stocks={usHoldings} />
+            <div className="flex items-center gap-1 text-[11px]">
+              <span className="text-gray-400 mr-0.5">정렬</span>
+              {([["pct", "등락률"], ["ratio", "ETF 비중"]] as const).map(([k, l]) => (
+                <button key={k} type="button" onClick={() => setFlowSort(k)}
+                        className={`px-1.5 py-0.5 rounded font-bold ${flowSort === k ? "bg-indigo-600 text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-100"}`}>{l}</button>
+              ))}
+            </div>
+            <UsFlowGrid stocks={usHoldings} wide sortPct={flowSort === "pct"} />
           </div>
         ) : (
           <div className="flex-1 overflow-y-auto">
