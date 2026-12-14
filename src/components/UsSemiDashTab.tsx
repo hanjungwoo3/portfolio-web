@@ -127,10 +127,6 @@ export function useUsDayView(stockCodes: string[]) {
 }
 
 export function UsSemiDashTab() {
-  const flows = [useUsTickFlow(STOCKS[0].toss), useUsTickFlow(STOCKS[1].toss), useUsTickFlow(STOCKS[2].toss), useUsTickFlow(STOCKS[3].toss), useUsTickFlow(STOCKS[4].toss), useUsTickFlow(STOCKS[5].toss)];   // 칸 수 고정(훅 순서) — 종목을 늘리면 여기도
-  const short = useQuery({ queryKey: ["us-short-volume"], queryFn: loadShort, staleTime: 3 * 3600_000, retry: 1 });
-  const seohak = useSeohak();
-  const { seriesToday, vT0, vT1, zoom, pan, resetView, pastDay, dayName, autoLabel, viewS, view, spanLabel, closed, regEnd } = useUsDayView(STOCKS.map(s => s.toss));
   const kd = etNow().kstDiff;
   return (
     <div className="space-y-1.5 p-1">
@@ -143,6 +139,25 @@ export function UsSemiDashTab() {
         <SemiChipRow krInstead />
         <UsSemiMoreCards />
       </div>
+      <UsFlowGrid stocks={STOCKS} />
+      <div className="text-[10.5px] text-gray-400 leading-snug">
+        출처: 토스(체결, 5초마다 최근 100건 — 이 화면을 켠 동안만 쌓입니다. 체결이 아주 많은 종목은 그 사이 일부만 받는 표본이라 금액은 실제보다 작고, 비율(체결강도)로 보는 게 맞습니다. 꺼져 있던 시간은 비어 있습니다), FINRA Reg SHO(일별 공매도 거래량, 다음 날 아침 반영),
+        예탁결제원 세이브로(서학개미 보관 금액, 직전 영업일). 금액은 토스 원화 환산. 매수·매도 추천이 아니라 지금 상태입니다.
+      </div>
+    </div>
+  );
+}
+
+/** 체결 칸 묶음 — 반도체 수급(미국)과 ETF 구성 '수급보기'가 같이 쓴다(사용자 2026-12-15 "ETF 구성 종목들을 넣어서 보고 싶은데").
+ *  종목 수가 달라도 되게 칸마다 자기 훅(FlowCell) — 시간창·확대·마우스 시각은 묶음 전체가 같이 움직인다 */
+export type FlowStock = { ticker: string; toss: string; name: string; desc: string };
+export function UsFlowGrid({ stocks }: { stocks: readonly FlowStock[] }) {
+  const short = useQuery({ queryKey: ["us-short-volume"], queryFn: loadShort, staleTime: 3 * 3600_000, retry: 1 });
+  const seohak = useSeohak();
+  const { seriesToday, vT0, vT1, zoom, pan, resetView, pastDay, dayName, autoLabel, viewS, view, spanLabel, closed, regEnd } = useUsDayView(stocks.map(s => s.toss));
+  const kd = etNow().kstDiff;
+  return (
+    <>
       <div className="flex items-center gap-2 text-[11px] text-gray-500">
         <b className="text-gray-700">그래프 {viewS ? `${spanLabel}${view.end ? ` · ${kstLabel(vT1, true)}까지` : " · 지금까지"}` : autoLabel}</b>
         {pastDay ? <span className="text-amber-600">오늘 미국 거래 없음(휴장·주말) — 지난 거래일 {dayName} 그래프를 흐리게 보여 줍니다</span>
@@ -162,20 +177,20 @@ export function UsSemiDashTab() {
         <span className="inline-flex items-center gap-1"><i className="inline-block w-3 border-t border-dashed border-gray-400" />전일 종가(날마다 가로선)</span>
       </div>
       <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">   {/* 한 줄 셋 — 마이크론·엔비디아·브로드컴 / 하이닉스 ADR·앤트로픽·AMD(사용자 2026-12-12) */}
-        {STOCKS.map((s, i) => (
-          <StockPanel key={s.ticker} s={s} flow={flows[i]} kd={kd}
+        {stocks.map((s, i) => (
+          <FlowCell key={s.toss} s={s} kd={kd}
                       shortDays={short.data?.days.flatMap(d => d.rows[s.ticker] ? [{ date: d.date, sv: d.rows[s.ticker][0], tv: d.rows[s.ticker][1] }] : [])}
-                      pastName={pastDay ? dayName : undefined} bg={seriesToday[STOCKS.length]} price48={seriesToday[i]} regEnd={regEnd} t0={vT0} t1={vT1} onZoom={zoom} onPan={pan} onReset={resetView}
+                      pastName={pastDay ? dayName : undefined} bg={seriesToday[stocks.length]} price48={seriesToday[i]} regEnd={regEnd} t0={vT0} t1={vT1} onZoom={zoom} onPan={pan} onReset={resetView}
                       hold={seohak?.hold.find(h => h.t === s.ticker)} holdDate={seohak?.meta.holdDate}
                       dayNet={seohak?.day.net.find(h => h.t === s.ticker)?.net ?? seohak?.day.sell.find(h => h.t === s.ticker)?.net} />
         ))}
       </div>
-      <div className="text-[10.5px] text-gray-400 leading-snug">
-        출처: 토스(체결, 5초마다 최근 100건 — 이 화면을 켠 동안만 쌓입니다. 체결이 아주 많은 종목은 그 사이 일부만 받는 표본이라 금액은 실제보다 작고, 비율(체결강도)로 보는 게 맞습니다. 꺼져 있던 시간은 비어 있습니다), FINRA Reg SHO(일별 공매도 거래량, 다음 날 아침 반영),
-        예탁결제원 세이브로(서학개미 보관 금액, 직전 영업일). 금액은 토스 원화 환산. 매수·매도 추천이 아니라 지금 상태입니다.
-      </div>
-    </div>
+    </>
   );
+}
+function FlowCell({ s, ...rest }: Omit<React.ComponentProps<typeof StockPanel>, "flow"> & { s: FlowStock }) {
+  const flow = useUsTickFlow(s.toss);
+  return <StockPanel s={s} flow={flow} {...rest} />;
 }
 
 /** 종목 하나 — 해외 종목정보 창 ⚡실시간 자리(사용자 2026-11-27 "이 정보를 기반으로 미국 종목도 종목정보 창"). 반도체 수급(미국) 칸과 같은 그림 */
