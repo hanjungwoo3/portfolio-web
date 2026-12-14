@@ -637,6 +637,48 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
 }
 
 // VI 발동(오늘, 한국투자) — 있을 때만 한 줄(사용자 2026-11-02). 1분마다
+/** 국내 체결 칸 묶음 — ETF 구성 '수급보기'(사용자 2026-12-15 "국내, 일본 다 되도록"). 반도체 수급 탭의 체결 칸(TickPanel)을 종목 수 자유로:
+ *  칸마다 자기 훅(KrFlowCell). 프로그램·선물·호가 같은 무거운 칸은 빼고 체결·큰 체결·외국인/기관 잠정치·배경 코스피만 */
+export function KrFlowGrid({ stocks, sortPct }: { stocks: readonly { code: string; name: string; desc?: string }[]; sortPct?: boolean }) {
+  const codes = stocks.map(s => s.code);
+  const { data: px } = useQuery({ queryKey: ["kr-flow-grid-px", codes.join(",")], queryFn: () => fetchTossPrices(codes), refetchInterval: 5_000, staleTime: 3_000 });
+  const { data: ks } = useQuery({ queryKey: ["daum-index-today", "KOSPI"], queryFn: () => fetchDaumIndexToday("KOSPI"), refetchInterval: FLOW_MS, staleTime: 30_000 });
+  const pOf = (c: string) => px?.find(p => p.ticker === c);
+  const pctOf = (c: string) => { const p = pOf(c); return p && p.prevClose > 0 ? (p.price / p.prevClose - 1) * 100 : undefined; };
+  const rank = new Map(sortPct ? [...stocks].sort((a, b) => (pctOf(b.code) ?? -1e9) - (pctOf(a.code) ?? -1e9)).map((x, i) => [x.code, i]) : []);
+  const kospi = ks?.points.map(p => ({ t: p.t, v: p.c }));
+  return (
+    <div className="grid gap-2 lg:grid-cols-2 xl:grid-cols-3">
+      {stocks.map(s => (
+        <KrFlowCell key={s.code} code={s.code} name={s.name} desc={s.desc} order={rank.get(s.code)}
+                    price={pOf(s.code)?.price} base={pOf(s.code)?.prevClose || undefined} kospi={kospi} kospiBase={ks?.base} />
+      ))}
+    </div>
+  );
+}
+function KrFlowCell({ code, name, desc, order, price, base, kospi, kospiBase }: { code: string; name: string; desc?: string; order?: number; price?: number; base?: number; kospi?: { t: string; v: number }[]; kospiBase?: number }) {
+  const flow = useTickFlow(code);
+  const { data: rows, dataUpdatedAt } = useQuery({
+    queryKey: ["semi-today-inv", code], queryFn: async () => {   // 반도체 수급 탭과 같은 키·같은 기록(lib/invTape)
+      const rows = await fetchInvestorHistory(code, 2);
+      const r = rows[0], p = r?.종가;
+      if (r && r.date === kstDate() && p) recordInv(code, (r.외국인 * p) / 1e8, (r.기관 * p) / 1e8);
+      return rows;
+    },
+    refetchInterval: 60_000, staleTime: 30_000, retry: 1,
+  });
+  const invTape = useMemo(() => readInvTape(code), [code, dataUpdatedAt]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const r = rows?.[0], inv = r && r.date === kstDate() ? r : undefined;
+  return (
+    <div style={order != null ? { order } : undefined} className="flex flex-col min-w-0">
+      {desc && <div className="text-[10.5px] text-gray-400 text-right -mb-1">{desc}</div>}
+      <div className="h-[520px] grid min-h-0">
+        <TickPanel code={code} name={name} flow={flow} base={base} inv={inv} invTape={invTape} price={price} kospi={kospi} kospiBase={kospiBase} onTitle={() => openStockInfo(code, name)} />
+      </div>
+    </div>
+  );
+}
+
 function KisViStrip({ code }: { code: string }) {
   const q = useQuery({ queryKey: ["kis-vi", code], queryFn: () => fetchKisViToday(code), refetchInterval: 60_000, staleTime: 30_000, retry: 1 });
   const ev = q.data ?? [];

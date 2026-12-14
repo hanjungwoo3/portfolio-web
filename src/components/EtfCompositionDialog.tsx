@@ -19,6 +19,7 @@ import { useEscClose } from "../lib/useEscClose";
 import type { Price } from "../types";
 import { usePctView, pickPct, PCT_VIEW_LABEL } from "../lib/avgMarket";
 import { UsFlowGrid, type FlowStock } from "./UsSemiDashTab";
+import { KrFlowGrid } from "./SemiDashTab";
 
 // 현재가·일간% (+선택적 추세 스파크라인) 미니 카드 — 검색 드롭다운·비교표 공용
 function MiniPriceCard({ price, chart, showTrend = true }:
@@ -106,6 +107,14 @@ export function EtfCompositionDialog({ isOpen, onClose, ticker, etfName, onReque
     staleTime: Infinity,
   });
   const usHoldings = usFlowStocks(ownComp?.items, usSyms);
+  // 국내 구성종목(사용자 2026-12-15 "국내, 일본 다 되도록") — 6자리(영숫자) 코드, 반도체 수급 탭 체결 칸과 같은 그림
+  const krHoldings = (ownComp?.items ?? []).flatMap(it => {
+    const c = (it.stockCode ?? "").replace(/^A/, "");
+    return /^[\dA-Za-z]{6}$/.test(c) ? [{ code: c, name: it.name, desc: `ETF 비중 ${it.ratio.toFixed(1)}%` }] : [];
+  });
+  // 일본 등 — 토스가 코드를 안 주는 해외 종목. 체결(틱) 자료를 주는 곳이 없어 수급보기에서 뺀다
+  const otherHoldings = (ownComp?.items ?? []).filter(it => !(it.stockCode ?? "").trim() && looksLikeForeignName(it.name));
+  const hasFlow = usHoldings.length + krHoldings.length > 0;
 
   // ESC — 공용 훅을 쓴다. 자체 리스너를 달면 **겹쳐 뜬 모달이 한 번에 다 닫힌다**
   //   (이 팝업 위에 기업가치를 열고 ESC 를 누르면 둘 다 닫혔다).
@@ -216,7 +225,7 @@ export function EtfCompositionDialog({ isOpen, onClose, ticker, etfName, onReque
          onClick={onClose}>
       <div className={`bg-white w-full h-full sm:h-auto sm:max-h-[95vh]
                        rounded-none sm:rounded-lg shadow-xl flex flex-col my-auto
-                       ${flowOpen && usHoldings.length > 0 && !isCompare ? "max-w-none sm:h-[97vh] sm:max-h-[97vh]" : isCompare ? "max-w-7xl" : "max-w-3xl"}`}
+                       ${flowOpen && hasFlow && !isCompare ? "max-w-none sm:h-[97vh] sm:max-h-[97vh]" : isCompare ? "max-w-7xl" : "max-w-3xl"}`}
            onClick={e => e.stopPropagation()}>
         {/* 상단 thin 바 — 비교하기 버튼 + 검색 + 닫기 */}
         <header className="px-4 py-2 border-b bg-gray-50 flex items-center gap-2 flex-wrap">
@@ -250,7 +259,7 @@ export function EtfCompositionDialog({ isOpen, onClose, ticker, etfName, onReque
               ✕ 비교 종료
             </button>
           )}
-          {!isCompare && usHoldings.length > 0 && (
+          {!isCompare && hasFlow && (
             // 지금 아닌 쪽 단추 하나만(사용자 2026-12-15 "카드보기에는 수급보기만 수급보기에는 카드보기만")
             <button type="button" onClick={() => setFlowOpen(o => !o)}
                     title={flowOpen ? "구성종목 카드·파이로" : "미국 구성종목의 실시간 체결(매수·매도) 흐름 — 반도체 수급(미국)과 같은 그림"}
@@ -384,12 +393,12 @@ export function EtfCompositionDialog({ isOpen, onClose, ticker, etfName, onReque
                           tickerB={secondEtf.ticker} nameB={secondEtf.name}
                           onRequestSearch={onRequestSearch} />
           </div>
-        ) : flowOpen && usHoldings.length > 0 ? (
+        ) : flowOpen && hasFlow ? (
           <div className="flex-1 overflow-y-auto p-2 space-y-1.5 text-[12px]">
             <div className="text-[11.5px] text-gray-600 leading-snug">
-              <b>{etfName}</b>의 미국 구성종목 {usHoldings.length}개 — 체결이 <b>매수 쪽(빨강)</b>으로 붙나 <b>매도 쪽(파랑)</b>으로 붙나를 봅니다.
-              체결은 <b>이 화면을 켠 동안만</b> 쌓입니다(꺼져 있던 시간은 1분봉으로 최근 2시간만 메움).
-              {usHoldings.length < (ownComp?.items.length ?? 0) && " 국내·일본 등 미국 밖 종목은 빠집니다."}
+              <b>{etfName}</b> 구성종목 — 체결이 <b>매수 쪽(빨강)</b>으로 붙나 <b>매도 쪽(파랑)</b>으로 붙나를 봅니다.
+              체결은 <b>이 화면을 켠 동안만</b> 쌓입니다(꺼져 있던 시간은 1분봉으로 메움).
+              {otherHoldings.length > 0 && <span className="text-amber-700"> 일본 등 {otherHoldings.length}종목({otherHoldings.slice(0, 3).map(it => it.name).join("·")}{otherHoldings.length > 3 ? " 외" : ""})은 체결 자료를 주는 곳이 없어 빠집니다.</span>}
             </div>
             <div className="flex items-center gap-1 text-[11px]">
               <span className="text-gray-400 mr-0.5">정렬</span>
@@ -398,7 +407,14 @@ export function EtfCompositionDialog({ isOpen, onClose, ticker, etfName, onReque
                         className={`px-1.5 py-0.5 rounded font-bold ${flowSort === k ? "bg-indigo-600 text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-100"}`}>{l}</button>
               ))}
             </div>
-            <UsFlowGrid stocks={usHoldings} wide sortPct={flowSort === "pct"} />
+            {krHoldings.length > 0 && <>
+              {usHoldings.length > 0 && <div className="pt-1 text-[12.5px] font-bold text-gray-700">🇰🇷 국내 {krHoldings.length}종목</div>}
+              <KrFlowGrid stocks={krHoldings} sortPct={flowSort === "pct"} />
+            </>}
+            {usHoldings.length > 0 && <>
+              {krHoldings.length > 0 && <div className="pt-2 text-[12.5px] font-bold text-gray-700">🇺🇸 미국 {usHoldings.length}종목</div>}
+              <UsFlowGrid stocks={usHoldings} wide sortPct={flowSort === "pct"} />
+            </>}
           </div>
         ) : (
           <div className="flex-1 overflow-y-auto">
