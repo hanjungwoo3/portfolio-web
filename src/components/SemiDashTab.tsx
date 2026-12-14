@@ -647,16 +647,20 @@ export function KrFlowGrid({ stocks, sortPct }: { stocks: readonly { code: strin
   const pctOf = (c: string) => { const p = pOf(c); return p && p.prevClose > 0 ? (p.price / p.prevClose - 1) * 100 : undefined; };
   const rank = new Map(sortPct ? [...stocks].sort((a, b) => (pctOf(b.code) ?? -1e9) - (pctOf(a.code) ?? -1e9)).map((x, i) => [x.code, i]) : []);
   const kospi = ks?.points.map(p => ({ t: p.t, v: p.c }));
+  // 확대·축소·마우스 시각을 모든 칸이 같이(반도체 수급 탭 두 칸과 같은 TickLink, 사용자 2026-12-15 "스크롤이 각각 되는데? 한번에")
+  const [vis, setVis] = useState<number | null>(null);
+  const [hovT, setHovT] = useState<string | null>(null);
+  const link: TickLink = { vis, setVis, hovT, setHovT };
   return (
     <div className="grid gap-2 lg:grid-cols-2 min-[1400px]:grid-cols-4">   {/* 한 줄 4칸(사용자 2026-12-15) */}
       {stocks.map(s => (
         <KrFlowCell key={s.code} code={s.code} name={s.name} desc={s.desc} order={rank.get(s.code)}
-                    price={pOf(s.code)?.price} base={pOf(s.code)?.prevClose || undefined} kospi={kospi} kospiBase={ks?.base} />
+                    price={pOf(s.code)?.price} base={pOf(s.code)?.prevClose || undefined} kospi={kospi} kospiBase={ks?.base} link={link} />
       ))}
     </div>
   );
 }
-function KrFlowCell({ code, name, desc, order, price, base, kospi, kospiBase }: { code: string; name: string; desc?: string; order?: number; price?: number; base?: number; kospi?: { t: string; v: number }[]; kospiBase?: number }) {
+function KrFlowCell({ code, name, desc, order, price, base, kospi, kospiBase, link }: { code: string; name: string; desc?: string; order?: number; price?: number; base?: number; kospi?: { t: string; v: number }[]; kospiBase?: number; link: TickLink }) {
   const flow = useTickFlow(code);
   const { data: rows, dataUpdatedAt } = useQuery({
     queryKey: ["semi-today-inv", code], queryFn: async () => {   // 반도체 수급 탭과 같은 키·같은 기록(lib/invTape)
@@ -673,7 +677,7 @@ function KrFlowCell({ code, name, desc, order, price, base, kospi, kospiBase }: 
     <div style={order != null ? { order } : undefined} className="flex flex-col min-w-0">
       {desc && <div className="text-[10.5px] text-gray-400 text-right -mb-1">{desc}</div>}
       <div className="h-[430px] grid min-h-0">
-        <TickPanel code={code} name={name} flow={flow} base={base} inv={inv} invTape={invTape} price={price} kospi={kospi} kospiBase={kospiBase} onTitle={() => openStockInfo(code, name)} />
+        <TickPanel bigName link={link} code={code} name={name} flow={flow} base={base} inv={inv} invTape={invTape} price={price} kospi={kospi} kospiBase={kospiBase} onTitle={() => openStockInfo(code, name)} />
       </div>
     </div>
   );
@@ -837,7 +841,7 @@ export function UsSemiMoreCards() {
 
 // 그래프의 주식선물 초록 점선 — 외국인 누적 선으로 바꿨다(사용자 2026-12-07)
 const SHOW_FUT_LINE: boolean = false;
-function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, invTape, price, link, kospi, kospiBase, code, short }: { invTape?: InvPt[]; short?: { date: string; ratio: number }[]; code?: string; name: string; flow: TickFlow; day?: DayStrength; onTitle?: () => void; base?: number; prog?: ProgPt[]; inv?: Investor; price?: number; link?: TickLink; kospi?: { t: string; v: number }[]; kospiBase?: number }) {   // kospi = 배경 코스피 1분   // inv = 오늘 투자자 잠정치(토스)   // prog = 오늘 프로그램 누적(억원, 한투)   // base = 어제 종가(가격 글자 옆 등락률)
+function TickPanel({ bigName, name, flow, day, onTitle, base: baseProp, prog, inv, invTape, price, link, kospi, kospiBase, code, short }: { bigName?: boolean; invTape?: InvPt[]; short?: { date: string; ratio: number }[]; code?: string; name: string; flow: TickFlow; day?: DayStrength; onTitle?: () => void; base?: number; prog?: ProgPt[]; inv?: Investor; price?: number; link?: TickLink; kospi?: { t: string; v: number }[]; kospiBase?: number }) {   // kospi = 배경 코스피 1분   // inv = 오늘 투자자 잠정치(토스)   // prog = 오늘 프로그램 누적(억원, 한투)   // base = 어제 종가(가격 글자 옆 등락률)
   // 지난 거래일을 보여 줄 땐(주말·장 전) 그날의 전일 종가가 기준(사용자 2026-11-21) — 아니면 어제 종가
   const base = flow.prevDay && flow.prevBase ? flow.prevBase : baseProp;
   // 최근 1시간만 한 화면 폭에, 그 전은 왼쪽으로 스크롤(사용자 2026-11-04 "1시간으로, 지난 건 스크롤로") — 오늘 켠 뒤 전부 그린다
@@ -1070,15 +1074,15 @@ function TickPanel({ name, flow, day, onTitle, base: baseProp, prog, inv, invTap
     <div className="pg-card rounded-lg border border-gray-200 bg-white p-2 flex flex-col min-h-0 min-w-0 overflow-hidden">
       <div className="flex flex-wrap items-baseline gap-x-2">
         {onTitle
-          ? <button onClick={onTitle} title="크게 보기(팝업)" className="font-bold text-gray-800 hover:text-blue-700 hover:underline">{name} 실시간 체결 ⤢</button>
-          : <span className="font-bold text-gray-800">{name} 실시간 체결</span>}
+          ? <button onClick={onTitle} title="크게 보기(팝업)" className={`font-bold text-gray-800 hover:text-blue-700 hover:underline ${bigName ? "text-[16px]" : ""}`}>{name}{bigName ? "" : " 실시간 체결 ⤢"}</button>
+          : <span className={`font-bold text-gray-800 ${bigName ? "text-[16px]" : ""}`}>{name}{bigName ? "" : " 실시간 체결"}</span>}
         {krSplit && nowPx && (
           <span className="self-center inline-flex items-center gap-1.5 text-[11px] whitespace-nowrap tabular-nums">
             <b className="text-gray-800 text-[13px]">{Math.round(nowPx).toLocaleString()}</b>
             {sumPct != null && <b className={`text-[13px] ${up(sumPct)}`} title="어제 종가 대비(정규 + 애프터)">{sumPct >= 0 ? "+" : ""}{sumPct.toFixed(2)}%</b>}
             <span className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-yellow-400/60 bg-yellow-50 leading-tight"
                   title="정규 = 15:30 정규장 종가·등락 · 애프터 = 정규장 종가 뒤 움직임(NXT)">
-              <span className="text-gray-500">정규 마감</span>
+              <span className="text-gray-500">마감</span>
               <span className="text-gray-800">{Math.round(krSplit.regPx).toLocaleString()}</span>
               <b className={up(krSplit.reg)}>{krSplit.reg >= 0 ? "+" : ""}{krSplit.reg.toFixed(2)}%</b>
               <AftBadge ext={krSplit.ext} />

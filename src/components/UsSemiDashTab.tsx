@@ -249,7 +249,7 @@ function StockPanel({ onPct, chartH, s, inInfo, flow, kd, pastName, shortDays, h
   const bigs = flow.big.filter(b => b.amt >= bigMin).slice(0, 30);
   return (
     <div className="relative rounded-xl border border-gray-300 bg-white pg-box p-3 pt-4 mt-1.5">
-      <span className="pg-title absolute -top-3 left-3 px-2 py-0.5 rounded-md border border-gray-300 bg-gray-50 text-sm font-bold text-gray-700">
+      <span className={`pg-title absolute -top-3 left-3 px-2 py-0.5 rounded-md border border-gray-300 bg-gray-50 font-bold text-gray-700 ${chartH ? "text-[16px]" : "text-sm"}`}>
         <button type="button" className="hover:underline" onClick={() => (inInfo ? openExternal(`https://www.tossinvest.com/stocks/${s.toss}`) : openForeignStockInfo(s.ticker, s.name, s.toss))} title={inInfo ? "토스에서 보기" : "종목정보(요약·실적·일봉)"}>{s.name} <span className="text-gray-400 font-normal">{s.ticker}</span></button>
         {/* 서학개미 — 종목명 옆 한 줄(사용자 2026-11-21 "이건 종목명 옆으로") */}
         <span className="ml-2 text-[10.5px] font-normal text-gray-600" title={`예탁결제원 세이브로 — 보관 ${holdDate ?? ""} 기준, 하루 순매수는 직전 결제일`}>
@@ -264,7 +264,7 @@ function StockPanel({ onPct, chartH, s, inInfo, flow, kd, pastName, shortDays, h
         {split && (
           <span className="self-center inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-yellow-400/60 bg-yellow-50 text-[11px] leading-tight whitespace-nowrap"
                 title={`큰 % = 전날 정규장 종가 대비(정규 + ${split.ses}) · 정규 = 최근 정규장 등락 · ${split.ses} = 정규장 종가 뒤 움직임`}>
-            <span className="text-gray-500">정규 마감</span>
+            <span className="text-gray-500">마감</span>
             <span className="text-gray-800 tabular-nums">${split.regPx.toFixed(2)}</span>
             <b className={`tabular-nums ${tone(split.reg)}`}>{split.reg >= 0 ? "+" : ""}{split.reg.toFixed(2)}%</b>
             <span className={`px-1 rounded text-white font-bold tabular-nums ${split.ext > 0 ? "bg-rose-500" : split.ext < 0 ? "bg-blue-500" : "bg-gray-400"}`}>{split.ses} {split.ext >= 0 ? "+" : ""}{split.ext.toFixed(2)}%</span>
