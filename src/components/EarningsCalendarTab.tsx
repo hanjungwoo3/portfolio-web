@@ -1,6 +1,6 @@
 // 실적 일정 탭 — 이번 주부터 12주, 발표 있는 날만 세로 타임라인. 날짜·시각은 전부 한국 시간.
 //   데이터·한국 시간 변환 규칙은 lib/earnings. 내 관심종목은 노란 배경 + ★ 로 맨 위.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchEarningsCalendar, krImpactOf, type EarningsEvent } from "../lib/earnings";
 import { fetchDartDayPreferServer } from "../lib/dartDisclosures";
@@ -45,6 +45,13 @@ export function EarningsCalendarTab({ items }: {
   const [monthOff, setMonthOff] = useState(0);   // 0 = 이번 달
   const [openDays, setOpenDays] = useState<Set<string>>(new Set());   // "+N개 더" 펼친 날
   const [evPick, setEvPick] = useState<CalendarEvent | null>(null);     // 지표·만기 누르면 뜨는 작은 창(링크·AI, 사용자 2026-12-14 "금리 결정이나 그런건 링크는?")
+  // Esc 로 닫기(사용자 2026-12-14 "esc 로 창 안 닫혀") — 캡처 단계에서 받아 뒤쪽 창(종목정보 등)까지 같이 닫히지 않게
+  useEffect(() => {
+    if (!evPick) return;
+    const h = (ev: KeyboardEvent) => { if (ev.key === "Escape") { ev.stopPropagation(); setEvPick(null); } };
+    window.addEventListener("keydown", h, true);
+    return () => window.removeEventListener("keydown", h, true);
+  }, [evPick]);
   const today = kstToday();
   // 이번 주 월요일(한국). 토·일엔 지난 주가 다 끝났으니 다음 주 월요일부터
   const dow = dowOf(today);
@@ -244,6 +251,21 @@ export function EarningsCalendarTab({ items }: {
                                     className={`truncate cursor-pointer hover:brightness-95 rounded px-1 text-[12px] leading-[18px]
                                                 ${m.kind === "holiday" ? "bg-gray-200 text-gray-700 font-bold" : m.grade === "최상" ? "bg-indigo-600 text-white font-bold" : m.grade === "상" ? "bg-amber-100 text-amber-900 font-bold" : "bg-gray-100 text-gray-600"}`}>
                                   {it.sun && <span className="mr-0.5 text-red-500">일</span>}{m.kind === "econ" ? "📊" : m.kind === "holiday" ? "🏖️" : "⏳"}{flag[m.country]} {m.kstTime && m.kind !== "holiday" ? `${m.kstTime} ` : ""}{m.title.replace(/^\d+월 /, "").replace(/^(국내|미국) 증시 휴장 — /, "$1 휴장 ")}
+                                  {/* 발표 값을 달력에 바로(사용자 2026-12-14 "발표 금리나 물가는 그냥 달력에 표시하자") — 첫 항목, 발표 전엔 예상(흐리게) */}
+                                  {(() => {
+                                    const r = m.table?.[0];
+                                    if (!r || (r.a == null && r.f == null)) return null;
+                                    const v = r.a ?? r.f!;
+                                    const diff = r.a != null && r.f != null ? r.a - r.f : null;
+                                    const lbl = r.label === "값" ? "" : `${r.label} `;
+                                    return (
+                                      <span className={`block truncate text-[11.5px] ${r.a != null ? "font-extrabold" : "font-normal opacity-80"}`}>
+                                        {r.a == null && "예상 "}{lbl}{fmtEconVal(v, r.unit, r.signed, r.unitName)}
+                                        {diff != null && Math.abs(diff) >= 1e-9 && <span className={`ml-1 px-0.5 rounded bg-white ${diff > 0 ? "text-red-600" : "text-blue-600"}`}>{diff > 0 ? "▲상회" : "▼하회"}</span>}
+                                        {diff != null && Math.abs(diff) < 1e-9 && <span className="ml-1 opacity-80">부합</span>}
+                                      </span>
+                                    );
+                                  })()}
                                 </li>
                               );
                             }
