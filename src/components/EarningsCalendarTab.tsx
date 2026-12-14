@@ -269,7 +269,8 @@ export function EarningsCalendarTab({ items }: {
                                 </li>
                               );
                             }
-                            const e = it.e, impact = e.country === "US" ? krImpactOf(e) : null, my = mine.has(e.code);   // 국내 종목은 강조 안 함(사용자 2026-12-14 "국내 종목 강조 제거") — 미국 대장주만 빨강
+                            const e = it.e, impact = e.country === "US" ? krImpactOf(e) : null, my = e.country === "US" && mine.has(e.code);
+                            // 국내 종목은 강조 안 함(사용자 2026-12-14 "국내 종목 강조 제거" — 노란 바탕·★ = 관심종목 표시였다) — 미국만 빨강·노랑
                             return (
                               <li key={`e:${e.country}:${e.code}`} title={`${e.name} (${e.code}) · ${timeLabel(e) || "시각 미정"}${impact ? `\n한국 영향: ${impact}` : ""}`}
                                   className={`flex items-center gap-0.5 rounded px-0.5 text-[12px] leading-[18px] ${my ? "bg-yellow-100" : ""} ${impact ? "font-bold text-rose-700" : "text-gray-700"}`}>
@@ -353,7 +354,7 @@ export function EarningsCalendarTab({ items }: {
                   );
                 }
                 const e = row.e;
-                const my = mine.has(e.code);
+                const my = e.country === "US" && mine.has(e.code);   // 국내 관심종목 노란 바탕·★ 빼기(사용자 2026-12-14)
                 const impact = e.country === "US" ? krImpactOf(e) : null;   // 국내 종목은 강조 안 함(사용자 2026-12-14) — '영향 큰 것만' 거르기는 그대로
                 const t = timeLabel(e);
                 const url = discUrl(e);
