@@ -14,6 +14,10 @@ export interface CalendarEvent {
   title: string;
   detail?: string;
   grade: CalendarGrade;
+  /** 항목별 값(지표 창 표) — 숫자 그대로, 보여 줄 때 fmtEconVal 로 */
+  table?: { label: string; unit: string; unitName?: string; signed: boolean; a: number | null; prev: number | null; f: number | null }[];
+  chartUrl?: string;    // TradingView 지표 이력 페이지(kr.tradingview.com/symbols/ECONOMICS-…)
+  sourceUrl?: string;   // 공식 발표처(bls.gov·ecb.europa.eu 등)
 }
 
 const ymdUtc = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -123,9 +127,14 @@ export const ECON_PICK: Pick[] = [
   { c: "KR", name: "한국 소비자물가", grade: "중", parts: [["전년", "Inflation Rate YoY"]] },
 ];
 
-/** live/econ.json 행 = [날짜ISO, 나라, 제목, 중요도, 실제, 이전, 예상, 단위, 기간] */
-type EconRow = [string, string, string, number, number | null, number | null, number | null, string, string];
+/** live/econ.json 행 = [날짜ISO, 나라, 제목, 중요도, 실제, 이전, 예상, 단위, 기간, 티커, 출처] — 티커·출처는 2026-12-14 추가(없을 수 있다) */
+type EconRow = [string, string, string, number, number | null, number | null, number | null, string, string, string?, string?];
 
+/** 지표 값 글자 — 변화율(signed)만 +/−, 수준(금리·지수·건수)은 그대로 */
+export function fmtEconVal(v: number, unit: string, signed: boolean, unitName?: string): string {
+  const n = Math.abs(v) >= 100 ? v.toFixed(0) : String(Math.round(v * 100) / 100);
+  return `${signed && v > 0 ? "+" : ""}${n}${unit === "%" ? "%" : ""}${unitName ? ` ${unitName}` : ""}`;
+}
 const num = (v: number, unit: string) => {
   const s = Math.abs(v) >= 100 ? v.toFixed(0) : String(Math.round(v * 100) / 100);
   return unit === "%" ? `${v > 0 ? "+" : ""}${s}%` : s;
@@ -148,12 +157,14 @@ export function econEvents(rows: EconRow[], fromYmd: string, toYmd: string): Cal
       const kstDate = kst.slice(0, 10);
       if (kstDate < fromYmd || kstDate > toYmd) continue;
       // 사진(사용자 2026-12-14)처럼 "이전 전월 +0.3% · 전년 +6.5% · 예상 전월 +0.2%" — 발표 뒤엔 "발표 전월 … · 예상 …"
+      const table: NonNullable<CalendarEvent["table"]> = [];
       const got = p.parts.flatMap(([label, t, unitName]) => {
         const x = rows.find(z => z[0] === r[0] && z[1] === p.c && hit(t, z[2]));
         if (!x) return [];
         const [, , , , a, prev, f, unit] = x;
         const signed = /전월|전년|연율/.test(label);   // 변화율만 +/− — 금리·지수·건수는 수준
         const u = (v: number) => `${label ? `${label} ` : ""}${signed ? num(v, unit) : `${Math.abs(v) >= 100 ? v.toFixed(0) : Math.round(v * 100) / 100}${unit === "%" ? "%" : ""}`}${unitName ? ` ${unitName}` : ""}`;
+        table.push({ label: label || "값", unit, unitName, signed, a, prev, f });
         return [{ a: a != null ? u(a) : null, prev: prev != null ? u(prev) : null, f: f != null ? u(f) : null }];
       });
       const done = got.some(g => g.a);
@@ -164,6 +175,9 @@ export function econEvents(rows: EconRow[], fromYmd: string, toYmd: string): Cal
         kind: "econ", country: p.c, kstDate, kstTime: kst.slice(11, 16), grade: p.grade,
         title: `${mon && !/금리|의사록|청구/.test(p.name) ? `${mon} ` : ""}${p.name}`,
         detail: bits.join(" · ") || undefined,
+        table: table.length ? table : undefined,
+        chartUrl: r[9] ? `https://kr.tradingview.com/symbols/${r[9].replace(":", "-")}/` : undefined,
+        sourceUrl: r[10] || undefined,
       });
     }
   }

@@ -9,7 +9,7 @@ import { openExternal } from "../lib/toss";
 import { openGoogleAi, aiNowStamp } from "../lib/googleAi";
 import { canAnyStockInfo, openAnyStockInfo } from "../lib/foreignInfo";
 import { canStockInfo, openStockInfo } from "../lib/tickPopup";
-import { expiryEvents, holidayEvents, fetchEconEvents, type CalendarEvent } from "../lib/calendarEvents";
+import { expiryEvents, holidayEvents, fetchEconEvents, fmtEconVal, type CalendarEvent } from "../lib/calendarEvents";
 import type { ConsensusItem } from "./ConsensusTab";
 
 const WEEKS = 12;   // 다음 분기까지(서버 수집 창 +90일 안 — 주말엔 다음 월요일부터라 +85일까지, 사용자 2026-12-14 "제한 두지 말고 이후 건들도")
@@ -44,6 +44,7 @@ export function EarningsCalendarTab({ items }: {
   const [view, setView] = useState<"cal" | "list">(() => { try { return localStorage.getItem("earn_view") === "list" ? "list" : "cal"; } catch { return "cal"; } });
   const [monthOff, setMonthOff] = useState(0);   // 0 = 이번 달
   const [openDays, setOpenDays] = useState<Set<string>>(new Set());   // "+N개 더" 펼친 날
+  const [evPick, setEvPick] = useState<CalendarEvent | null>(null);     // 지표·만기 누르면 뜨는 작은 창(링크·AI, 사용자 2026-12-14 "금리 결정이나 그런건 링크는?")
   const today = kstToday();
   // 이번 주 월요일(한국). 토·일엔 지난 주가 다 끝났으니 다음 주 월요일부터
   const dow = dowOf(today);
@@ -173,7 +174,7 @@ export function EarningsCalendarTab({ items }: {
         </span>
       </div>
 
-      {/* ─── 월간 달력 — 월~일 7칸, 한 달씩 ◀ ▶. 칸마다 지표·만기·휴장 → 실적(시각순), 8개 넘으면 "+N개 더"로 펼침 ─── */}
+      {/* ─── 월간 달력(글씨 12px — 사용자 2026-12-14 "폰트 조금 크게") — 월~일 7칸, 한 달씩 ◀ ▶. 칸마다 지표·만기·휴장 → 실적(시각순), 8개 넘으면 "+N개 더"로 펼침 ─── */}
       {view === "cal" && (() => {
         const CAL_MAX = 8;
         const tKeyE = (e: EarningsEvent) => e.kstTime ?? (e.session === "pre" ? "22:00" : e.session === "post" ? "05:00" : "99:99");
@@ -202,62 +203,68 @@ export function EarningsCalendarTab({ items }: {
               </> : <span className="text-[14px] font-bold text-gray-800 tabular-nums">{y}년 {mo}월</span>}
               {nav && <span className="ml-auto text-[10.5px] text-gray-400">실적은 {end.slice(5).replace("-", "/")}까지 · 지표는 TradingView 에 잡힌 날까지</span>}
             </div>
-            <div className="grid grid-cols-7 border-b border-gray-200 text-[11px] font-bold text-center">
-              {["월", "화", "수", "목", "금", "토", "일"].map((w, i) => <div key={w} className={`py-0.5 ${i === 5 ? "text-blue-600" : i === 6 ? "text-red-500" : "text-gray-500"}`}>{w}</div>)}
+            {/* 일요일 칸은 뺀다(사용자 2026-12-14 "일요일은 다 비는데 빼도 되지 않아?") — 드물게 일요일 일정이 있으면 토요일 칸에 '일' 표시로 */}
+            <div className="grid grid-cols-6 border-b border-gray-200 text-[12px] font-bold text-center">
+              {["월", "화", "수", "목", "금", "토·일"].map((w, i) => <div key={w} className={`py-0.5 ${i === 5 ? "text-blue-600" : "text-gray-500"}`}>{w}</div>)}
             </div>
             {Array.from({ length: weeks }, (_, w) => {
               const ws = addDays(gridStart, w * 7);
               return (
-                <div key={ws} className="grid grid-cols-7 border-b last:border-b-0 border-gray-200">
-                  {Array.from({ length: 7 }, (_, i) => {
+                <div key={ws} className="grid grid-cols-6 border-b last:border-b-0 border-gray-200">
+                  {Array.from({ length: 6 }, (_, i) => {
                     const d = addDays(ws, i);
-                    const items: ({ k: "m"; m: CalendarEvent; t: string } | { k: "e"; e: EarningsEvent; t: string })[] = inMonth(d) ? [
-                      ...[...(mktByDay.get(d) ?? [])].sort((a, b) => (a.kstTime ?? "").localeCompare(b.kstTime ?? "")).map(m => ({ k: "m" as const, m, t: m.kstTime ?? "" })),
-                      ...[...(earnByDay.get(d) ?? [])].sort((a, b) => tKeyE(a).localeCompare(tKeyE(b))).map(e => ({ k: "e" as const, e, t: tKeyE(e) })),
-                    ] : [];
+                    const sun = addDays(ws, 6);
+                    type Item = ({ k: "m"; m: CalendarEvent; t: string } | { k: "e"; e: EarningsEvent; t: string }) & { sun?: boolean };
+                    const dayItems = (x: string, sunFlag: boolean): Item[] => !inMonth(x) ? [] : [
+                      ...[...(mktByDay.get(x) ?? [])].sort((a, b) => (a.kstTime ?? "").localeCompare(b.kstTime ?? "")).map(m => ({ k: "m" as const, m, t: m.kstTime ?? "", sun: sunFlag })),
+                      ...[...(earnByDay.get(x) ?? [])].sort((a, b) => tKeyE(a).localeCompare(tKeyE(b))).map(e => ({ k: "e" as const, e, t: tKeyE(e), sun: sunFlag })),
+                    ];
+                    const items: Item[] = i === 5 ? [...dayItems(d, false), ...dayItems(sun, true)] : dayItems(d, false);
                     const open = openDays.has(d);
                     const shown = open ? items : items.slice(0, CAL_MAX);
-                    const isToday = d === today;
+                    const isToday = d === today || (i === 5 && sun === today);
                     return (
-                      <div key={d} className={`min-w-0 min-h-[5.5rem] p-1 border-r last:border-r-0 border-gray-100
-                                              ${!inMonth(d) ? "bg-gray-50 text-gray-300" : isToday ? "bg-blue-50 ring-2 ring-inset ring-blue-500" : i >= 5 ? "bg-gray-50/60" : ""} ${inMonth(d) && d < today ? "opacity-55" : ""}`}>
-                        <div className={`flex items-baseline gap-1 text-[11.5px] font-bold mb-0.5 ${!inMonth(d) ? "" : isToday ? "text-blue-700" : i === 5 ? "text-blue-600" : i === 6 ? "text-red-500" : "text-gray-700"}`}>
+                      <div key={d} className={`min-w-0 min-h-[6.5rem] p-1 border-r last:border-r-0 border-gray-100
+                                              ${!inMonth(d) ? "bg-gray-50 text-gray-300" : isToday ? "bg-blue-50 ring-2 ring-inset ring-blue-500" : i === 5 ? "bg-gray-50/60" : ""} ${inMonth(d) && d < today ? "opacity-55" : ""}`}>
+                        <div className={`flex items-baseline gap-1 text-[13px] font-bold mb-0.5 ${!inMonth(d) ? "" : isToday ? "text-blue-700" : i === 5 ? "text-blue-600" : "text-gray-700"}`}>
                           {/* 오늘 강조(사용자 2026-12-14 "이번주 강조는 빼고 오늘 강조") */}
                           {isToday && inMonth(d)
-                            ? <span className="inline-flex items-center justify-center min-w-[1.4rem] h-[1.4rem] px-1 rounded-full bg-blue-600 text-white">{Number(d.slice(8))}</span>
+                            ? <span className="inline-flex items-center justify-center min-w-[1.6rem] h-[1.6rem] px-1 rounded-full bg-blue-600 text-white">{Number(d.slice(8))}</span>
                             : Number(d.slice(8))}
                           {isToday && inMonth(d) && <span className="text-[10px]">오늘</span>}
-                          {items.length > 0 && <span className="ml-auto text-[9.5px] font-normal text-gray-400">{items.length}</span>}
+                          {items.length > 0 && <span className="ml-auto text-[10.5px] font-normal text-gray-400">{items.length}</span>}
                         </div>
                         <ul className="space-y-px">
                           {shown.map(it => {
                             if (it.k === "m") {
                               const m = it.m;
                               return (
-                                <li key={`m:${m.title}:${m.kstTime}`} title={`${m.kstTime ? hmLabel(m.kstTime) : m.kind === "holiday" ? "종일" : "시각 미정"} · ${m.title}${m.detail ? `\n${m.detail}` : ""}`}
-                                    className={`truncate rounded px-1 text-[10.5px] leading-[16px]
+                                <li key={`m:${m.title}:${m.kstTime}`} title={`${m.kstTime ? hmLabel(m.kstTime) : m.kind === "holiday" ? "종일" : "시각 미정"} · ${m.title}${m.detail ? `\n${m.detail}` : ""}\n(누르면 링크·AI 요약)`}
+                                    onClick={() => setEvPick(m)}
+                                    className={`truncate cursor-pointer hover:brightness-95 rounded px-1 text-[12px] leading-[18px]
                                                 ${m.kind === "holiday" ? "bg-gray-200 text-gray-700 font-bold" : m.grade === "최상" ? "bg-indigo-600 text-white font-bold" : m.grade === "상" ? "bg-amber-100 text-amber-900 font-bold" : "bg-gray-100 text-gray-600"}`}>
-                                  {m.kind === "econ" ? "📊" : m.kind === "holiday" ? "🏖️" : "⏳"}{flag[m.country]} {m.kstTime && m.kind !== "holiday" ? `${m.kstTime} ` : ""}{m.title.replace(/^\d+월 /, "").replace(/^(국내|미국) 증시 휴장 — /, "$1 휴장 ")}
+                                  {it.sun && <span className="mr-0.5 text-red-500">일</span>}{m.kind === "econ" ? "📊" : m.kind === "holiday" ? "🏖️" : "⏳"}{flag[m.country]} {m.kstTime && m.kind !== "holiday" ? `${m.kstTime} ` : ""}{m.title.replace(/^\d+월 /, "").replace(/^(국내|미국) 증시 휴장 — /, "$1 휴장 ")}
                                 </li>
                               );
                             }
                             const e = it.e, impact = krImpactOf(e), my = mine.has(e.code);
                             return (
                               <li key={`e:${e.country}:${e.code}`} title={`${e.name} (${e.code}) · ${timeLabel(e) || "시각 미정"}${impact ? `\n한국 영향: ${impact}` : ""}`}
-                                  className={`flex items-center gap-0.5 rounded px-0.5 text-[10.5px] leading-[16px] ${my ? "bg-yellow-100" : ""} ${impact ? "font-bold text-rose-700" : "text-gray-700"}`}>
-                                {e.logo ? <img src={e.logo} alt="" loading="lazy" className="shrink-0 w-3.5 h-3.5 rounded-full bg-white" onError={ev => { (ev.currentTarget as HTMLImageElement).style.display = "none"; }} />
-                                        : <span className="shrink-0 text-[9px]">{e.country === "US" ? "🇺🇸" : "🇰🇷"}</span>}
+                                  className={`flex items-center gap-0.5 rounded px-0.5 text-[12px] leading-[18px] ${my ? "bg-yellow-100" : ""} ${impact ? "font-bold text-rose-700" : "text-gray-700"}`}>
+                                {it.sun && <span className="shrink-0 text-red-500">일</span>}
+                                {e.logo ? <img src={e.logo} alt="" loading="lazy" className="shrink-0 w-4 h-4 rounded-full bg-white" onError={ev => { (ev.currentTarget as HTMLImageElement).style.display = "none"; }} />
+                                        : <span className="shrink-0 text-[10px]">{e.country === "US" ? "🇺🇸" : "🇰🇷"}</span>}
                                 {canAnyStockInfo(e.code)
                                   ? <button onClick={() => openInfo(e)} className="truncate text-left hover:text-blue-600 hover:underline">{my && "★"}{e.name}</button>
                                   : <span className="truncate">{my && "★"}{e.name}</span>}
-                                {(e.reported || discUrl(e)) && <span className="shrink-0 text-[9px] text-emerald-600">✓</span>}
+                                {(e.reported || discUrl(e)) && <span className="shrink-0 text-[10.5px] text-emerald-600">✓</span>}
                               </li>
                             );
                           })}
                         </ul>
                         {items.length > CAL_MAX && (
                           <button onClick={() => setOpenDays(p => { const n = new Set(p); if (n.has(d)) n.delete(d); else n.add(d); return n; })}
-                                  className="mt-0.5 text-[10px] text-blue-600 hover:underline">{open ? "접기" : `+${items.length - CAL_MAX}개 더`}</button>
+                                  className="mt-0.5 text-[11.5px] text-blue-600 hover:underline">{open ? "접기" : `+${items.length - CAL_MAX}개 더`}</button>
                         )}
                       </div>
                     );
@@ -313,7 +320,7 @@ export function EarningsCalendarTab({ items }: {
                         <div className="flex items-center gap-1.5">
                           <span className="shrink-0 text-[11px]">{({ US: "🇺🇸", KR: "🇰🇷", EU: "🇪🇺", JP: "🇯🇵" } as const)[m.country]}</span>
                           <span className="shrink-0 text-[12px]">{m.kind === "econ" ? "📊" : m.kind === "holiday" ? "🏖️" : "⏳"}</span>
-                          <span className={`truncate ${m.grade === "중" ? "text-gray-700" : "font-bold text-gray-900"}`}>{m.title}</span>
+                          <button onClick={() => setEvPick(m)} className={`truncate text-left hover:text-blue-600 hover:underline ${m.grade === "중" ? "text-gray-700" : "font-bold text-gray-900"}`}>{m.title}</button>
                         </div>
                         {m.detail && <div className="text-[11.5px] leading-snug text-gray-500 pl-[2.2rem]">{m.detail}</div>}
                       </div>
@@ -365,6 +372,67 @@ export function EarningsCalendarTab({ items }: {
                 </div>
               </div>
             ))}
+          </div>
+        );
+      })()}
+      {evPick && (() => {
+        const m = evPick;
+        const when = `${m.kstDate.slice(5).replace("-", "/")}(${DOW[dowOf(m.kstDate)]}) ${m.kstTime ? hmLabel(m.kstTime) : m.kind === "holiday" ? "종일" : ""}`;
+        const aiQ = m.kind === "econ"
+          ? `${aiNowStamp()} 기준. ${m.title} (${m.kstDate} 한국 시간 ${m.kstTime ?? ""} 발표) — ① 결과 또는 예상치 한 줄(${m.detail ?? ""}) ② 예상 대비 서프라이즈·쇼크 여부 ③ 금리·달러·나스닥·코스피에 준 영향(또는 줄 영향) 한 줄 ④ 다음 일정에서 볼 점 한 줄.`
+          : `${aiNowStamp()} 기준. ${m.title} (${m.kstDate}) — 이번 만기의 특징(미결제약정·프로그램 매매·변동성) 한 줄, 만기 전후 코스피·미국 증시 흐름에서 볼 점 한 줄.`;
+        return (
+          <div role="dialog" aria-label={m.title} className="fixed inset-0 z-[80] flex items-center justify-center bg-black/30 p-4" onClick={() => setEvPick(null)}>
+            <div className="w-full max-w-md rounded-xl bg-white shadow-xl border border-gray-200 p-4 space-y-2" onClick={ev => ev.stopPropagation()}>
+              <div className="flex items-start gap-2">
+                <div className="min-w-0">
+                  <div className="text-[12px] text-gray-500">{when} · 한국 시간</div>
+                  <div className="text-[16px] font-bold text-gray-900">{({ US: "🇺🇸", KR: "🇰🇷", EU: "🇪🇺", JP: "🇯🇵" } as const)[m.country]} {m.title}</div>
+                </div>
+                <button onClick={() => setEvPick(null)} className="ml-auto text-gray-400 hover:text-gray-700 text-lg leading-none" aria-label="닫기">✕</button>
+              </div>
+              {/* 값은 세로 표로(사용자 2026-12-14 "정렬을 하고(세로로) 색도 넣고 강조도 하고") — 발표는 굵게, 예상보다 높으면 빨강·낮으면 파랑 */}
+              {m.table ? (() => {
+                const done = m.table.some(r => r.a != null);
+                return (
+                  <table className="w-full text-[13px] tabular-nums border-collapse">
+                    <thead>
+                      <tr className="text-[11px] text-gray-500 border-b border-gray-200">
+                        <th className="text-left font-normal py-1">항목</th>
+                        <th className="text-right font-normal py-1">이전</th>
+                        <th className="text-right font-normal py-1 text-blue-700">예상</th>
+                        <th className={`text-right py-1 ${done ? "font-bold text-gray-900" : "font-normal text-gray-400"}`}>발표</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {m.table.map(r => {
+                        const f = (v: number | null) => v == null ? "—" : fmtEconVal(v, r.unit, r.signed, r.unitName);
+                        const diff = r.a != null && r.f != null ? r.a - r.f : null;
+                        const tone = diff == null || Math.abs(diff) < 1e-9 ? "text-gray-900" : diff > 0 ? "text-red-600" : "text-blue-600";
+                        return (
+                          <tr key={r.label} className="border-b border-gray-100 last:border-b-0">
+                            <td className="py-1.5 text-gray-700 font-bold">{r.label}</td>
+                            <td className="py-1.5 text-right text-gray-500">{f(r.prev)}</td>
+                            <td className="py-1.5 text-right text-blue-700">{f(r.f)}</td>
+                            <td className={`py-1.5 text-right ${r.a != null ? `text-[15px] font-extrabold ${tone}` : "text-gray-300"}`}>
+                              {f(r.a)}
+                              {diff != null && <span className={`ml-1 px-1 rounded text-[10px] font-bold align-middle ${Math.abs(diff) < 1e-9 ? "bg-gray-100 text-gray-600" : diff > 0 ? "bg-red-50 text-red-600" : "bg-blue-50 text-blue-600"}`}>
+                                {Math.abs(diff) < 1e-9 ? "부합" : diff > 0 ? "상회" : "하회"}</span>}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                );
+              })() : m.detail && <div className="text-[13px] text-gray-700 leading-relaxed">{m.detail}</div>}
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {m.chartUrl && <button onClick={() => openExternal(m.chartUrl!)} className="px-2 py-1 rounded border border-gray-300 text-[12px] font-bold text-gray-700 hover:bg-gray-50">📈 이력·차트(TradingView)</button>}
+                {m.sourceUrl && <button onClick={() => openExternal(m.sourceUrl!)} className="px-2 py-1 rounded border border-gray-300 text-[12px] font-bold text-gray-700 hover:bg-gray-50">🏛️ 공식 발표처</button>}
+                {m.kind !== "holiday" && <button onClick={() => openGoogleAi(aiQ)} className="px-2 py-1 rounded border border-blue-300 bg-blue-50 text-[12px] font-bold text-blue-700 hover:bg-blue-100">🔍 AI 요약</button>}
+              </div>
+              {m.kind === "econ" && !m.chartUrl && <div className="text-[11px] text-gray-400">링크는 서버 수집이 한 번 돈 뒤(1시간 안) 생깁니다.</div>}
+            </div>
           </div>
         );
       })()}
