@@ -5,15 +5,15 @@
 import { fetchLive } from "./liveServer";
 import { isUsMarketHoliday } from "./format";
 
-export type MarketGrade = "최상" | "상" | "중";
-export interface MarketEvent {
-  kind: "expiry" | "econ";
+export type CalendarGrade = "최상" | "상" | "중";
+export interface CalendarEvent {
+  kind: "expiry" | "econ" | "holiday";
   country: "US" | "KR" | "EU" | "JP";
   kstDate: string;          // YYYY-MM-DD
   kstTime: string | null;   // "22:30"
   title: string;
   detail?: string;
-  grade: MarketGrade;
+  grade: CalendarGrade;
 }
 
 const ymdUtc = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -22,10 +22,12 @@ const dowOf = (ymd: string) => new Date(`${ymd}T00:00:00Z`).getUTCDay();
 
 // 한국 증시 휴장일(평일만) — 만기일이 겹치면 앞 거래일로 당긴다. 토스 trading-info 는 오늘 휴장 여부만 줘서 앞날은 표로.
 //   2027 은 공휴일·대체공휴일로 적은 추정(KRX 공지가 나오면 확인). 연말 휴장(12/31) 포함
-const KR_MARKET_HOLIDAYS = new Set<string>([
-  "2026-12-25", "2026-12-31",
-  "2027-01-01", "2027-02-08", "2027-02-09", "2027-03-01", "2027-05-05", "2027-05-13",
-  "2027-08-16", "2027-09-14", "2027-09-15", "2027-09-16", "2027-10-04", "2027-10-11", "2027-12-27", "2027-12-31",
+const KR_MARKET_HOLIDAYS = new Map<string, string>([
+  ["2026-12-25", "성탄절"], ["2026-12-31", "연말 휴장"],
+  ["2027-01-01", "새해"], ["2027-02-08", "설 연휴"], ["2027-02-09", "설 대체공휴일"], ["2027-03-01", "삼일절"],
+  ["2027-05-05", "어린이날"], ["2027-05-13", "부처님오신날"], ["2027-08-16", "광복절 대체공휴일"],
+  ["2027-09-14", "추석 연휴"], ["2027-09-15", "추석"], ["2027-09-16", "추석 연휴"], ["2027-10-04", "개천절 대체공휴일"],
+  ["2027-10-11", "한글날 대체공휴일"], ["2027-12-27", "성탄절 대체공휴일"], ["2027-12-31", "연말 휴장"],
 ]);
 const krOpenDay = (d: string) => dowOf(d) !== 0 && dowOf(d) !== 6 && !KR_MARKET_HOLIDAYS.has(d);
 const usOpenDay = (d: string) => dowOf(d) !== 0 && dowOf(d) !== 6 && !isUsMarketHoliday(d);
@@ -44,8 +46,8 @@ function etOffsetHours(ymd: string): number {
 /** 옵션·선물 만기일 — 국내 매달 둘째 목요일(3·6·9·12월 = 선물 동시만기), 미국 매달 셋째 금요일(3·6·9·12월 = 쿼드러플 위칭).
  *  휴장이면 앞 거래일. 미국은 금요일 장 마감 = 한국 토요일 새벽이라 그 날짜에 둔다(실적의 '장 후 → 다음 날 새벽'과 같은 규칙).
  *  국내 주간 옵션(월·목)은 매주라 넣지 않는다. */
-export function expiryEvents(fromYmd: string, toYmd: string): MarketEvent[] {
-  const out: MarketEvent[] = [];
+export function expiryEvents(fromYmd: string, toYmd: string): CalendarEvent[] {
+  const out: CalendarEvent[] = [];
   const y0 = Number(fromYmd.slice(0, 4)), m0 = Number(fromYmd.slice(5, 7));
   for (let i = 0; i < 6; i++) {
     const y = y0 + Math.floor((m0 - 1 + i) / 12), m = ((m0 - 1 + i) % 12) + 1;
@@ -69,8 +71,35 @@ export function expiryEvents(fromYmd: string, toYmd: string): MarketEvent[] {
   return out.filter(e => e.kstDate >= fromYmd && e.kstDate <= toYmd);
 }
 
+/** 미국 휴장일 이름 — 날짜 표(format.ts US_MARKET_HOLIDAYS)에서 달·요일로 */
+function usHolidayName(d: string): string {
+  const m = Number(d.slice(5, 7)), day = Number(d.slice(8, 10)), w = dowOf(d);
+  if (m === 1) return day <= 2 ? "새해" : "마틴 루터 킹 데이";
+  if (m === 2) return "대통령의 날";
+  if (m === 3 || m === 4) return "성금요일";
+  if (m === 5) return "메모리얼 데이";
+  if (m === 6) return "준틴스";
+  if (m === 7) return "독립기념일";
+  if (m === 9) return "노동절";
+  if (m === 11) return "추수감사절";
+  if (m === 12) return "성탄절";
+  void w;
+  return "휴장";
+}
+/** 증시 휴장일 — 국내(표, 사용자 2026-12-14 "국내 휴장일도 안 보여") + 미국(format.ts 표). 평일만 */
+export function holidayEvents(fromYmd: string, toYmd: string): CalendarEvent[] {
+  const out: CalendarEvent[] = [];
+  for (let d = fromYmd; d <= toYmd; d = addDays(d, 1)) {
+    if (dowOf(d) === 0 || dowOf(d) === 6) continue;
+    const kr = KR_MARKET_HOLIDAYS.get(d);
+    if (kr) out.push({ kind: "holiday", country: "KR", kstDate: d, kstTime: null, grade: "상", title: `국내 증시 휴장 — ${kr}`, detail: "코스피·코스닥·NXT 모두 쉼" });
+    if (isUsMarketHoliday(d)) out.push({ kind: "holiday", country: "US", kstDate: d, kstTime: null, grade: "상", title: `미국 증시 휴장 — ${usHolidayName(d)}`, detail: "한국 시간 그날 밤 미국 정규장 없음" });
+  }
+  return out;
+}
+
 // ─── 경제지표 — 고를 지표와 한글 이름·중요도. parts 의 첫 항목이 있는 시각이 그 일정의 시각, 같은 시각의 나머지를 덧붙인다 ───
-type Pick = { c: "US" | "KR" | "EU" | "JP"; name: string; grade: MarketGrade; parts: [label: string, title: string | RegExp, unit?: string][] };
+type Pick = { c: "US" | "KR" | "EU" | "JP"; name: string; grade: CalendarGrade; parts: [label: string, title: string | RegExp, unit?: string][] };
 export const ECON_PICK: Pick[] = [
   { c: "US", name: "미국 CPI(소비자물가)", grade: "최상", parts: [["전월", "Inflation Rate MoM"], ["전년", "Inflation Rate YoY"], ["근원 전월", "Core Inflation Rate MoM"]] },
   { c: "US", name: "FOMC 금리 결정", grade: "최상", parts: [["금리", "Interest Rate"]] },
@@ -103,8 +132,8 @@ const num = (v: number, unit: string) => {
 };
 const KO_MONTH = (period: string) => { const m = /^([A-Z][a-z]{2})/.exec(period); const i = m ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].indexOf(m[1]) : -1; return i >= 0 ? `${i + 1}월` : /^Q\d/.test(period) ? `${period.slice(1, 2)}분기` : ""; };
 
-export function econEvents(rows: EconRow[], fromYmd: string, toYmd: string): MarketEvent[] {
-  const out: MarketEvent[] = [];
+export function econEvents(rows: EconRow[], fromYmd: string, toYmd: string): CalendarEvent[] {
+  const out: CalendarEvent[] = [];
   const hit = (t: string | RegExp, title: string) => typeof t === "string" ? t === title : t.test(title);
   const used = new Set<string>();
   for (const p of ECON_PICK) {
@@ -142,7 +171,7 @@ export function econEvents(rows: EconRow[], fromYmd: string, toYmd: string): Mar
 }
 
 /** 서버 수집본에서 경제지표 일정(없으면 빈 배열 — 만기일·실적은 그대로) */
-export async function fetchEconEvents(fromYmd: string, toYmd: string): Promise<MarketEvent[]> {
+export async function fetchEconEvents(fromYmd: string, toYmd: string): Promise<CalendarEvent[]> {
   const live = await fetchLive<{ fetchedAt: number; rows: EconRow[] }>("econ");
   return live && Array.isArray(live.rows) ? econEvents(live.rows, fromYmd, toYmd) : [];
 }
