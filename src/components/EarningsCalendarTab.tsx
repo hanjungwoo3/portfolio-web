@@ -102,6 +102,24 @@ export function EarningsCalendarTab({ items }: {
   const discUrl = (e: EarningsEvent): string | undefined => e.country === "KR"
     ? dartQ.data?.get(`${e.kstDate}:${e.code}`)
     : e.reported ? `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(e.code)}&owner=include&count=20` : undefined;
+  // 발표 기록(✓공시 링크 + AI 요약) — 목록·달력 같이(사용자 2026-12-15 "목록에는 발표 기록이 있는데 달력에도 넣자")
+  //   앱에선 stopPropagation 만 하면 창 전체 링크 가로채기까지 막혀 아무것도 안 열렸다(사용자 2026-11-03 "앱에서 공시 클릭이 안 돼") → 직접 openExternal
+  const doneBadges = (e: EarningsEvent, small = false) => {
+    const url = discUrl(e);
+    if (!url) return e.reported ? <span className="shrink-0 text-[10px] text-emerald-600" title="발표함">✓</span> : null;
+    const aiQ = `${aiNowStamp()} 기준. ${e.name}(${e.code}) ${e.kstDate} 실적 발표 — ① 결론 한 줄(어닝 서프라이즈·쇼크·부합) ② 매출·영업이익(미국은 매출·EPS)의 컨센서스 대비 한 줄 ③ 가이던스 한 줄 ④ 발표 뒤 주가 반응 한 줄. 공시: ${url}`;
+    return (
+      <span className="shrink-0 flex items-center gap-0.5">
+        <a href={url} target="_blank" rel="noopener noreferrer"
+           onClick={ev => { ev.preventDefault(); ev.stopPropagation(); openExternal(url); }}
+           title={e.country === "US" ? "발표함 — SEC 공시 목록(실적 보도자료 8-K/6-K)" : "발표함 — DART 실적 공시 원문"}
+           className={`${small ? "text-[9.5px]" : "text-[10px]"} font-bold text-emerald-700 hover:underline`}>{small ? "✓" : "✓공시"}</a>
+        <button onClick={ev => { ev.stopPropagation(); openGoogleAi(aiQ); }}
+                title="구글 AI에 이 실적 발표 요약 요청"
+                className={`px-1 rounded border border-blue-300/70 bg-blue-50 text-blue-700 ${small ? "text-[9px] leading-[12px]" : "text-[9.5px] leading-[14px]"} font-bold hover:bg-blue-100`}>AI</button>
+      </span>
+    );
+  };
 
   const byDay = useMemo(() => {
     const m = new Map<string, EarningsEvent[]>();
@@ -280,7 +298,7 @@ export function EarningsCalendarTab({ items }: {
                                 {canAnyStockInfo(e.code)
                                   ? <button onClick={() => openInfo(e)} className="truncate text-left hover:text-blue-600 hover:underline">{my && "★"}{e.name}</button>
                                   : <span className="truncate">{my && "★"}{e.name}</span>}
-                                {(e.reported || discUrl(e)) && <span className="shrink-0 text-[10.5px] text-emerald-600">✓</span>}
+                                {doneBadges(e, true)}
                               </li>
                             );
                           })}
@@ -357,9 +375,6 @@ export function EarningsCalendarTab({ items }: {
                 const my = e.country === "US" && mine.has(e.code);   // 국내 관심종목 노란 바탕·★ 빼기(사용자 2026-12-14)
                 const impact = e.country === "US" ? krImpactOf(e) : null;   // 국내 종목은 강조 안 함(사용자 2026-12-14) — '영향 큰 것만' 거르기는 그대로
                 const t = timeLabel(e);
-                const url = discUrl(e);
-                // 앱에선 stopPropagation 만 하면 창 전체 링크 가로채기까지 막혀 아무것도 안 열렸다(사용자 2026-11-03 "앱에서 공시 클릭이 안 돼") → 직접 openExternal
-                const aiQ = () => `${aiNowStamp()} 기준. ${e.name}(${e.code}) ${e.kstDate} 실적 발표 — ① 결론 한 줄(어닝 서프라이즈·쇼크·부합) ② 매출·영업이익(미국은 매출·EPS)의 컨센서스 대비 한 줄 ③ 가이던스 한 줄 ④ 발표 뒤 주가 반응 한 줄.${url ? ` 공시: ${url}` : ""}`;
                 return (
                   <div key={`${d}:${e.country}:${e.code}`}
                        className={`flex items-center gap-2 px-2 py-1.5 text-[13px] ${impact ? "bg-rose-50/70" : my ? "bg-yellow-50" : ""} ${d < today ? "opacity-50" : ""}`}
@@ -375,17 +390,7 @@ export function EarningsCalendarTab({ items }: {
                         ? <button onClick={() => openInfo(e)} className={`truncate text-left hover:text-blue-600 hover:underline ${impact || my ? "font-bold text-gray-900" : "text-gray-700"}`}>{my && "★"}{e.name}</button>
                         : <span className={`truncate ${impact || my ? "font-bold text-gray-900" : "text-gray-700"}`}>{my && "★"}{e.name}</span>}
                       {e.country === "US" && <span className="shrink-0 px-1 rounded border border-gray-200 text-[10px] font-mono text-gray-500">{e.code}</span>}
-                      {url
-                        ? <span className="shrink-0 flex items-center gap-0.5">
-                            <a href={url} target="_blank" rel="noopener noreferrer"
-                               onClick={ev => { ev.preventDefault(); ev.stopPropagation(); openExternal(url); }}
-                               title={e.country === "US" ? "발표함 — SEC 공시 목록(실적 보도자료 8-K/6-K)" : "발표함 — DART 실적 공시 원문"}
-                               className="text-[10px] font-bold text-emerald-700 hover:underline">✓공시</a>
-                            <button onClick={ev => { ev.stopPropagation(); openGoogleAi(aiQ()); }}
-                                    title="구글 AI에 이 실적 발표 요약 요청"
-                                    className="px-1 rounded border border-blue-300/70 bg-blue-50 text-blue-700 text-[9.5px] font-bold leading-[14px] hover:bg-blue-100">AI</button>
-                          </span>
-                        : e.reported && <span className="shrink-0 text-[10px] text-emerald-600" title="발표함">✓</span>}
+                      {doneBadges(e)}
                     </div>
                     {impact && <span className="shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-bold text-white bg-rose-600">{impact}</span>}
                   </div>
