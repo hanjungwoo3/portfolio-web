@@ -67,6 +67,20 @@ export function toKst(ts: number, timeCode: number | null | undefined, country: 
   return { kstDate: ymd(ms + KST), kstTime: `${String(k.getUTCHours()).padStart(2, "0")}:${String(k.getUTCMinutes()).padStart(2, "0")}`, session };
 }
 
+// 늘 미국 장 마감 뒤에 발표하는 회사 — 스캐너가 시각을 비워(0) 보내면 '장 후'로 본다 → 한국 날짜는 다음 날.
+//   (사용자 2026-12-15 "오늘 오라클 실적발표 했는데?" — ORCL 최근 발표 12/14 시각 0 이라 14일 칸에 '시각 미정'으로 떴다)
+//   장 전 발표 회사(MA·JPM 등)는 넣지 말 것 — 하루가 잘못 밀린다.
+export const US_AFTER_CLOSE = new Set([
+  "ORCL", "ADBE", "AVGO", "MU", "NVDA", "AAPL", "MSFT", "GOOGL", "GOOG", "META", "AMZN", "NFLX", "TSLA",
+  "AMD", "INTC", "QCOM", "AMAT", "LRCX", "KLAC", "MRVL", "ARM", "SMCI", "DELL", "HPE", "CSCO", "ANET",
+  "CRM", "NOW", "SNOW", "PLTR", "INTU", "PANW", "CRWD", "WDAY", "ADSK", "SNPS", "CDNS", "TXN", "WDC", "STX",
+  "FDX", "NKE", "COST", "V",
+]);
+/** 시각 코드 보정 — 미국 장 후 단골인데 시각이 비었으면 '장 후'(1). */
+export function fixTimeCode(code: string, country: "US" | "KR", tm: number | null | undefined): number | null | undefined {
+  return country === "US" && (tm == null || tm === 0) && US_AFTER_CLOSE.has(code) ? 1 : tm;
+}
+
 interface ScanRow { s: string; d: unknown[] }
 // earnings_release_date/_time = **최근(이미 한) 발표**. 발표가 끝나면 next_date 는 다음 분기로 넘어가 이번 주 칸에서 사라졌다
 //   (사용자 2026-10-29 "오늘 마이크로소프트, 알파벳 실적 있었는데" — MSFT next 2027-01-26 / last 2026-10-28 20:08 UTC 실측).
@@ -104,7 +118,7 @@ function toEvents(rows: ScanRow[], country: "US" | "KR", fromYmd: string, toYmd:
     if (!isStock) continue;
     // 범위 안에 드는 발표 — 다음 발표일 먼저, 아니면 최근(이미 한) 발표일
     const pick = ([[tsNext, tmNext, false], [tsLast, tmLast, true]] as const)
-      .map(([ts, tm, done]) => typeof ts === "number" ? { k: toKst(ts, tm, country), done } : null)
+      .map(([ts, tm, done]) => typeof ts === "number" ? { k: toKst(ts, fixTimeCode(code, country, tm), country), done } : null)
       .find(x => x && x.k.kstDate >= fromYmd && x.k.kstDate <= toYmd);
     if (!pick) continue;
     const k = pick.k;

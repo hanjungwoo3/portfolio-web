@@ -1,5 +1,18 @@
 import { describe, it, expect } from "vitest";
-import { toKst, cleanUsName } from "../earnings";
+import { toKst, cleanUsName, fixTimeCode } from "../earnings";
+
+describe("장 후 단골 회사 시각 보정", () => {
+  it("오라클이 시각 0(미정)이면 장 후 → 한국 다음 날", () => {
+    const tm = fixTimeCode("ORCL", "US", 0);
+    expect(tm).toBe(1);
+    expect(toKst(Date.parse("2026-12-14T12:00:00Z") / 1000, tm, "US").kstDate).toBe("2026-12-15");
+  });
+  it("목록에 없거나 시각이 확정이면 그대로", () => {
+    expect(fixTimeCode("JPM", "US", 0)).toBe(0);
+    expect(fixTimeCode("ORCL", "US", -1)).toBe(-1);
+    expect(fixTimeCode("005930", "KR", 0)).toBe(0);
+  });
+});
 
 describe("영어 회사명 꼬리 정리", () => {
   it("ADR·Inc.·Class 가 겹쳐 붙어도 다 떼어 낸다", () => {
