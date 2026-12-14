@@ -1,0 +1,148 @@
+// 실적 타임라인용 일정 — 옵션·선물 만기일(규칙 계산, 휴장 반영·미국 포함) + 경제지표(TradingView 경제 캘린더, 서버 수집본 live/econ.json).
+//   (지수 차트 마커용 국내 만기·금통위·FOMC 고정표는 lib/marketEvents — 별개)
+//   실적 타임라인에 섞는다(사용자 2026-12-14 "국내/미국 옵션/선물 만기일 · CPI 발표일 같은건?" → "진행").
+//   날짜·시각은 전부 한국 시간.
+import { fetchLive } from "./liveServer";
+import { isUsMarketHoliday } from "./format";
+
+export type MarketGrade = "최상" | "상" | "중";
+export interface MarketEvent {
+  kind: "expiry" | "econ";
+  country: "US" | "KR" | "EU" | "JP";
+  kstDate: string;          // YYYY-MM-DD
+  kstTime: string | null;   // "22:30"
+  title: string;
+  detail?: string;
+  grade: MarketGrade;
+}
+
+const ymdUtc = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const addDays = (ymd: string, n: number) => ymdUtc(Date.parse(`${ymd}T00:00:00Z`) + n * 86400_000);
+const dowOf = (ymd: string) => new Date(`${ymd}T00:00:00Z`).getUTCDay();
+
+// 한국 증시 휴장일(평일만) — 만기일이 겹치면 앞 거래일로 당긴다. 토스 trading-info 는 오늘 휴장 여부만 줘서 앞날은 표로.
+//   2027 은 공휴일·대체공휴일로 적은 추정(KRX 공지가 나오면 확인). 연말 휴장(12/31) 포함
+const KR_MARKET_HOLIDAYS = new Set<string>([
+  "2026-12-25", "2026-12-31",
+  "2027-01-01", "2027-02-08", "2027-02-09", "2027-03-01", "2027-05-05", "2027-05-13",
+  "2027-08-16", "2027-09-14", "2027-09-15", "2027-09-16", "2027-10-04", "2027-10-11", "2027-12-27", "2027-12-31",
+]);
+const krOpenDay = (d: string) => dowOf(d) !== 0 && dowOf(d) !== 6 && !KR_MARKET_HOLIDAYS.has(d);
+const usOpenDay = (d: string) => dowOf(d) !== 0 && dowOf(d) !== 6 && !isUsMarketHoliday(d);
+
+/** 그 달 n 번째 요일(dow 0=일) */
+function nthWeekday(y: number, m: number, dow: number, n: number): string {
+  const first = `${y}-${String(m).padStart(2, "0")}-01`;
+  return addDays(first, ((dow - dowOf(first) + 7) % 7) + (n - 1) * 7);
+}
+/** 미국 동부와 UTC 의 시차(시간) — 서머타임 4(EDT), 아니면 5(EST) */
+function etOffsetHours(ymd: string): number {
+  const h = Number(new Date(`${ymd}T12:00:00Z`).toLocaleString("en-US", { timeZone: "America/New_York", hour: "numeric", hour12: false }));
+  return 12 - h;
+}
+
+/** 옵션·선물 만기일 — 국내 매달 둘째 목요일(3·6·9·12월 = 선물 동시만기), 미국 매달 셋째 금요일(3·6·9·12월 = 쿼드러플 위칭).
+ *  휴장이면 앞 거래일. 미국은 금요일 장 마감 = 한국 토요일 새벽이라 그 날짜에 둔다(실적의 '장 후 → 다음 날 새벽'과 같은 규칙).
+ *  국내 주간 옵션(월·목)은 매주라 넣지 않는다. */
+export function expiryEvents(fromYmd: string, toYmd: string): MarketEvent[] {
+  const out: MarketEvent[] = [];
+  const y0 = Number(fromYmd.slice(0, 4)), m0 = Number(fromYmd.slice(5, 7));
+  for (let i = 0; i < 6; i++) {
+    const y = y0 + Math.floor((m0 - 1 + i) / 12), m = ((m0 - 1 + i) % 12) + 1;
+    const quarter = m % 3 === 0;
+    let kr = nthWeekday(y, m, 4, 2);
+    while (!krOpenDay(kr)) kr = addDays(kr, -1);
+    out.push({
+      kind: "expiry", country: "KR", kstDate: kr, kstTime: "15:20", grade: quarter ? "최상" : "상",
+      title: quarter ? "국내 선물·옵션 동시만기" : "국내 옵션 만기",
+      detail: quarter ? "코스피200 선물·옵션이 같은 날 끝남 — 장 마감 무렵 프로그램 매매로 출렁이기 쉽다" : "코스피200 월물 옵션 — 둘째 목요일",
+    });
+    let us = nthWeekday(y, m, 5, 3);
+    while (!usOpenDay(us)) us = addDays(us, -1);
+    const kstHour = 16 + etOffsetHours(us) + 9 - 24;   // 16:00 ET 마감 → 한국 다음 날 새벽 5·6시
+    out.push({
+      kind: "expiry", country: "US", kstDate: addDays(us, 1), kstTime: `${String(kstHour).padStart(2, "0")}:00`, grade: quarter ? "최상" : "상",
+      title: quarter ? "미국 쿼드러플 위칭" : "미국 옵션 만기",
+      detail: `${us.slice(5).replace("-", "/")}(${dowOf(us) === 5 ? "금" : "목"}) 장 마감 — ${quarter ? "주가지수 선물·옵션, 개별주 선물·옵션이 한꺼번에 끝남(거래량 폭증)" : "월물 옵션 — 셋째 금요일"}`,
+    });
+  }
+  return out.filter(e => e.kstDate >= fromYmd && e.kstDate <= toYmd);
+}
+
+// ─── 경제지표 — 고를 지표와 한글 이름·중요도. parts 의 첫 항목이 있는 시각이 그 일정의 시각, 같은 시각의 나머지를 덧붙인다 ───
+type Pick = { c: "US" | "KR" | "EU" | "JP"; name: string; grade: MarketGrade; parts: [label: string, title: string | RegExp, unit?: string][] };
+export const ECON_PICK: Pick[] = [
+  { c: "US", name: "미국 CPI(소비자물가)", grade: "최상", parts: [["전월", "Inflation Rate MoM"], ["전년", "Inflation Rate YoY"], ["근원 전월", "Core Inflation Rate MoM"]] },
+  { c: "US", name: "FOMC 금리 결정", grade: "최상", parts: [["금리", "Interest Rate"]] },
+  { c: "US", name: "미국 고용(비농업)", grade: "최상", parts: [["일자리", "Non Farm Payrolls", "천 명"], ["실업률", "Unemployment Rate"]] },
+  { c: "US", name: "미국 PPI(생산자물가)", grade: "상", parts: [["전월", "PPI MoM"], ["근원 전월", "Core PPI MoM"]] },
+  { c: "US", name: "미국 PCE(근원)", grade: "상", parts: [["전월", "Core PCE Price Index MoM"], ["전년", "Core PCE Price Index YoY"]] },
+  { c: "US", name: "FOMC 의사록", grade: "상", parts: [["", "FOMC Minutes"]] },
+  { c: "US", name: "미국 소매판매", grade: "상", parts: [["전월", "Retail Sales MoM"]] },
+  { c: "US", name: "미국 GDP", grade: "중", parts: [["전기 대비 연율", /^GDP Growth Rate QoQ( Adv| Second Est| Final)?$/]] },
+  { c: "US", name: "미국 ISM 제조업", grade: "중", parts: [["", "ISM Manufacturing PMI"]] },
+  { c: "US", name: "미국 ISM 서비스업", grade: "중", parts: [["", "ISM Services PMI"]] },
+  { c: "US", name: "미국 JOLTs 구인", grade: "중", parts: [["구인", "JOLTs Job Openings", "백만 건"]] },
+  { c: "US", name: "미시간 소비심리(예비)", grade: "중", parts: [["", "Michigan Consumer Sentiment Prel"]] },
+  { c: "US", name: "미국 신규 실업수당 청구", grade: "중", parts: [["청구", "Initial Jobless Claims", "천 건"]] },
+  { c: "US", name: "미국 수입물가", grade: "중", parts: [["전월", "Import Prices MoM"]] },
+  // 유럽·일본 중앙은행(사용자 2026-12-14 사진 "ECB 금리 결정 … 이건 못 가져와?") — 서버 수집이 EU·JP 는 금리만 담는다
+  { c: "EU", name: "ECB 금리 결정", grade: "상", parts: [["예금금리", "Deposit Facility Rate"], ["기준금리", "ECB Interest Rate Decision"]] },
+  { c: "JP", name: "일본은행(BOJ) 금리 결정", grade: "상", parts: [["금리", "Interest Rate"]] },
+  { c: "KR", name: "한은 금리 결정", grade: "최상", parts: [["금리", "Interest Rate"]] },
+  { c: "KR", name: "한국 수출", grade: "상", parts: [["전년", "Exports YoY"]] },
+  { c: "KR", name: "한국 소비자물가", grade: "중", parts: [["전년", "Inflation Rate YoY"]] },
+];
+
+/** live/econ.json 행 = [날짜ISO, 나라, 제목, 중요도, 실제, 이전, 예상, 단위, 기간] */
+type EconRow = [string, string, string, number, number | null, number | null, number | null, string, string];
+
+const num = (v: number, unit: string) => {
+  const s = Math.abs(v) >= 100 ? v.toFixed(0) : String(Math.round(v * 100) / 100);
+  return unit === "%" ? `${v > 0 ? "+" : ""}${s}%` : s;
+};
+const KO_MONTH = (period: string) => { const m = /^([A-Z][a-z]{2})/.exec(period); const i = m ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].indexOf(m[1]) : -1; return i >= 0 ? `${i + 1}월` : /^Q\d/.test(period) ? `${period.slice(1, 2)}분기` : ""; };
+
+export function econEvents(rows: EconRow[], fromYmd: string, toYmd: string): MarketEvent[] {
+  const out: MarketEvent[] = [];
+  const hit = (t: string | RegExp, title: string) => typeof t === "string" ? t === title : t.test(title);
+  const used = new Set<string>();
+  for (const p of ECON_PICK) {
+    for (const r of rows) {
+      if (r[1] !== p.c || !hit(p.parts[0][1], r[2])) continue;
+      const k = `${p.name}|${r[0]}`;
+      if (used.has(k)) continue;
+      used.add(k);
+      const ms = Date.parse(r[0]);
+      if (!Number.isFinite(ms)) continue;
+      const kst = new Date(ms + 9 * 3600_000).toISOString();
+      const kstDate = kst.slice(0, 10);
+      if (kstDate < fromYmd || kstDate > toYmd) continue;
+      // 사진(사용자 2026-12-14)처럼 "이전 전월 +0.3% · 전년 +6.5% · 예상 전월 +0.2%" — 발표 뒤엔 "발표 전월 … · 예상 …"
+      const got = p.parts.flatMap(([label, t, unitName]) => {
+        const x = rows.find(z => z[0] === r[0] && z[1] === p.c && hit(t, z[2]));
+        if (!x) return [];
+        const [, , , , a, prev, f, unit] = x;
+        const signed = /전월|전년|연율/.test(label);   // 변화율만 +/− — 금리·지수·건수는 수준
+        const u = (v: number) => `${label ? `${label} ` : ""}${signed ? num(v, unit) : `${Math.abs(v) >= 100 ? v.toFixed(0) : Math.round(v * 100) / 100}${unit === "%" ? "%" : ""}`}${unitName ? ` ${unitName}` : ""}`;
+        return [{ a: a != null ? u(a) : null, prev: prev != null ? u(prev) : null, f: f != null ? u(f) : null }];
+      });
+      const done = got.some(g => g.a);
+      const seg = (k: "a" | "prev" | "f") => got.map(g => g[k]).filter(Boolean).join(" · ");
+      const bits = [done ? `발표 ${seg("a")}` : seg("prev") ? `이전 ${seg("prev")}` : "", seg("f") ? `예상 ${seg("f")}` : ""].filter(Boolean);
+      const mon = KO_MONTH(r[8]);
+      out.push({
+        kind: "econ", country: p.c, kstDate, kstTime: kst.slice(11, 16), grade: p.grade,
+        title: `${mon && !/금리|의사록|청구/.test(p.name) ? `${mon} ` : ""}${p.name}`,
+        detail: bits.join(" · ") || undefined,
+      });
+    }
+  }
+  return out;
+}
+
+/** 서버 수집본에서 경제지표 일정(없으면 빈 배열 — 만기일·실적은 그대로) */
+export async function fetchEconEvents(fromYmd: string, toYmd: string): Promise<MarketEvent[]> {
+  const live = await fetchLive<{ fetchedAt: number; rows: EconRow[] }>("econ");
+  return live && Array.isArray(live.rows) ? econEvents(live.rows, fromYmd, toYmd) : [];
+}

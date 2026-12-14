@@ -9,6 +9,7 @@ import { openExternal } from "../lib/toss";
 import { openGoogleAi, aiNowStamp } from "../lib/googleAi";
 import { canAnyStockInfo, openAnyStockInfo } from "../lib/foreignInfo";
 import { canStockInfo, openStockInfo } from "../lib/tickPopup";
+import { expiryEvents, fetchEconEvents, type MarketEvent } from "../lib/calendarEvents";
 import type { ConsensusItem } from "./ConsensusTab";
 
 const WEEKS = 12;   // 다음 분기까지(서버 수집 창 +90일 안 — 주말엔 다음 월요일부터라 +85일까지, 사용자 2026-12-14 "제한 두지 말고 이후 건들도")
@@ -19,13 +20,14 @@ const kstToday = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0
 const addDays = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
 const dowOf = (ymd: string) => new Date(`${ymd}T00:00:00Z`).getUTCDay();
 
+function hmLabel(hm: string): string {
+  const h = Number(hm.slice(0, 2));
+  const part = h < 6 ? "새벽" : h < 12 ? "오전" : h < 18 ? "오후" : "밤";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${part} ${h12}:${hm.slice(3)}`;
+}
 function timeLabel(e: EarningsEvent): string {
-  if (e.kstTime) {
-    const h = Number(e.kstTime.slice(0, 2));
-    const part = h < 6 ? "새벽" : h < 12 ? "오전" : h < 18 ? "오후" : "밤";
-    const h12 = h % 12 === 0 ? 12 : h % 12;
-    return `${part} ${h12}:${e.kstTime.slice(3)}`;
-  }
+  if (e.kstTime) return hmLabel(e.kstTime);
   return e.session === "pre" ? "장 전" : e.session === "post" ? "장 후" : "";
 }
 
@@ -35,7 +37,9 @@ export function EarningsCalendarTab({ items }: {
 }) {
   const [country, setCountry] = useState<"all" | "US" | "KR">("all");
   const [mineOnly, setMineOnly] = useState(false);
-  const [impactOnly, setImpactOnly] = useState(false);   // 🇰🇷 한국 증시 영향 큰 것만
+  const [impactOnly, setImpactOnly] = useState(true);   // 🇰🇷 영향 큰 것만 — 기본 켬(사용자 2026-12-14 "영향 큰 것만 디폴트로")
+  // 실적·경제지표·만기일 켜고 끄기(사용자 2026-12-14 "옵션/선물 만기일 · CPI 발표일" → 한 타임라인에)
+  const [kinds, setKinds] = useState({ earn: true, econ: true, expiry: true });   // 🇰🇷 한국 증시 영향 큰 것만
   const today = kstToday();
   // 이번 주 월요일(한국). 토·일엔 지난 주가 다 끝났으니 다음 주 월요일부터
   const dow = dowOf(today);
@@ -103,6 +107,26 @@ export function EarningsCalendarTab({ items }: {
     return m;
   }, [q.data, country, mineOnly, impactOnly, mine]);
 
+  const econQ = useQuery({
+    queryKey: ["market-econ", monday],
+    queryFn: () => fetchEconEvents(monday, end),
+    staleTime: 3600_000, gcTime: 6 * 3600_000, refetchOnWindowFocus: false, retry: 1,
+  });
+  const mktByDay = useMemo(() => {
+    const m = new Map<string, MarketEvent[]>();
+    if (mineOnly) return m;   // 내 종목만 = 실적만
+    for (const e of [...(kinds.expiry ? expiryEvents(monday, end) : []), ...(kinds.econ ? econQ.data ?? [] : [])]) {
+      if (country !== "all" && (country === "KR" ? e.country !== "KR" : e.country === "KR")) continue;   // 🇺🇸 = 해외(ECB·BOJ 포함)
+      if (impactOnly && e.grade === "중") continue;
+      const arr = m.get(e.kstDate) ?? [];
+      arr.push(e);
+      m.set(e.kstDate, arr);
+    }
+    return m;
+  }, [econQ.data, kinds, country, mineOnly, impactOnly, monday, end]);
+  const earnByDay = kinds.earn ? byDay : new Map<string, EarningsEvent[]>();
+  const mktCount = [...mktByDay.values()].reduce((n, a) => n + a.length, 0);
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 px-1">
@@ -124,8 +148,15 @@ export function EarningsCalendarTab({ items }: {
                             ${impactOnly ? "bg-rose-600 text-white border-rose-600" : "bg-white text-rose-700 border-rose-300 hover:bg-rose-50"}`}>
           🇰🇷 영향 큰 것만
         </button>
+        <span className="inline-flex rounded border border-gray-300 overflow-hidden text-[12px] font-bold">
+          {([["earn", "실적"], ["econ", "📊 지표"], ["expiry", "⏳ 만기"]] as const).map(([k, l]) => (
+            <button key={k} onClick={() => setKinds(v => ({ ...v, [k]: !v[k] }))}
+                    title={k === "econ" ? "CPI·PPI·FOMC·고용·PCE·소매판매·한은 금리·한국 수출 등 — TradingView 경제 캘린더(3~4주 앞까지 잡힘)" : k === "expiry" ? "국내 둘째 목요일·미국 셋째 금요일(3·6·9·12월 = 동시만기)" : "실적 발표"}
+                    className={`px-2 py-0.5 border-l first:border-l-0 border-gray-300 ${kinds[k] ? "bg-indigo-600 text-white" : "bg-white text-gray-500 hover:bg-gray-100"}`}>{l}</button>
+          ))}
+        </span>
         <span className="text-[11px] text-gray-500">
-          {q.isLoading ? "불러오는 중…" : q.isError ? "불러오기 실패 — 잠시 뒤 다시" : `${q.data?.length ?? 0}건`}
+          {q.isLoading ? "불러오는 중…" : q.isError ? "불러오기 실패 — 잠시 뒤 다시" : `실적 ${[...earnByDay.values()].reduce((n, x) => n + x.length, 0)}건${mktCount ? ` · 지표·만기 ${mktCount}` : ""}`}
           {" · 한국 시간 · 미국 시총 400억달러↑ · 한국 시총 3조↑ · 내 관심종목 · 지수·업종 카드 종목"}
         </span>
       </div>
@@ -133,15 +164,56 @@ export function EarningsCalendarTab({ items }: {
       {/* 타임라인 — 발표 있는 날만 세로로(사용자 2026-12-14 "없는 날은 빼자" · "주별로 나누지 말고" · "타임라인처럼 세로로").
           날짜는 그 날 첫 줄에만, 같은 날 안에선 시각순(시각 미정은 뒤). 주말(미국 금요일 장 후 → 한국 토요일 새벽)도 있으면 들어온다 */}
       {(() => {
-        const days = Array.from({ length: WEEKS * 7 }, (_, d) => addDays(monday, d)).filter(d => (byDay.get(d)?.length ?? 0) > 0);
-        if (!days.length) return <div className="max-w-3xl border border-gray-200 rounded-lg bg-white px-2 py-1.5 text-[11px] text-gray-400">{q.isLoading ? "불러오는 중…" : "12주 안에 발표 없음"}</div>;
+        const days = Array.from({ length: WEEKS * 7 }, (_, d) => addDays(monday, d)).filter(d => (earnByDay.get(d)?.length ?? 0) + (mktByDay.get(d)?.length ?? 0) > 0);
+        if (!days.length) return <div className="max-w-3xl border border-gray-200 rounded-lg bg-white px-2 py-1.5 text-[11px] text-gray-400">{q.isLoading ? "불러오는 중…" : "12주 안에 일정 없음"}</div>;
+        const weekEnd = addDays(monday, 6);
         const tKey = (e: EarningsEvent) => e.kstTime ?? (e.session === "pre" ? "22:00" : e.session === "post" ? "05:00" : "99:99");
         return (
-          <div className="max-w-3xl border border-gray-200 rounded-lg overflow-hidden bg-white divide-y divide-gray-100">   {/* bg-white — 야간 배경에서 글자가 묻히지 않게 */}
-            {days.flatMap(d => {
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
+            {/* 이번 주는 파란 테두리 블록으로 왼쪽, 나머지는 오른쪽(사용자 2026-12-14 "이번주는 블럭으로 강조" · "이번주를 왼쪽 나머지를 오른쪽")
+                — 좁은 화면은 위아래. 주말엔 다음 주가 첫 블록 */}
+            {[days.filter(d => d <= weekEnd), days.filter(d => d > weekEnd)].map((group, gi) => group.length > 0 && (
+              <div key={gi} className={`min-w-0 rounded-lg overflow-hidden bg-white ${gi === 0 ? "border-2 border-blue-400 shadow-sm" : "border border-gray-200"}`}>   {/* bg-white — 야간 배경에서 글자가 묻히지 않게 */}
+                {gi === 0 && <div className="px-2 py-0.5 bg-blue-50 border-b border-blue-200 text-[11.5px] font-bold text-blue-800">{monday > today ? "다음 주" : "이번 주"} · {monday.slice(5).replace("-", "/")} ~ {weekEnd.slice(5).replace("-", "/")}</div>}
+                <div className="divide-y divide-gray-100">
+            {group.flatMap(d => {
               const isToday = d === today;
-              const list = [...(byDay.get(d) ?? [])].sort((a, b) => tKey(a).localeCompare(tKey(b)));   // 안정 정렬 — 같은 시각이면 내 종목 → 한국 영향 → 시총
-              return list.map((e, i) => {
+              // 실적 + 지표·만기를 한 줄로, 시각순(안정 정렬 — 같은 시각이면 지표·만기 먼저, 실적은 내 종목 → 한국 영향 → 시총)
+              const rows: ({ k: "m"; m: MarketEvent; t: string } | { k: "e"; e: EarningsEvent; t: string })[] = [
+                ...(mktByDay.get(d) ?? []).map(m => ({ k: "m" as const, m, t: m.kstTime ?? "99:99" })),
+                ...(earnByDay.get(d) ?? []).map(e => ({ k: "e" as const, e, t: tKey(e) })),
+              ].sort((a, b) => a.t.localeCompare(b.t));
+              // "오늘"처럼 며칠 남았는지(사용자 2026-12-14 "오늘 표시처럼 몇일 전인지 추가")
+              const relDay = (x: string) => { const n = Math.round((Date.parse(`${x}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400_000);
+                return n === 0 ? "오늘" : n === 1 ? "내일" : n === 2 ? "모레" : n > 0 ? `${n}일 뒤` : `${-n}일 전`; };
+              const dateCell = (i: number) => (
+                <div className={`w-[4.6rem] shrink-0 self-start pt-0.5 font-bold tabular-nums ${isToday ? "text-blue-700" : "text-gray-800"}`}>
+                  {i === 0 && <>{d.slice(5).replace("-", "/")} {DOW[dowOf(d)]}<span className={`block text-[10px] font-normal ${isToday ? "" : "text-gray-500"}`}>{relDay(d)}</span></>}
+                </div>
+              );
+              return rows.map((row, i) => {
+                if (row.k === "m") {
+                  const m = row.m;
+                  return (
+                    <div key={`${d}:m:${m.title}:${m.kstTime}`}
+                         className={`flex items-center gap-2 px-2 py-1.5 text-[13px] ${m.grade === "최상" ? "bg-indigo-50/80" : ""} ${d < today ? "opacity-50" : ""}`}>
+                      {dateCell(i)}
+                      <div className="w-[4.2rem] shrink-0 self-start pt-0.5 text-[12px] tabular-nums text-gray-500">{m.kstTime ? hmLabel(m.kstTime) : "미정"}</div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="shrink-0 text-[11px]">{({ US: "🇺🇸", KR: "🇰🇷", EU: "🇪🇺", JP: "🇯🇵" } as const)[m.country]}</span>
+                          <span className="shrink-0 text-[12px]">{m.kind === "econ" ? "📊" : "⏳"}</span>
+                          <span className={`truncate ${m.grade === "중" ? "text-gray-700" : "font-bold text-gray-900"}`}>{m.title}</span>
+                        </div>
+                        {m.detail && <div className="text-[11.5px] leading-snug text-gray-500 pl-[2.2rem]">{m.detail}</div>}
+                      </div>
+                      <span title="중요도 — 지표는 TradingView 중요도와 시장 영향으로 정함"
+                            className={`shrink-0 self-start mt-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold border
+                                        ${m.grade === "최상" ? "bg-indigo-600 text-white border-indigo-600" : m.grade === "상" ? "text-amber-700 border-amber-400 bg-white" : "text-gray-500 border-gray-300 bg-white"}`}>{m.grade}</span>
+                    </div>
+                  );
+                }
+                const e = row.e;
                 const my = mine.has(e.code);
                 const impact = krImpactOf(e);
                 const t = timeLabel(e);
@@ -152,9 +224,7 @@ export function EarningsCalendarTab({ items }: {
                   <div key={`${d}:${e.country}:${e.code}`}
                        className={`flex items-center gap-2 px-2 py-1.5 text-[13px] ${impact ? "bg-rose-50/70" : my ? "bg-yellow-50" : ""} ${d < today ? "opacity-50" : ""}`}
                        title={`${e.name} (${e.code}) · ${d} ${t || "시각 미정"} (한국 시간)${impact ? `\n한국 영향: ${impact}` : ""}`}>
-                    <div className={`w-[4.6rem] shrink-0 font-bold tabular-nums ${isToday ? "text-blue-700" : "text-gray-800"}`}>
-                      {i === 0 && <>{d.slice(5).replace("-", "/")} {DOW[dowOf(d)]}{isToday && <span className="block text-[10px] font-normal">오늘</span>}</>}
-                    </div>
+                    {dateCell(i)}
                     <div className={`w-[4.2rem] shrink-0 text-[12px] tabular-nums ${e.session === "post" ? "text-violet-600" : "text-gray-500"}`}>{t || "미정"}</div>
                     <div className="min-w-0 flex-1 flex items-center gap-1.5">
                       <span className="shrink-0 text-[11px]">{e.country === "US" ? "🇺🇸" : "🇰🇷"}</span>
@@ -182,6 +252,9 @@ export function EarningsCalendarTab({ items }: {
                 );
               });
             })}
+                </div>
+              </div>
+            ))}
           </div>
         );
       })()}

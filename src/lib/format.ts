@@ -178,6 +178,8 @@ const US_MARKET_HOLIDAYS = new Set<string>([
   "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31",
   "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
 ]);
+/** 그 날(ET 날짜)이 미국 정규장 휴장일인가 — 만기일 계산(lib/calendarEvents)용 */
+export const isUsMarketHoliday = (ymd: string) => US_MARKET_HOLIDAYS.has(ymd);
 // 특정 timezone 의 현재 날짜 "YYYY-MM-DD" (en-CA = ISO 형식)
 const DATE_FMT = new Map<string, Intl.DateTimeFormat>();   // 포매터는 한 번만(nowInTz 와 같은 이유)
 function dateFmt(tz: string): Intl.DateTimeFormat {
