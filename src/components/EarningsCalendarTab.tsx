@@ -269,7 +269,7 @@ export function EarningsCalendarTab({ items }: {
                                 </li>
                               );
                             }
-                            const e = it.e, impact = krImpactOf(e), my = mine.has(e.code);
+                            const e = it.e, impact = e.country === "US" ? krImpactOf(e) : null, my = mine.has(e.code);   // 국내 종목은 강조 안 함(사용자 2026-12-14 "국내 종목 강조 제거") — 미국 대장주만 빨강
                             return (
                               <li key={`e:${e.country}:${e.code}`} title={`${e.name} (${e.code}) · ${timeLabel(e) || "시각 미정"}${impact ? `\n한국 영향: ${impact}` : ""}`}
                                   className={`flex items-center gap-0.5 rounded px-0.5 text-[12px] leading-[18px] ${my ? "bg-yellow-100" : ""} ${impact ? "font-bold text-rose-700" : "text-gray-700"}`}>
@@ -354,7 +354,7 @@ export function EarningsCalendarTab({ items }: {
                 }
                 const e = row.e;
                 const my = mine.has(e.code);
-                const impact = krImpactOf(e);
+                const impact = e.country === "US" ? krImpactOf(e) : null;   // 국내 종목은 강조 안 함(사용자 2026-12-14) — '영향 큰 것만' 거르기는 그대로
                 const t = timeLabel(e);
                 const url = discUrl(e);
                 // 앱에선 stopPropagation 만 하면 창 전체 링크 가로채기까지 막혀 아무것도 안 열렸다(사용자 2026-11-03 "앱에서 공시 클릭이 안 돼") → 직접 openExternal
