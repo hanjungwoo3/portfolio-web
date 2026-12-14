@@ -251,13 +251,12 @@ export function EtfCompositionDialog({ isOpen, onClose, ticker, etfName, onReque
             </button>
           )}
           {!isCompare && usHoldings.length > 0 && (
-            // 카드보기 | 수급보기 둘 중 하나(사용자 2026-12-15 "수급보기X 는 카드보기 ?")
-            <span className="inline-flex rounded border border-emerald-300 overflow-hidden text-[11px] font-bold">
-              {([[false, "🗂️ 카드보기", "구성종목 카드·파이"], [true, "⚡ 수급보기", "미국 구성종목의 실시간 체결(매수·매도) 흐름 — 반도체 수급(미국)과 같은 그림"]] as const).map(([v, l, t]) => (
-                <button key={l} type="button" onClick={() => setFlowOpen(() => v)} title={t}
-                        className={`px-2 py-1 ${flowOpen === v ? "bg-emerald-600 text-white" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"}`}>{l}</button>
-              ))}
-            </span>
+            // 지금 아닌 쪽 단추 하나만(사용자 2026-12-15 "카드보기에는 수급보기만 수급보기에는 카드보기만")
+            <button type="button" onClick={() => setFlowOpen(o => !o)}
+                    title={flowOpen ? "구성종목 카드·파이로" : "미국 구성종목의 실시간 체결(매수·매도) 흐름 — 반도체 수급(미국)과 같은 그림"}
+                    className="inline-flex items-center gap-1 px-2 py-1 border rounded text-[11px] font-bold border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100">
+              {flowOpen ? "🗂️ 카드보기" : "⚡ 수급보기"}
+            </button>
           )}
           {isCompare && secondEtf && (
             <button onClick={() => setGraphOpen(true)}
