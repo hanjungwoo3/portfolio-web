@@ -4,7 +4,7 @@
 //   금액은 원화(토스 priceKrw × 수량) — 국내 탭과 같은 억 단위로 읽게. 과거 체결 API 가 없어 화면이 꺼져 있던 동안은 빈칸.
 import { useEffect, useState } from "react";
 import { fetchTossUsTicks, fetchTossUsMinuteToday, type TossUsTick } from "./api";
-import { isDirectApp } from "./nativeProxy";
+import { canCollectHidden, bgInterval } from "./bgWake";
 import { bigGet, bigSet } from "./bigStore";
 import { kisGet, isKisLinkOn } from "./broker";
 
@@ -137,10 +137,13 @@ export function usWeekendClosedNow(): boolean {
   const n = etNow();
   return usWeekendClosed(new Date(`${n.date}T12:00:00Z`).getUTCDay(), n.min);
 }
-let bgTimer: ReturnType<typeof setInterval> | null = null;
+let bgTimer: (() => void) | null = null;
+let bgWait: ReturnType<typeof setInterval> | null = null;
 export function usBgRunning(): boolean { return bgTimer != null; }
+// 앱 + 확장 직결(1.3.2~, 사용자 2026-12-14 "탭 켜져 있을 때 수집하는거") — 확장은 연결이 늦게 확인되니 15초마다 다시 본다
 export function startUsBackgroundTicks() {
-  if (bgTimer || !isDirectApp()) return;
+  if (bgTimer) return;
+  if (!canCollectHidden()) { bgWait ??= setInterval(() => { if (canCollectHidden()) { clearInterval(bgWait!); bgWait = null; startUsBackgroundTicks(); } }, 15_000); return; }
   const poll = async () => {
     const n = etNow(), wd = new Date(`${n.date}T12:00:00Z`).getUTCDay();
     // 토스 데이마켓(ET 20:00~04:00, 한국 낮)까지 — 미국 주말(ET 금 20:00 ~ 일 20:00)만 쉰다(사용자 2026-11-23 "켜 있는 동안 4개 종목은 수집하지 않아?")
@@ -150,7 +153,7 @@ export function startUsBackgroundTicks() {
     }
   };
   void poll();
-  bgTimer = setInterval(poll, POLL_MS);
+  bgTimer = bgInterval(() => { void poll(); }, POLL_MS);
   startKisSampler();
 }
 
@@ -167,7 +170,7 @@ async function kisSnap(ticker: string): Promise<{ khms: string; price: number; t
   const tvol = Number(r?.tvol), vpow = Number(r?.vpow), price = Number(r?.last);
   return r?.khms && tvol > 0 && vpow > 0 ? { khms: r.khms, price, tvol, vpow } : null;
 }
-let kisTimer: ReturnType<typeof setTimeout> | null = null;
+let kisTimer: (() => void) | null = null;
 function startKisSampler() {
   if (kisTimer) return;
   const run = async () => {
@@ -187,9 +190,13 @@ function startKisSampler() {
         } catch { /* 다음 분 */ }
       }
     }
-    kisTimer = setTimeout(run, 60_000 - (Date.now() % 60_000) + 3_000);
   };
-  kisTimer = setTimeout(run, 60_000 - (Date.now() % 60_000) + 3_000);
+  // 매분 3초 뒤 한 번 — 5초마다(숨긴 탭은 확장 tick) 보고 분이 바뀌었으면 돈다(늦춰진 타이머로 몇 분을 건너뛰지 않게)
+  let lastMin = Math.floor(Date.now() / 60_000);
+  kisTimer = bgInterval(() => {
+    const now = Date.now(), m = Math.floor(now / 60_000);
+    if (m !== lastMin && now % 60_000 >= 3_000) { lastMin = m; void run(); }
+  }, 5_000);
 }
 
 /** 한투 1분 기록 → 분별 매수·매도(바로 앞 분 기록이 있는 분만). 금액 = 수량 × 그 분 값 × 환율(토스 원화/달러) */
@@ -222,7 +229,7 @@ export function useUsTickFlow(tossCode: string, enabled = true): UsTickFlow {
     let alive = true;
     const tick = async () => {
       // 앱 배경 수집이 미국 장 시간에 이미 받는 중이면 화면은 따로 안 부른다(같은 호출 두 번 방지)
-      if (document.hidden || (usBgRunning() && US_SEMI_STOCKS.some(s => s.toss === tossCode) && Date.now() - (box(tossCode).at ?? 0) < 15_000)) return;
+      if ((document.hidden && !canCollectHidden()) || (usBgRunning() && US_SEMI_STOCKS.some(s => s.toss === tossCode) && Date.now() - (box(tossCode).at ?? 0) < 15_000)) return;
       try {
         const ts = await fetchTossUsTicks(tossCode);
         if (!alive) return;
@@ -232,8 +239,8 @@ export function useUsTickFlow(tossCode: string, enabled = true): UsTickFlow {
       } catch (e) { if (alive) setError((e as Error).message); }
     };
     void tick();
-    const id = setInterval(tick, POLL_MS);
-    return () => { alive = false; clearInterval(id); };
+    const stop = bgInterval(() => { void tick(); }, POLL_MS);
+    return () => { alive = false; stop(); };
   }, [tossCode, enabled]);
   // 켜기 전·꺼져 있던 분은 1분봉(가격·거래량)으로 — 5분마다, **최근 2시간만**(사용자 2026-11-21 "켜기 전의 거래기록은 없어?" → "2시간 정도만")
   const [fill, setFill] = useState<Map<string, UsMinute>>(new Map());

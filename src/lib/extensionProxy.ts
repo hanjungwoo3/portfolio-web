@@ -38,7 +38,13 @@ if (typeof window !== "undefined" && typeof window.postMessage === "function" &&
       if (!ready || version !== v) {
         ready = true; version = v;
         readyListeners.forEach(l => l());
+        syncWake();
       }
+      return;
+    }
+    if (kind === "tick") {   // 확장의 배경 깨우기(1.3.2~) — 숨긴 탭에서도 바로 온다
+      tickSubs.forEach(f => { try { f(); } catch { /* 한 구독자 실패가 나머지를 막지 않게 */ } });
+      if (tickSubs.size) window.postMessage({ [TAG]: "wake", on: true }, "*");   // 다시 등록 = 서비스워커도 계속 깨어 있게
       return;
     }
     if (kind !== "res") return;
@@ -47,6 +53,25 @@ if (typeof window !== "undefined" && typeof window.postMessage === "function" &&
   });
   // 콘텐트 스크립트는 document_start 에 붙지만, 순서를 보장받지 않으므로 이쪽에서도 물어본다.
   window.postMessage({ [TAG]: "ping" }, "*");
+}
+
+// ─── 배경 깨우기(확장 1.3.2~, 사용자 2026-12-14 "탭 켜져 있을 때 수집하는거 작업하자") ───
+//   숨긴 탭은 크롬이 타이머를 1분에 한 번으로 늦춘다 → 확장이 5초마다 'tick' 메시지로 깨운다. 구독자가 있을 때만 등록
+const tickSubs = new Set<() => void>();
+export const EXTENSION_WAKE_MIN_VERSION = "1.3.2";
+function syncWake() {
+  if (!ready || !version || compareVersion(version, EXTENSION_WAKE_MIN_VERSION) < 0 || typeof window === "undefined" || typeof window.postMessage !== "function") return;
+  window.postMessage({ [TAG]: "wake", on: tickSubs.size > 0 }, "*");
+}
+/** 확장 tick 구독 — 돌려준 함수로 해제. 확장이 없거나 옛 버전이면 아무 일도 없다 */
+export function onExtensionTick(fn: () => void): () => void {
+  const first = tickSubs.size === 0;
+  tickSubs.add(fn);
+  if (first) syncWake();
+  return () => { tickSubs.delete(fn); if (!tickSubs.size) syncWake(); };
+}
+export function extensionHasWake(): boolean {
+  return !!version && compareVersion(version, EXTENSION_WAKE_MIN_VERSION) >= 0;
 }
 
 export function isExtensionProxyReady(): boolean {
@@ -74,7 +99,7 @@ export function useExtensionProxyReady(): boolean {
 
 // 앱이 기대하는 확장 버전 — 확장을 고칠 때 manifest.json 과 함께 올린다.
 // 개발자 모드 설치는 자동 업데이트가 없어, 이 값보다 낮으면 설정에서 재설치를 안내한다.
-export const EXPECTED_EXTENSION_VERSION = "1.3.1";
+export const EXPECTED_EXTENSION_VERSION = "1.3.2";
 
 // ★ 확장 zip 받기 경로는 여기 하나뿐이다. GitHub `/releases/latest` 로 보내면 안 된다 —
 //   이 저장소는 확장(zip)과 앱(apk) 릴리스를 함께 내므로 앱 릴리스가 최신이면 확장

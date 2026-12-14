@@ -3,6 +3,7 @@
 //   1초마다 kis_ws_poll(codes) → 그 사이 쌓인 체결을 종목별 구독자에게 나눠 준다. 구독자가 없으면 멈춘다(30초 뒤 네이티브가 연결 정리).
 import { isKisLinkOn, kisInvoke } from "./broker";
 import type { TossTick } from "./api";
+import { bgInterval } from "./bgWake";
 
 // H0STCNT0 필드(공식 예제 ccnl_krx.py columns 순서) — 쓰는 것만
 const F = { CODE: 0, HOUR: 1, PRICE: 2, VOL: 12, CUM: 13, DVSN: 21 } as const;
@@ -14,7 +15,7 @@ const invoke = kisInvoke;
 export type KisWsStatus = "" | "connecting" | "live" | `error: ${string}`;
 type Cb = (ticks: TossTick[]) => void;
 const subs = new Map<string, Set<Cb>>();
-let timer: ReturnType<typeof setInterval> | null = null;
+let timer: (() => void) | null = null;   // bgInterval 멈춤 함수
 let status: KisWsStatus = "";
 let liveAt = 0;
 
@@ -75,8 +76,9 @@ async function poll() {
   }
 }
 
-function ensureTimer() { if (!timer) { timer = setInterval(() => { void poll(); }, 1_000); void poll(); } }
-function stopIfIdle() { if (!subs.size && !qsubs.size && !msubs.size && !fsubs.size && timer) { clearInterval(timer); timer = null; status = ""; void invoke()?.("kis_ws_poll", { codes: [] }).catch(() => {}); } }
+// 숨긴 탭에서도 확장 tick(5초)으로 받는다 — 30초 동안 안 받으면 확장이 웹소켓을 끊는다(사용자 2026-12-14)
+function ensureTimer() { if (!timer) { timer = bgInterval(() => { void poll(); }, 1_000); void poll(); } }
+function stopIfIdle() { if (!subs.size && !qsubs.size && !msubs.size && !fsubs.size && timer) { timer(); timer = null; status = ""; void invoke()?.("kis_ws_poll", { codes: [] }).catch(() => {}); } }
 
 /** 종목 체결 구독 — 돌려준 함수로 해제. 앱·한국투자 연동이 아니면 아무것도 안 한다 */
 export function subscribeKisTicks(code: string, cb: Cb): () => void {

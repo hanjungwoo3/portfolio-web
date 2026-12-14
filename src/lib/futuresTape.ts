@@ -1,6 +1,7 @@
 // 코스피200 선물 장중 기록기 — 앱이 켜져 있는 동안(어느 탭이든) 1분마다 한 번(사용자 2026-11-03 "외국인 K200 선물 2단계").
 //   ① 시장 미결제약정·선물가(한경, 무료 — 웹·앱 모두)  ② 외국인 순매수 계약(한국투자, 앱+연동일 때만 — 지연 없음)
 //   둘 다 무료 출처에 장중 이력이 없어 직접 쌓는다. 날짜(KST)가 바뀌면 버린다. 주간 선물장 08:45~15:46 만.
+import { bgInterval } from "./bgWake";
 import { lsLastFail } from "./lsGuard";
 import { bigGet, bigSet } from "./bigStore";
 import { fetchKrFuturesLive } from "./api";
@@ -120,5 +121,5 @@ export function startFuturesTape(): void {
     if (changed) window.dispatchEvent(new Event(TAPE_EVENT));
   };
   void tick();
-  setInterval(() => { void tick(); }, 60_000);   // 숨겨 둔 창에서도 — 그래야 장 시작부터 이어진다
+  bgInterval(() => { void tick(); }, 60_000);   // 숨겨 둔 창에서도 — 그래야 장 시작부터 이어진다(확장 tick 이면 늦춰지지 않게)
 }

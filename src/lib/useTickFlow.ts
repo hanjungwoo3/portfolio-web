@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { fetchTossTicks, fetchTossMinuteLatest, fetchTossMinutePrevDay } from "./api";
 import { krRegStart } from "./format";
 import { kisWsLive, subscribeKisTicks } from "./kisWs";
+import { canCollectHidden, bgInterval } from "./bgWake";
 import { tickBox, ingestTicks, onBox, prevBox, BIG_STEPS, type MinuteFlow, type BigTrade } from "./tickStore";
 import { backfillTickMinutes, backfillPct } from "./kisTickBackfill";
 
@@ -82,7 +83,7 @@ export function useTickFlow(code: string, enabled = true): TickFlow {
     let alive = true;
     const tick = async () => {
       // 웹소켓이 살아 있고 **실제로 체결이 들어오는 중**일 때만 토스는 쉰다(NXT 시간엔 한투 KRX 체결이 조용할 수 있다)
-      if (document.hidden || (kisWsLive() && Date.now() - tickBox(code).kisLastAt < 20_000)) return;
+      if ((document.hidden && !canCollectHidden()) || (kisWsLive() && Date.now() - tickBox(code).kisLastAt < 20_000)) return;
       try {
         const ts = await fetchTossTicks(code);
         if (!alive) return;
@@ -94,8 +95,8 @@ export function useTickFlow(code: string, enabled = true): TickFlow {
     };
     const unsub = subscribeKisTicks(code, ts => { if (alive) { setError(undefined); ingestTicks(code, ts, "kis"); } });
     void tick();
-    const id = setInterval(tick, POLL_MS);
-    return () => { alive = false; clearInterval(id); unsub(); };
+    const stop = bgInterval(() => { void tick(); }, POLL_MS);   // 숨긴 탭은 확장 tick 으로(직결일 때만 실제로 부른다)
+    return () => { alive = false; stop(); unsub(); };
   }, [code, enabled]);
   const s = tickBox(code);
   // 실시간·거슬러 채운 분이 있으면 그것, 없는 분만 1분봉으로. 맨 마지막 실시간 분 뒤의 1분봉은 버린다(진행 중인 분을 덮지 않게)

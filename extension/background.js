@@ -246,6 +246,22 @@ function clearGoogleToken(token) {
   });
 }
 
+// ─── 배경 깨우기(1.3.2~, 사용자 2026-12-14 "탭 켜져 있을 때 수집하는거 작업하자") ─────────
+//   크롬은 숨긴 탭(다른 탭·최소화)의 타이머를 5분 뒤부터 1분에 한 번으로 늦춘다 → 5초 체결·1초 웹소켓 받기가 끊긴다.
+//   확장이 5초마다 그 탭에 'tick' 을 보내면 탭은 메시지를 받는 즉시 깨어 할 일을 한다(메시지는 늦추지 않는다).
+//   탭이 tick 마다 다시 등록(bgwake on)하므로 그 메시지가 서비스워커도 계속 깨워 둔다. 3분 동안 소식 없는 탭·닫힌 탭은 뺀다.
+const WAKE = new Map();   // tabId → 마지막 등록 시각
+const WAKE_MS = 5000, WAKE_TTL = 3 * 60_000;
+let wakeTimer = null;
+function wakeLoop() {
+  const now = Date.now();
+  for (const [tab, at] of WAKE) {
+    if (now - at > WAKE_TTL) { WAKE.delete(tab); continue; }
+    chrome.tabs.sendMessage(tab, { type: "tick" }, { frameId: 0 }).catch(() => WAKE.delete(tab));   // 맨 위 프레임만(팝업 iframe 제외)
+  }
+  if (!WAKE.size && wakeTimer) { clearInterval(wakeTimer); wakeTimer = null; }
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg) return;
   if (msg.type === "ping") { sendResponse({ ok: true }); return; }
@@ -260,6 +276,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === "googleTokenClear") {
     clearGoogleToken(msg.token).then(sendResponse);
     return true;
+  }
+  if (msg.type === "bgwake") {
+    // 배경 깨우기 등록·해제(1.3.2~) — 앱 페이지 탭만
+    const from = (_sender && (_sender.url || (_sender.tab && _sender.tab.url))) || "";
+    const tab = _sender && _sender.tab && _sender.tab.id;
+    if (tab == null || !/^https:\/\/hanjungwoo3\.github\.io\/|^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(from)) return;
+    if (msg.on) { WAKE.set(tab, Date.now()); if (!wakeTimer) wakeTimer = setInterval(wakeLoop, WAKE_MS); }
+    else WAKE.delete(tab);
+    return;
   }
   if (msg.type === "broker") {
     // 한국투자 — 앱 페이지(콘텐트 스크립트)에서 온 것만. 다른 사이트에서 온 메시지는 받지 않는다

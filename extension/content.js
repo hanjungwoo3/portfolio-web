@@ -15,6 +15,11 @@ window.addEventListener("message", (e) => {
     window.postMessage({ [TAG]: "ready", version: VERSION }, "*");
     return;
   }
+  // 배경 깨우기 등록·해제(1.3.2~) — 답은 필요 없다
+  if (m[TAG] === "wake") {
+    try { chrome.runtime.sendMessage({ type: "bgwake", on: !!m.on }, () => { void chrome.runtime.lastError; }); } catch { /* 확장이 새로고침됨 */ }
+    return;
+  }
   if (m[TAG] !== "req") return;
 
   // 확장을 새로고침·업데이트하면 이미 열려 있던 탭의 콘텐트 스크립트는 끊긴다
@@ -50,6 +55,11 @@ window.addEventListener("message", (e) => {
       "*",
     );
   }
+});
+
+// 서비스워커의 배경 깨우기 → 페이지로(숨긴 탭도 메시지는 바로 받는다)
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg && msg.type === "tick") window.postMessage({ [TAG]: "tick" }, "*");
 });
 
 // 앱이 늦게 로드돼도, 콘텐트 스크립트가 늦게 붙어도 만나도록 양쪽에서 알린다.
