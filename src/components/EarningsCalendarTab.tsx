@@ -9,7 +9,7 @@ import { openExternal } from "../lib/toss";
 import { openGoogleAi, aiNowStamp } from "../lib/googleAi";
 import { canAnyStockInfo, openAnyStockInfo } from "../lib/foreignInfo";
 import { canStockInfo, openStockInfo } from "../lib/tickPopup";
-import { expiryEvents, holidayEvents, fetchEconEvents, econNextPoll, fmtEconVal, type CalendarEvent } from "../lib/calendarEvents";
+import { expiryEvents, holidayEvents, fetchEconEvents, econNextPoll, econPending, fmtEconVal, type CalendarEvent } from "../lib/calendarEvents";
 import type { ConsensusItem } from "./ConsensusTab";
 
 const WEEKS = 12;   // 다음 분기까지(서버 수집 창 +90일 안 — 주말엔 다음 월요일부터라 +85일까지, 사용자 2026-12-14 "제한 두지 말고 이후 건들도")
@@ -195,6 +195,19 @@ export function EarningsCalendarTab({ items }: {
                     className={`px-2 py-0.5 border-l first:border-l-0 border-gray-300 ${kinds[k] ? "bg-indigo-600 text-white" : "bg-white text-gray-500 hover:bg-gray-100"}`}>{l}</button>
           ))}
         </span>
+        {/* 🔄 다시 받기(사용자 2026-12-15 "수동갱신 버튼을 다는건 어때? 시간이 지난경우 조회하도록") —
+             발표 시각이 지났는데 값이 비었으면 주황으로 눈에 띄게. 실적·지표 둘 다 다시 */}
+        {(() => {
+          const waiting = econPending(econQ.data ?? []);
+          const busy = q.isFetching || econQ.isFetching;
+          return (
+            <button onClick={() => { void q.refetch(); void econQ.refetch(); }} disabled={busy}
+                    title={waiting ? "발표 시각이 지났는데 아직 값이 없는 지표가 있어요 — 눌러서 다시 받기(2분마다 저절로도 받는다)" : "실적·지표 다시 받기"}
+                    className={`px-2 py-0.5 rounded border text-[12px] font-bold ${waiting ? "border-amber-400 bg-amber-50 text-amber-700 hover:bg-amber-100" : "border-gray-300 bg-white text-gray-600 hover:bg-gray-100"} disabled:opacity-50`}>
+              <span className={busy ? "inline-block animate-spin" : ""}>🔄</span>{waiting ? " 발표값 받기" : ""}
+            </button>
+          );
+        })()}
         <span className="text-[11px] text-gray-500">
           {q.isLoading ? "불러오는 중…" : q.isError ? "불러오기 실패 — 잠시 뒤 다시" : `실적 ${[...earnByDay.values()].reduce((n, x) => n + x.length, 0)}건${mktCount ? ` · 지표·만기 ${mktCount}` : ""}`}
           {" · 한국 시간 · 미국 시총 400억달러↑ · 한국 시총 3조↑ · 내 관심종목 · 지수·업종 카드 종목"}
