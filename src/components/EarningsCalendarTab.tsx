@@ -1,6 +1,6 @@
 // 실적 일정 탭 — 이번 주부터 12주, 발표 있는 날만 세로 타임라인. 날짜·시각은 전부 한국 시간.
 //   데이터·한국 시간 변환 규칙은 lib/earnings. 내 관심종목은 노란 배경 + ★ 로 맨 위.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchEarningsCalendar, krImpactOf, type EarningsEvent } from "../lib/earnings";
 import { fetchDartDayPreferServer } from "../lib/dartDisclosures";
@@ -45,10 +45,29 @@ export function EarningsCalendarTab({ items }: {
   const [monthOff, setMonthOff] = useState(0);   // 0 = 이번 달
   const [openDays, setOpenDays] = useState<Set<string>>(new Set());   // "+N개 더" 펼친 날
   const [evPick, setEvPick] = useState<CalendarEvent | null>(null);     // 지표·만기 누르면 뜨는 작은 창(링크·AI, 사용자 2026-12-14 "금리 결정이나 그런건 링크는?")
+  // 마우스를 올리면 같은 창을 그 항목 옆에(사용자 2026-12-15 "마우스 오버와 클릭을 분리하지말고 오버시에 클릭한 레이어 띄워")
+  //   올린 채로는 떠 있고, 항목·창 밖으로 나가면 잠깐 뒤 닫힘. 누르면 고정(밖을 누르거나 Esc·✕ 로 닫힘)
+  const [evAt, setEvAt] = useState<{ left: number; top: number; bottom: number } | null>(null);
+  const [evPinned, setEvPinned] = useState(false);
+  const evTimer = useRef<number | null>(null);
+  const evKeep = () => { if (evTimer.current) { clearTimeout(evTimer.current); evTimer.current = null; } };
+  const evShow = (m: CalendarEvent, el: HTMLElement, pin: boolean) => {
+    evKeep();
+    const r = el.getBoundingClientRect();
+    setEvAt({ left: r.left, top: r.top, bottom: r.bottom });
+    setEvPick(m);
+    setEvPinned(p => pin || (p && evPick === m));
+  };
+  const evLeave = () => {
+    if (evPinned) return;
+    evKeep();
+    evTimer.current = window.setTimeout(() => { setEvPick(null); evTimer.current = null; }, 200);
+  };
+  const evClose = () => { evKeep(); setEvPick(null); setEvPinned(false); };
   // Esc 로 닫기(사용자 2026-12-14 "esc 로 창 안 닫혀") — 캡처 단계에서 받아 뒤쪽 창(종목정보 등)까지 같이 닫히지 않게
   useEffect(() => {
     if (!evPick) return;
-    const h = (ev: KeyboardEvent) => { if (ev.key === "Escape") { ev.stopPropagation(); setEvPick(null); } };
+    const h = (ev: KeyboardEvent) => { if (ev.key === "Escape") { ev.stopPropagation(); evClose(); } };
     window.addEventListener("keydown", h, true);
     return () => window.removeEventListener("keydown", h, true);
   }, [evPick]);
@@ -279,8 +298,9 @@ export function EarningsCalendarTab({ items }: {
                             if (it.k === "m") {
                               const m = it.m;
                               return (
-                                <li key={`m:${m.title}:${m.kstTime}`} title={`${m.kstTime ? hmLabel(m.kstTime) : m.kind === "holiday" ? "종일" : "시각 미정"} · ${m.title}${m.detail ? `\n${m.detail}` : ""}\n(누르면 링크·AI 요약)`}
-                                    onClick={() => setEvPick(m)}
+                                <li key={`m:${m.title}:${m.kstTime}`}
+                                    onMouseEnter={ev => evShow(m, ev.currentTarget, false)} onMouseLeave={evLeave}
+                                    onClick={ev => evShow(m, ev.currentTarget, true)}
                                     className={`truncate cursor-pointer hover:brightness-95 rounded px-1 text-[12px] leading-[18px]
                                                 ${m.kind === "holiday" ? "bg-gray-200 text-gray-700 font-bold" : m.grade === "최상" ? "bg-indigo-600 text-white font-bold" : m.grade === "상" ? "bg-amber-100 text-amber-900 font-bold" : "bg-gray-100 text-gray-600"}`}>
                                   {it.sun && <span className="mr-0.5 text-red-500">일</span>}{m.kind === "econ" ? "📊" : m.kind === "holiday" ? "🏖️" : "⏳"}{flag[m.country]} {m.kstTime && m.kind !== "holiday" ? `${m.kstTime} ` : ""}{m.title.replace(/^\d+월 /, "").replace(/^(국내|미국) 증시 휴장 — /, "$1 휴장 ")}
@@ -376,7 +396,8 @@ export function EarningsCalendarTab({ items }: {
                         <div className="flex items-center gap-1.5">
                           <span className="shrink-0 text-[11px]">{({ US: "🇺🇸", KR: "🇰🇷", EU: "🇪🇺", JP: "🇯🇵" } as const)[m.country]}</span>
                           <span className="shrink-0 text-[12px]">{m.kind === "econ" ? "📊" : m.kind === "holiday" ? "🏖️" : "⏳"}</span>
-                          <button onClick={() => setEvPick(m)} className={`truncate text-left hover:text-blue-600 hover:underline ${m.grade === "중" ? "text-gray-700" : "font-bold text-gray-900"}`}>{m.title}</button>
+                          <button onMouseEnter={ev => evShow(m, ev.currentTarget, false)} onMouseLeave={evLeave}
+                                  onClick={ev => evShow(m, ev.currentTarget, true)} className={`truncate text-left hover:text-blue-600 hover:underline ${m.grade === "중" ? "text-gray-700" : "font-bold text-gray-900"}`}>{m.title}</button>
                         </div>
                         {/* 목록에도 창과 같은 표(사용자 2026-12-15 "월/목록 화면에도 강조하자 색으로 / 표를 그대로 넣어도 좋고") — 발표 굵게, 예상보다 높으면 빨강·낮으면 파랑 */}
                         {m.table ? <div className="pl-[2.2rem]"><EconTable table={m.table} compact /></div>
@@ -427,14 +448,25 @@ export function EarningsCalendarTab({ items }: {
           ? `${aiNowStamp()} 기준. ${m.title} (${m.kstDate} 한국 시간 ${m.kstTime ?? ""} 발표) — ① 결과 또는 예상치 한 줄(${m.detail ?? ""}) ② 예상 대비 서프라이즈·쇼크 여부 ③ 금리·달러·나스닥·코스피에 준 영향(또는 줄 영향) 한 줄 ④ 다음 일정에서 볼 점 한 줄.`
           : `${aiNowStamp()} 기준. ${m.title} (${m.kstDate}) — 이번 만기의 특징(미결제약정·프로그램 매매·변동성) 한 줄, 만기 전후 코스피·미국 증시 흐름에서 볼 점 한 줄.`;
         return (
-          <div role="dialog" aria-label={m.title} className="fixed inset-0 z-[80] flex items-center justify-center bg-black/30 p-4" onClick={() => setEvPick(null)}>
-            <div className="w-full max-w-md rounded-xl bg-white shadow-xl border border-gray-200 p-4 space-y-2" onClick={ev => ev.stopPropagation()}>
+          <>
+          {/* 고정(누름)이면 투명 바닥 — 밖을 누르면 닫힘. 마우스만 올린 동안엔 바닥 없음(옆 항목으로 바로 옮겨 갈 수 있게) */}
+          {evPinned && <div className="fixed inset-0 z-[79]" onClick={evClose} />}
+          {(() => {
+            // 항목 바로 아래(공간 없으면 위), 화면 밖으로 안 나가게
+            const W = Math.min(448, window.innerWidth - 16), H = 330;
+            const at = evAt ?? { left: (window.innerWidth - W) / 2, top: window.innerHeight / 2 - H / 2, bottom: window.innerHeight / 2 - H / 2 };
+            const left = Math.max(8, Math.min(at.left, window.innerWidth - W - 8));
+            const below = at.bottom + 4 + H <= window.innerHeight;
+            const style = below ? { left, top: at.bottom + 4, width: W } : { left, bottom: Math.max(8, window.innerHeight - at.top + 4), width: W };
+            return (
+            <div role="dialog" aria-label={m.title} style={style} onMouseEnter={evKeep} onMouseLeave={evLeave}
+                 className="fixed z-[80] rounded-xl bg-white shadow-xl border border-gray-200 p-4 space-y-2">
               <div className="flex items-start gap-2">
                 <div className="min-w-0">
                   <div className="text-[12px] text-gray-500">{when} · 한국 시간</div>
                   <div className="text-[16px] font-bold text-gray-900">{({ US: "🇺🇸", KR: "🇰🇷", EU: "🇪🇺", JP: "🇯🇵" } as const)[m.country]} {m.title}</div>
                 </div>
-                <button onClick={() => setEvPick(null)} className="ml-auto text-gray-400 hover:text-gray-700 text-lg leading-none" aria-label="닫기">✕</button>
+                <button onClick={evClose} className="ml-auto text-gray-400 hover:text-gray-700 text-lg leading-none" aria-label="닫기">✕</button>
               </div>
               {/* 값은 세로 표로(사용자 2026-12-14 "정렬을 하고(세로로) 색도 넣고 강조도 하고") — 발표는 굵게, 예상보다 높으면 빨강·낮으면 파랑 */}
               {m.table ? <EconTable table={m.table} /> : m.detail && <div className="text-[13px] text-gray-700 leading-relaxed">{m.detail}</div>}
@@ -445,7 +477,9 @@ export function EarningsCalendarTab({ items }: {
               </div>
               {m.kind === "econ" && !m.chartUrl && <div className="text-[11px] text-gray-400">링크는 서버 수집이 한 번 돈 뒤(1시간 안) 생깁니다.</div>}
             </div>
-          </div>
+            );
+          })()}
+          </>
         );
       })()}
       <div className="text-[11px] text-gray-400 px-1 leading-relaxed">
