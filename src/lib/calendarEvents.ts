@@ -184,6 +184,16 @@ export function econEvents(rows: EconRow[], fromYmd: string, toYmd: string): Cal
   return out;
 }
 
+/** 발표 시각이 지났는데(3시간 안) 값이 아직 빈 지표가 있나 — 있으면 화면이 2분마다 다시 받는다
+ *  (사용자 2026-12-15 "자동 갱신이야?" — 서버도 같은 조건에서 매번 받는다, portfolio-etf-index scripts/live.js) */
+export function econPending(evs: CalendarEvent[], now = Date.now()): boolean {
+  return evs.some(e => {
+    if (e.kind !== "econ" || !e.kstTime || !e.table?.length || e.table.some(t => t.a != null)) return false;
+    const t = Date.parse(`${e.kstDate}T${e.kstTime}:00+09:00`);
+    return t <= now && now - t < 3 * 3600_000;
+  });
+}
+
 /** 서버 수집본에서 경제지표 일정(없으면 빈 배열 — 만기일·실적은 그대로) */
 export async function fetchEconEvents(fromYmd: string, toYmd: string): Promise<CalendarEvent[]> {
   const live = await fetchLive<{ fetchedAt: number; rows: EconRow[] }>("econ");
