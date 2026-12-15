@@ -154,7 +154,9 @@ export async function fetchEarningsCalendar(
   if (live && live.from <= fromYmd && live.to >= toYmd && Array.isArray(live.us) && Array.isArray(live.kr)) {
     usTop = live.us.map(d => ({ s: "", d }));
     krTop = live.kr.map(d => ({ s: "", d }));
-    [usMine, krMine] = await watchScans();
+    // 내 관심종목 직접 조회가 실패해도(공용 프록시 한도 초과 등) 서버본만으로 보여 준다
+    //   (2026-12-15 실측: 프록시 3곳 다 막혀 관심종목 2콜이 실패 → 서버본이 있는데도 달력 전체가 '불러오기 실패')
+    [usMine, krMine] = await watchScans().catch(() => [[], []] as ScanRow[][]);
   } else {
     [usTop, krTop, [usMine, krMine], usDone, krDone] = await Promise.all([
       scan("america", { filter: [inRange, { left: "market_cap_basic", operation: "greater", right: 40e9 }],
