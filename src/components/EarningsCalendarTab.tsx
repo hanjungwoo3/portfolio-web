@@ -293,7 +293,7 @@ export function EarningsCalendarTab({ items }: {
                                     const lbl = r.label === "값" ? "" : `${r.label} `;
                                     return (
                                       <span className={`block truncate text-[11.5px] ${r.a != null ? "font-extrabold" : "font-normal opacity-80"}`}>
-                                        {r.a == null && "예상 "}{lbl}{fmtEconVal(v, r.unit, r.signed, r.unitName)}
+                                        {r.a == null && "예상 "}{lbl}<span className={diff != null && Math.abs(diff) >= 1e-9 ? (diff > 0 ? "text-red-600" : "text-blue-600") : ""}>{fmtEconVal(v, r.unit, r.signed, r.unitName)}</span>
                                         {diff != null && Math.abs(diff) >= 1e-9 && <span className={`ml-1 px-0.5 rounded bg-white ${diff > 0 ? "text-red-600" : "text-blue-600"}`}>{diff > 0 ? "▲상회" : "▼하회"}</span>}
                                         {diff != null && Math.abs(diff) < 1e-9 && <span className="ml-1 opacity-80">부합</span>}
                                       </span>
@@ -378,7 +378,9 @@ export function EarningsCalendarTab({ items }: {
                           <span className="shrink-0 text-[12px]">{m.kind === "econ" ? "📊" : m.kind === "holiday" ? "🏖️" : "⏳"}</span>
                           <button onClick={() => setEvPick(m)} className={`truncate text-left hover:text-blue-600 hover:underline ${m.grade === "중" ? "text-gray-700" : "font-bold text-gray-900"}`}>{m.title}</button>
                         </div>
-                        {m.detail && <div className="text-[11.5px] leading-snug text-gray-500 pl-[2.2rem]">{m.detail}</div>}
+                        {/* 목록에도 창과 같은 표(사용자 2026-12-15 "월/목록 화면에도 강조하자 색으로 / 표를 그대로 넣어도 좋고") — 발표 굵게, 예상보다 높으면 빨강·낮으면 파랑 */}
+                        {m.table ? <div className="pl-[2.2rem]"><EconTable table={m.table} compact /></div>
+                                 : m.detail && <div className="text-[11.5px] leading-snug text-gray-500 pl-[2.2rem]">{m.detail}</div>}
                       </div>
                       <span title="중요도 — 지표는 TradingView 중요도와 시장 영향으로 정함"
                             className={`shrink-0 self-start mt-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold border
@@ -435,40 +437,7 @@ export function EarningsCalendarTab({ items }: {
                 <button onClick={() => setEvPick(null)} className="ml-auto text-gray-400 hover:text-gray-700 text-lg leading-none" aria-label="닫기">✕</button>
               </div>
               {/* 값은 세로 표로(사용자 2026-12-14 "정렬을 하고(세로로) 색도 넣고 강조도 하고") — 발표는 굵게, 예상보다 높으면 빨강·낮으면 파랑 */}
-              {m.table ? (() => {
-                const done = m.table.some(r => r.a != null);
-                return (
-                  <table className="w-full text-[13px] tabular-nums border-collapse">
-                    <thead>
-                      <tr className="text-[11px] text-gray-500 border-b border-gray-200">
-                        <th className="text-left font-normal py-1">항목</th>
-                        <th className="text-right font-normal py-1">이전</th>
-                        <th className="text-right font-normal py-1 text-blue-700">예상</th>
-                        <th className={`text-right py-1 ${done ? "font-bold text-gray-900" : "font-normal text-gray-400"}`}>발표</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {m.table.map(r => {
-                        const f = (v: number | null) => v == null ? "—" : fmtEconVal(v, r.unit, r.signed, r.unitName);
-                        const diff = r.a != null && r.f != null ? r.a - r.f : null;
-                        const tone = diff == null || Math.abs(diff) < 1e-9 ? "text-gray-900" : diff > 0 ? "text-red-600" : "text-blue-600";
-                        return (
-                          <tr key={r.label} className="border-b border-gray-100 last:border-b-0">
-                            <td className="py-1.5 text-gray-700 font-bold">{r.label}</td>
-                            <td className="py-1.5 text-right text-gray-500">{f(r.prev)}</td>
-                            <td className="py-1.5 text-right text-blue-700">{f(r.f)}</td>
-                            <td className={`py-1.5 text-right ${r.a != null ? `text-[15px] font-extrabold ${tone}` : "text-gray-300"}`}>
-                              {f(r.a)}
-                              {diff != null && <span className={`ml-1 px-1 rounded text-[10px] font-bold align-middle ${Math.abs(diff) < 1e-9 ? "bg-gray-100 text-gray-600" : diff > 0 ? "bg-red-50 text-red-600" : "bg-blue-50 text-blue-600"}`}>
-                                {Math.abs(diff) < 1e-9 ? "부합" : diff > 0 ? "상회" : "하회"}</span>}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                );
-              })() : m.detail && <div className="text-[13px] text-gray-700 leading-relaxed">{m.detail}</div>}
+              {m.table ? <EconTable table={m.table} /> : m.detail && <div className="text-[13px] text-gray-700 leading-relaxed">{m.detail}</div>}
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {m.chartUrl && <button onClick={() => openExternal(m.chartUrl!)} className="px-2 py-1 rounded border border-gray-300 text-[12px] font-bold text-gray-700 hover:bg-gray-50">📈 이력·차트(TradingView)</button>}
                 {m.sourceUrl && <button onClick={() => openExternal(m.sourceUrl!)} className="px-2 py-1 rounded border border-gray-300 text-[12px] font-bold text-gray-700 hover:bg-gray-50">🏛️ 공식 발표처</button>}
@@ -484,5 +453,44 @@ export function EarningsCalendarTab({ items }: {
         미국 장 후 발표는 한국 다음 날 새벽, 장 전 발표는 한국 같은 날 밤(서머타임 끝나면 1시간 늦게)이다.
       </div>
     </div>
+  );
+}
+
+/** 지표 값 표(이전·예상·발표) — 창과 목록이 같이. 발표는 굵게, 예상보다 높으면 빨강·낮으면 파랑 + 상회/하회 */
+function EconTable({ table, compact = false }: { table: NonNullable<CalendarEvent["table"]>; compact?: boolean }) {
+  const done = table.some(r => r.a != null);
+  const py = compact ? "py-0.5" : "py-1.5";
+  return (
+    <table className={`${compact ? "w-[26rem] max-w-full table-fixed text-[12px]" : "w-full text-[13px]"} tabular-nums border-collapse`}>
+      {/* 목록에선 칸 너비 고정 — 표마다 줄이 어긋났다(사용자 2026-12-15 "줄 맞춰") */}
+      {compact && <colgroup><col className="w-[7rem]" /><col className="w-[5.5rem]" /><col className="w-[5.5rem]" /><col /></colgroup>}
+      <thead>
+        <tr className={`${compact ? "text-[10.5px]" : "text-[11px]"} text-gray-500 border-b border-gray-200`}>
+          <th className={`text-left font-normal ${compact ? "py-0.5" : "py-1"}`}>항목</th>
+          <th className={`text-right font-normal ${compact ? "py-0.5" : "py-1"}`}>이전</th>
+          <th className={`text-right font-normal ${compact ? "py-0.5" : "py-1"} text-blue-700`}>예상</th>
+          <th className={`text-right ${compact ? "py-0.5" : "py-1"} ${done ? "font-bold text-gray-900" : "font-normal text-gray-400"}`}>발표</th>
+        </tr>
+      </thead>
+      <tbody>
+        {table.map(r => {
+          const f = (v: number | null) => v == null ? "—" : fmtEconVal(v, r.unit, r.signed, r.unitName);
+          const diff = r.a != null && r.f != null ? r.a - r.f : null;
+          const tone = diff == null || Math.abs(diff) < 1e-9 ? "text-gray-900" : diff > 0 ? "text-red-600" : "text-blue-600";
+          return (
+            <tr key={r.label} className="border-b border-gray-100 last:border-b-0">
+              <td className={`${py} text-gray-700 font-bold`}>{r.label}</td>
+              <td className={`${py} text-right text-gray-500`}>{f(r.prev)}</td>
+              <td className={`${py} text-right text-blue-700`}>{f(r.f)}</td>
+              <td className={`${py} text-right ${r.a != null ? `${compact ? "text-[13px]" : "text-[15px]"} font-extrabold ${tone}` : "text-gray-300"}`}>
+                {f(r.a)}
+                {diff != null && <span className={`ml-1 px-1 rounded text-[10px] font-bold align-middle ${Math.abs(diff) < 1e-9 ? "bg-gray-100 text-gray-600" : diff > 0 ? "bg-red-50 text-red-600" : "bg-blue-50 text-blue-600"}`}>
+                  {Math.abs(diff) < 1e-9 ? "부합" : diff > 0 ? "상회" : "하회"}</span>}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }
