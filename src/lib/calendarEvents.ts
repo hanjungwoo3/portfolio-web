@@ -194,6 +194,20 @@ export function econPending(evs: CalendarEvent[], now = Date.now()): boolean {
   });
 }
 
+/** 다음에 다시 받을 때까지(ms) — 기다리는 값이 있으면 2분, 없으면 다음 발표 1분 뒤(최대 1시간), 아무것도 없으면 false.
+ *  ⚠️ react-query 는 refetchInterval 함수를 '받을 때'만 다시 계산한다 — 발표 전에 false 를 주면 발표 시각이 와도 영영 안 깨어났다
+ *  (사용자 2026-12-15 22:48 "아직 안가져오는데?" — 서버엔 PPI 값이 있었다) → 다음 발표 시각에 맞춰 깨운다. */
+export function econNextPoll(evs: CalendarEvent[], now = Date.now()): number | false {
+  if (econPending(evs, now)) return 120_000;
+  let next = Infinity;
+  for (const e of evs) {
+    if (e.kind !== "econ" || !e.kstTime || !e.table?.length || e.table.some(t => t.a != null)) continue;
+    const t = Date.parse(`${e.kstDate}T${e.kstTime}:00+09:00`);
+    if (t > now && t < next) next = t;
+  }
+  return next === Infinity ? false : Math.min(3600_000, Math.max(60_000, next - now + 60_000));
+}
+
 /** 서버 수집본에서 경제지표 일정(없으면 빈 배열 — 만기일·실적은 그대로) */
 export async function fetchEconEvents(fromYmd: string, toYmd: string): Promise<CalendarEvent[]> {
   const live = await fetchLive<{ fetchedAt: number; rows: EconRow[] }>("econ");

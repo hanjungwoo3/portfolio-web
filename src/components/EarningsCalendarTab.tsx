@@ -9,7 +9,7 @@ import { openExternal } from "../lib/toss";
 import { openGoogleAi, aiNowStamp } from "../lib/googleAi";
 import { canAnyStockInfo, openAnyStockInfo } from "../lib/foreignInfo";
 import { canStockInfo, openStockInfo } from "../lib/tickPopup";
-import { expiryEvents, holidayEvents, fetchEconEvents, econPending, fmtEconVal, type CalendarEvent } from "../lib/calendarEvents";
+import { expiryEvents, holidayEvents, fetchEconEvents, econNextPoll, fmtEconVal, type CalendarEvent } from "../lib/calendarEvents";
 import type { ConsensusItem } from "./ConsensusTab";
 
 const WEEKS = 12;   // 다음 분기까지(서버 수집 창 +90일 안 — 주말엔 다음 월요일부터라 +85일까지, 사용자 2026-12-14 "제한 두지 말고 이후 건들도")
@@ -143,8 +143,8 @@ export function EarningsCalendarTab({ items }: {
     queryKey: ["market-econ", evFrom],
     queryFn: () => fetchEconEvents(evFrom, end),
     staleTime: 3600_000, gcTime: 6 * 3600_000, refetchOnWindowFocus: false, retry: 1,
-    // 발표 직후 값이 아직 비었으면 2분마다(서버도 그동안 매번 받는다) — 채워지면 멈춘다
-    refetchInterval: qq => econPending(qq.state.data ?? []) ? 120_000 : false,
+    // 발표 직후 값이 아직 비었으면 2분마다(서버도 그동안 매번 받는다), 아니면 다음 발표 1분 뒤에 깨운다
+    refetchInterval: qq => econNextPoll(qq.state.data ?? []),
   });
   const mktByDay = useMemo(() => {
     const m = new Map<string, CalendarEvent[]>();
