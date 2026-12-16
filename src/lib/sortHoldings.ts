@@ -33,15 +33,15 @@ export const SORT_LABELS: Record<SortKey, string> = {
 
 // 키별 적응형 방향 라벨 — 의미가 자연 언어로 직관적
 export const DIRECTION_LABELS: Record<SortKey, { asc: string; desc: string }> = {
-  dayChange:  { asc: "작은값부터", desc: "큰값부터" },
-  dayPnl:     { asc: "많이 까먹은 순", desc: "많이 번 순" },
-  totalPnl:   { asc: "많이 까먹은 순", desc: "많이 번 순" },
+  dayChange:  { asc: "작은순", desc: "큰순" },
+  dayPnl:     { asc: "손실순", desc: "수익순" },
+  totalPnl:   { asc: "손실순", desc: "수익순" },
   volume:     { asc: "적은순",     desc: "많은순" },
-  input:      { asc: "처음부터",   desc: "나중부터" },
+  input:      { asc: "처음순",   desc: "나중순" },
   name:       { asc: "ㄱ → ㅎ",   desc: "ㅎ → ㄱ" },
-  investment: { asc: "작은값부터", desc: "큰값부터" },
+  investment: { asc: "작은순", desc: "큰순" },
   sector:     { asc: "ㄱ → ㅎ",   desc: "ㅎ → ㄱ" },
-  pnl:        { asc: "작은값부터", desc: "큰값부터" },
+  pnl:        { asc: "작은순", desc: "큰순" },
   buyDate:    { asc: "오래된순",   desc: "최신순" },
 };
 
