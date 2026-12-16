@@ -42,6 +42,15 @@ export function EarningsCalendarTab({ items }: {
   const [kinds, setKinds] = useState({ earn: true, econ: true, expiry: true });
   // 목록(세로 타임라인)이 기본(사용자 2026-12-14 "실적일정은 목록을 기본으로") — 월간 달력은 전환. 키를 v2 로 바꿔 전에 고른 '달력'도 목록부터
   const [view, setView] = useState<"cal" | "list">(() => { try { return localStorage.getItem("earn_view_v2") === "cal" ? "cal" : "list"; } catch { return "list"; } });
+  // 휴대폰 폭은 달력이 안 보여 목록만(사용자 2026-12-16 "모바일에서 실적 달력은 필요 없고") — 고른 값은 그대로 두고 보여줄 때만 목록
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 639px)");
+    const on = () => setNarrow(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  const shownView = narrow ? "list" : view;
   const [monthOff, setMonthOff] = useState(0);   // 0 = 이번 달
   const [openDays, setOpenDays] = useState<Set<string>>(new Set());   // "+N개 더" 펼친 날
   const [evPick, setEvPick] = useState<CalendarEvent | null>(null);     // 지표·만기 누르면 뜨는 작은 창(링크·AI, 사용자 2026-12-14 "금리 결정이나 그런건 링크는?")
@@ -201,12 +210,12 @@ export function EarningsCalendarTab({ items }: {
                             ${impactOnly ? "bg-rose-600 text-white border-rose-600" : "bg-white text-rose-700 border-rose-300 hover:bg-rose-50"}`}>
           🇰🇷 영향 큰 것만
         </button>
-        <span className="inline-flex rounded border border-gray-300 overflow-hidden text-[12px] font-bold">
+        {!narrow && <span className="inline-flex rounded border border-gray-300 overflow-hidden text-[12px] font-bold">
           {([["list", "☰ 목록"], ["cal", "📅 달력"]] as const).map(([k, l]) => (
             <button key={k} onClick={() => { setView(k); try { localStorage.setItem("earn_view_v2", k); } catch { /* 이번만 */ } }}
                     className={`px-2 py-0.5 border-l first:border-l-0 border-gray-300 ${view === k ? "bg-gray-900 text-white" : "bg-white text-gray-600 hover:bg-gray-100"}`}>{l}</button>
           ))}
-        </span>
+        </span>}
         <span className="inline-flex rounded border border-gray-300 overflow-hidden text-[12px] font-bold">
           {([["earn", "실적"], ["econ", "📊 지표"], ["expiry", "⏳ 만기·휴장"]] as const).map(([k, l]) => (
             <button key={k} onClick={() => setKinds(v => ({ ...v, [k]: !v[k] }))}
@@ -234,7 +243,7 @@ export function EarningsCalendarTab({ items }: {
       </div>
 
       {/* ─── 월간 달력(글씨 12px — 사용자 2026-12-14 "폰트 조금 크게") — 월~일 7칸, 한 달씩 ◀ ▶. 칸마다 지표·만기·휴장 → 실적(시각순), 8개 넘으면 "+N개 더"로 펼침 ─── */}
-      {view === "cal" && (() => {
+      {shownView === "cal" && (() => {
         const CAL_MAX = 8;
         const tKeyE = (e: EarningsEvent) => e.kstTime ?? (e.session === "pre" ? "22:00" : e.session === "post" ? "05:00" : "99:99");
         const maxOff = (Number(end.slice(0, 4)) - Number(today.slice(0, 4))) * 12 + Number(end.slice(5, 7)) - Number(today.slice(5, 7));
@@ -356,7 +365,7 @@ export function EarningsCalendarTab({ items }: {
 
       {/* 타임라인 — 발표 있는 날만 세로로(사용자 2026-12-14 "없는 날은 빼자" · "주별로 나누지 말고" · "타임라인처럼 세로로").
           날짜는 그 날 첫 줄에만, 같은 날 안에선 시각순(시각 미정은 뒤). 주말(미국 금요일 장 후 → 한국 토요일 새벽)도 있으면 들어온다 */}
-      {view === "list" && (() => {
+      {shownView === "list" && (() => {
         const days = Array.from({ length: WEEKS * 7 }, (_, d) => addDays(monday, d)).filter(d => (earnByDay.get(d)?.length ?? 0) + (mktByDay.get(d)?.length ?? 0) > 0);
         if (!days.length) return <div className="max-w-3xl border border-gray-200 rounded-lg bg-white px-2 py-1.5 text-[11px] text-gray-400">{q.isLoading ? "불러오는 중…" : "12주 안에 일정 없음"}</div>;
         const weekEnd = addDays(monday, 6);
@@ -389,7 +398,7 @@ export function EarningsCalendarTab({ items }: {
                   const m = row.m;
                   return (
                     <div key={`${d}:m:${m.title}:${m.kstTime}`}
-                         className={`flex items-center gap-2 px-2 py-1.5 text-[13px] ${m.kind === "holiday" ? "bg-gray-100" : m.grade === "최상" ? "bg-indigo-50/80" : ""} ${d < today ? "opacity-50" : ""}`}>
+                         className={`flex flex-wrap sm:flex-nowrap items-center gap-2 px-2 py-1.5 text-[13px] ${m.kind === "holiday" ? "bg-gray-100" : m.grade === "최상" ? "bg-indigo-50/80" : ""} ${d < today ? "opacity-50" : ""}`}>
                       {dateCell(i)}
                       <div className="w-[4.2rem] shrink-0 self-start pt-0.5 text-[12px] tabular-nums text-gray-500">{m.kstTime ? hmLabel(m.kstTime) : m.kind === "holiday" ? "종일" : "미정"}</div>
                       <div className="min-w-0 flex-1">
@@ -400,12 +409,14 @@ export function EarningsCalendarTab({ items }: {
                                   onClick={ev => evShow(m, ev.currentTarget, true)} className={`truncate text-left hover:text-blue-600 hover:underline ${m.grade === "중" ? "text-gray-700" : "font-bold text-gray-900"}`}>{m.title}</button>
                         </div>
                         {/* 목록에도 창과 같은 표(사용자 2026-12-15 "월/목록 화면에도 강조하자 색으로 / 표를 그대로 넣어도 좋고") — 발표 굵게, 예상보다 높으면 빨강·낮으면 파랑 */}
-                        {m.table ? <div className="pl-[2.2rem]"><EconTable table={m.table} compact /></div>
+                        {m.table ? !narrow && <div className="pl-[2.2rem]"><EconTable table={m.table} compact /></div>
                                  : m.detail && <div className="text-[11.5px] leading-snug text-gray-500 pl-[2.2rem]">{m.detail}</div>}
                       </div>
                       <span title="중요도 — 지표는 TradingView 중요도와 시장 영향으로 정함"
                             className={`shrink-0 self-start mt-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold border
                                         ${m.grade === "최상" ? "bg-indigo-600 text-white border-indigo-600" : m.grade === "상" ? "text-amber-700 border-amber-400 bg-white" : "text-gray-500 border-gray-300 bg-white"}`}>{m.grade}</span>
+                      {/* 휴대폰은 칸이 좁아 표가 찌그러진다 — 그 줄 아래 화면 폭 전체로(사용자 2026-12-16 "목록은 화면에 맞추자") */}
+                      {narrow && m.table && <div className="basis-full min-w-0"><EconTable table={m.table} compact /></div>}
                     </div>
                   );
                 }
@@ -495,9 +506,9 @@ function EconTable({ table, compact = false }: { table: NonNullable<CalendarEven
   const done = table.some(r => r.a != null);
   const py = compact ? "py-0.5" : "py-1.5";
   return (
-    <table className={`${compact ? "w-[26rem] max-w-full table-fixed text-[12px]" : "w-full text-[13px]"} tabular-nums border-collapse`}>
+    <table className={`${compact ? "w-full sm:w-[26rem] max-w-full table-fixed text-[12px]" : "w-full text-[13px]"} tabular-nums border-collapse`}>
       {/* 목록에선 칸 너비 고정 — 표마다 줄이 어긋났다(사용자 2026-12-15 "줄 맞춰") */}
-      {compact && <colgroup><col className="w-[7rem]" /><col className="w-[5.5rem]" /><col className="w-[5.5rem]" /><col /></colgroup>}
+      {compact && <colgroup><col className="w-[30%] sm:w-[7rem]" /><col className="w-[21%] sm:w-[5.5rem]" /><col className="w-[21%] sm:w-[5.5rem]" /><col /></colgroup>}
       <thead>
         <tr className={`${compact ? "text-[10.5px]" : "text-[11px]"} text-gray-500 border-b border-gray-200`}>
           <th className={`text-left font-normal ${compact ? "py-0.5" : "py-1"}`}>항목</th>
