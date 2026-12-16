@@ -19,7 +19,8 @@ export async function fetchOptionExpiries(toss: string): Promise<OptionExpiry[]>
   const r = await fetchProxied(`${BASE}/option-maturity-date/get-all?underlyingGuid=${encodeURIComponent(toss)}`);
   if (!r.ok) throw new Error(`옵션 만기 조회 실패 (HTTP ${r.status})`);
   const items = ((await r.json()) as { result?: { items?: { maturityDate?: string; displayLiquidationDateTime?: string }[] } }).result?.items ?? [];
-  return items.filter(x => x.maturityDate).map(x => ({ date: x.maturityDate!, label: x.displayLiquidationDateTime ?? undefined }));
+  // 「거래 종료」= 미국 날짜가 안 넘어가 목록에 남은 끝난 만기(수요일 만기가 있는 종목만 남아 종목마다 첫 만기가 갈렸다) → 뺀다
+  return items.filter(x => x.maturityDate && (x.displayLiquidationDateTime ?? "").trim() !== "거래 종료").map(x => ({ date: x.maturityDate!, label: x.displayLiquidationDateTime ?? undefined }));
 }
 
 export async function fetchOptionChain(toss: string, date: string): Promise<OptionStrike[]> {

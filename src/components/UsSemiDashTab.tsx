@@ -340,7 +340,8 @@ function useUsOption(toss: string, price?: number) {
   const setPick = (d: string) => setOptShared({ pick: d });
   const eq = useQuery({ queryKey: ["us-opt-exp", toss], queryFn: () => fetchOptionExpiries(toss), staleTime: 60 * 60_000, retry: 1 });
   // 기본 = 가장 가까운 금요일 만기 — 종목마다 수·월 만기가 있거나 없어 '맨 앞'이면 칸마다 날짜가 달랐다(사용자 2026-12-17 "16일 18일 그래프마다 다른데")
-  const pick = sharedPick && eq.data?.some(x => x.date === sharedPick) ? sharedPick : null;   // 고른 만기가 이 종목엔 없으면 기본으로
+  // 고른 만기가 이 종목엔 없으면(예: 월·수 만기 없는 종목) 그 뒤 가장 가까운 만기로 — 패널마다 날짜가 최대한 같게
+  const pick = sharedPick ? (eq.data?.find(x => x.date >= sharedPick)?.date ?? null) : null;
   const date = pick ?? (eq.data?.find(x => new Date(`${x.date}T00:00:00Z`).getUTCDay() === 5) ?? eq.data?.[0])?.date;
   const cq = useQuery({ queryKey: ["us-opt-chain", toss, date], queryFn: () => fetchOptionChain(toss, date!), enabled: !!date, staleTime: 30 * 60_000, refetchInterval: 30 * 60_000, retry: 1 });
   const pxR = price ? Math.round(price) : undefined;   // 1달러 단위로만 다시 계산(가격이 틱마다 바뀌어도 매번 안 돌게)
