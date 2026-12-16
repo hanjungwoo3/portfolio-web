@@ -335,7 +335,7 @@ const setOptShared = (p: Partial<typeof optShared>) => { optShared = { ...optSha
 const useOptShared = () => useSyncExternalStore(f => { optSubs.add(f); return () => { optSubs.delete(f); }; }, () => optShared);
 
 // 만기 목록·체인 — 옵션 줄과 행사가별 표가 같은 조회(react-query 캐시로 한 번만)
-function useUsOption(toss: string) {
+function useUsOption(toss: string, price?: number) {
   const { pick: sharedPick } = useOptShared();
   const setPick = (d: string) => setOptShared({ pick: d });
   const eq = useQuery({ queryKey: ["us-opt-exp", toss], queryFn: () => fetchOptionExpiries(toss), staleTime: 60 * 60_000, retry: 1 });
@@ -343,18 +343,19 @@ function useUsOption(toss: string) {
   const pick = sharedPick && eq.data?.some(x => x.date === sharedPick) ? sharedPick : null;   // 고른 만기가 이 종목엔 없으면 기본으로
   const date = pick ?? (eq.data?.find(x => new Date(`${x.date}T00:00:00Z`).getUTCDay() === 5) ?? eq.data?.[0])?.date;
   const cq = useQuery({ queryKey: ["us-opt-chain", toss, date], queryFn: () => fetchOptionChain(toss, date!), enabled: !!date, staleTime: 30 * 60_000, refetchInterval: 30 * 60_000, retry: 1 });
-  const sm = useMemo(() => (cq.data ? summarizeOptions(cq.data) : null), [cq.data]);
+  const pxR = price ? Math.round(price) : undefined;   // 1달러 단위로만 다시 계산(가격이 틱마다 바뀌어도 매번 안 돌게)
+  const sm = useMemo(() => (cq.data ? summarizeOptions(cq.data, pxR) : null), [cq.data, pxR]);
   return { eq, date, sm, setPick };
 }
 
 function OptionLadder({ toss, price }: { toss: string; price?: number }) {
-  const { eq, sm } = useUsOption(toss);
+  const { eq, sm } = useUsOption(toss, price);
   if (eq.isError || !sm) return null;
   return <OptionBars strikes={sm.strikes} price={price} maxPain={sm.maxPain} />;
 }
 
 function OptionLine({ toss, price }: { toss: string; price?: number }) {
-  const { eq, date, sm, setPick } = useUsOption(toss);
+  const { eq, date, sm, setPick } = useUsOption(toss, price);
   if (eq.isError || (eq.data && !eq.data.length)) return null;   // 옵션 없는 종목·조회 실패는 줄째로 뺀다
   const md = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
   const $ = (v: number | null | undefined) => (v == null ? "—" : `$${v % 1 ? v.toFixed(1) : v}`);
@@ -369,10 +370,10 @@ function OptionLine({ toss, price }: { toss: string; price?: number }) {
             </select>
           ) : <b className="text-[13px] text-gray-400">…</b>}
         </span>
-        <Stat label="풋/콜(미결제)" v={sm?.pcr != null ? <span className={sm.pcr > 1 ? "text-blue-600" : "text-rose-600"}>{sm.pcr.toFixed(2)}</span> : "—"}
-              hint={`풋 미결제 ÷ 콜 미결제(이 만기) — 1보다 크면 하락에 대비한 계약이 더 많다${sm ? `\n콜 ${sm.callOI.toLocaleString()} · 풋 ${sm.putOI.toLocaleString()} 계약` : ""}`} />
-        <Stat label="콜 최다" v={<span className="text-rose-600">{$(sm?.callWall)}</span>} hint="콜 미결제가 가장 많이 쌓인 행사가 — 위쪽 저항으로 읽힌다" />
-        <Stat label="풋 최다" v={<span className="text-blue-600">{$(sm?.putWall)}</span>} hint="풋 미결제가 가장 많이 쌓인 행사가 — 아래쪽 지지로 읽힌다" />
+        <Stat label="풋/콜(미결제·현재가±10%)" v={sm?.pcr != null ? <span className={sm.pcr > 1 ? "text-blue-600" : "text-rose-600"}>{sm.pcr.toFixed(2)}</span> : "—"}
+              hint={`풋 미결제 ÷ 콜 미결제(이 만기, 현재가 ±10% 행사가만 — 멀리 쌓인 계약이 비율을 뒤집지 않게) — 1보다 크면 하락에 대비한 계약이 더 많다${sm ? `\n콜 ${sm.callOI.toLocaleString()} · 풋 ${sm.putOI.toLocaleString()} 계약` : ""}`} />
+        <Stat label="콜 최다" v={<span className="text-rose-600">{$(sm?.callWall)}</span>} hint="콜 미결제가 가장 많이 쌓인 행사가(현재가 ±10% 안) — 위쪽 저항으로 읽힌다" />
+        <Stat label="풋 최다" v={<span className="text-blue-600">{$(sm?.putWall)}</span>} hint="풋 미결제가 가장 많이 쌓인 행사가(현재가 ±10% 안) — 아래쪽 지지로 읽힌다" />
         <Stat label="맥스페인" v={$(sm?.maxPain)} hint="만기일에 옵션을 산 쪽 손실이 가장 커지는 가격 — 만기가 가까우면 주가가 이쪽으로 끌리는 경향이 있다고 본다" />
       </div>
       {sm && <OptionVerdict sm={sm} price={price} />}

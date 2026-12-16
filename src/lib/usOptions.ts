@@ -47,11 +47,13 @@ export function nearStrikesDesc(all: OptionStrike[], px?: number, N = 13): Optio
   return all.slice(s0, s0 + N).reverse();
 }
 
-/** 풋/콜 비율(미결제), 콜·풋이 가장 많이 쌓인 행사가, 맥스페인(옵션 산 쪽 손실이 가장 큰 = 내재가치 합이 가장 작은 가격) */
-export function summarizeOptions(strikes: OptionStrike[]): OptionSummary {
-  const callOI = strikes.reduce((a, s) => a + s.c, 0), putOI = strikes.reduce((a, s) => a + s.p, 0);
+/** 풋/콜 비율(미결제)·콜·풋 최다 행사가 = **현재가 ±band** 안에서만, 맥스페인 = 전체(옵션 산 쪽 손실이 가장 큰 = 내재가치 합이 가장 작은 가격)
+ *   전체로 세면 멀리 쌓인 콜($170~220, 현재가 $120)이 비율을 뒤집었다 — 엔비디아 12/18 전체 0.65 vs ±10% 1.42(사용자 2026-12-17 "풋이 더 많은거 아냐 ?") */
+export function summarizeOptions(strikes: OptionStrike[], price?: number, band = 0.1): OptionSummary {
+  const near = price && price > 0 ? strikes.filter(s => s.k >= price * (1 - band) && s.k <= price * (1 + band)) : strikes;
+  const callOI = near.reduce((a, s) => a + s.c, 0), putOI = near.reduce((a, s) => a + s.p, 0);
   let callWall: number | null = null, putWall: number | null = null, cm = 0, pm = 0;
-  for (const s of strikes) {
+  for (const s of near) {
     if (s.c > cm) { cm = s.c; callWall = s.k; }
     if (s.p > pm) { pm = s.p; putWall = s.k; }
   }
