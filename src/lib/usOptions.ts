@@ -53,9 +53,10 @@ export function nearStrikesDesc(all: OptionStrike[], px?: number, N = 13): Optio
  *   방향을 읽는 쪽 = 위쪽 콜(오르면 돈 되는 베팅) vs 아래쪽 풋(떨어지면 돈 되는 대비). 위쪽 풋·아래쪽 콜은 이미 돈이 되는 자리라 비율에서 뺀다
  *   — 엔비디아 12/18 ±10%: 섞어 세면 1.42(하방) / 위 콜 19.3만 vs 아래 풋 20.3만 = 1.05(팽팽)
  *   범위 = 현재가 ±band(멀리 쌓인 콜 $170~220 이 비율을 뒤집었다), 맥스페인 = 전체. 콜 최다는 위에서만·풋 최다는 아래에서만 */
-export function summarizeOptions(strikes: OptionStrike[], price?: number, band = 0.1): OptionSummary {
+//   scope = 셀 행사가를 직접 줄 때(화면 표의 13개) — 풀이와 표 머리 숫자가 달랐다(사용자 2026-12-17 "아래풋 12.9만 ? 7.3만 ?")
+export function summarizeOptions(strikes: OptionStrike[], price?: number, band = 0.1, scope?: OptionStrike[]): OptionSummary {
   const hasPx = !!price && price > 0;
-  const near = hasPx ? strikes.filter(s => s.k >= price! * (1 - band) && s.k <= price! * (1 + band)) : strikes;
+  const near = scope ?? (hasPx ? strikes.filter(s => s.k >= price! * (1 - band) && s.k <= price! * (1 + band)) : strikes);
   const above = hasPx ? near.filter(s => s.k > price!) : near, below = hasPx ? near.filter(s => s.k <= price!) : near;
   const sum = (a: OptionStrike[], f: (s: OptionStrike) => number) => a.reduce((t, s) => t + f(s), 0);
   const split = { callAbove: sum(above, s => s.c), putAbove: sum(above, s => s.p), callBelow: sum(below, s => s.c), putBelow: sum(below, s => s.p) };

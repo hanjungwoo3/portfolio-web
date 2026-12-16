@@ -35,3 +35,11 @@ describe("summarizeOptions", () => {
     expect(s.maxPain).toBe(summarizeOptions(rows).maxPain);   // 맥스페인은 전체
   });
 });
+
+describe("summarizeOptions scope", () => {
+  it("scope 를 주면 그 행사가만 센다", () => {
+    const rows = [{ k: 100, c: 1, p: 50 }, { k: 110, c: 2, p: 40 }, { k: 120, c: 30, p: 3 }, { k: 130, c: 20, p: 1 }];
+    const s = summarizeOptions(rows, 115, 0.5, rows.slice(1, 3));
+    expect(s.split).toEqual({ callAbove: 30, putAbove: 3, callBelow: 2, putBelow: 40 });
+  });
+});

@@ -344,7 +344,8 @@ function useUsOption(toss: string, price?: number) {
   const date = pick ?? (eq.data?.find(x => new Date(`${x.date}T00:00:00Z`).getUTCDay() === 5) ?? eq.data?.[0])?.date;
   const cq = useQuery({ queryKey: ["us-opt-chain", toss, date], queryFn: () => fetchOptionChain(toss, date!), enabled: !!date, staleTime: 30 * 60_000, refetchInterval: 30 * 60_000, retry: 1 });
   const pxR = price ? Math.round(price) : undefined;   // 1달러 단위로만 다시 계산(가격이 틱마다 바뀌어도 매번 안 돌게)
-  const sm = useMemo(() => (cq.data ? summarizeOptions(cq.data, pxR) : null), [cq.data, pxR]);
+  // 풀이도 표에 보이는 13개 행사가로 센다 — 두 숫자가 같아야 읽힌다(사용자 2026-12-17 "아래풋 12.9만 ? 7.3만 ?")
+  const sm = useMemo(() => (cq.data ? summarizeOptions(cq.data, pxR, 0.1, pxR ? nearStrikesDesc(cq.data, pxR) : undefined) : null), [cq.data, pxR]);
   return { eq, date, sm, setPick };
 }
 
@@ -407,6 +408,7 @@ function OptionVerdict({ sm, price }: { sm: ReturnType<typeof summarizeOptions>;
 function OptionBars({ strikes, price, maxPain }: { strikes: OptionStrike[]; price?: number; maxPain: number | null }) {
   const rows = nearStrikesDesc(strikes, price ?? maxPain ?? undefined);
   const codes = rows.flatMap(r => [r.cg, r.pg]).filter((x): x is string => !!x);
+  const [help, setHelp] = useState(false);
   const vq = useQuery({ queryKey: ["us-opt-vol", codes.join(",")], queryFn: () => fetchOptionVolumes(codes), enabled: codes.length > 0, staleTime: 4 * 60_000, refetchInterval: 5 * 60_000, retry: 1 });
   if (rows.length < 2) return <div className="text-[11px] text-gray-400 py-1">현재가 근처에 행사가가 없습니다</div>;
   const vol = (g?: string) => (g ? vq.data?.get(g) : undefined);
@@ -460,12 +462,14 @@ function OptionBars({ strikes, price, maxPain }: { strikes: OptionStrike[]; pric
           </div>
         </div>
       ))}
-      <div className="text-gray-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+      {/* 범례는 숨기고 눌러야 보이게(사용자 2026-12-17 "설명은 삭제 · 숨기고 클릭하면 보이게") */}
+      <button type="button" onClick={() => setHelp(v => !v)} className="mt-0.5 text-[10px] text-gray-400 hover:text-blue-600">{help ? "▾ 보는 법 닫기" : "▸ 보는 법"}</button>
+      {help && <div className="text-gray-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
         <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-blue-500 rounded-sm" />풋 미결제</span>
         <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-rose-500 rounded-sm" />콜 미결제</span>
         <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-gray-200 rounded-sm" />회색 막대·작은 숫자 = 오늘 거래량(따로 눈금)</span>
         <span>· 옅은 막대 = 이미 돈이 되는 쪽(현재가 위 풋·아래 콜) — 방향은 위 콜 vs 아래 풋으로 읽는다 · 회색 줄 = 맥스페인 · 어제 대비 증감은 토스에 없어 미결제 자체</span>
-      </div>
+      </div>}
     </div>
   );
 }
