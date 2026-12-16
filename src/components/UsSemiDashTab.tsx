@@ -383,25 +383,26 @@ function OptionVerdict({ sm, price }: { sm: ReturnType<typeof summarizeOptions>;
   // 비율 = 현재가 아래 풋 ÷ 위 콜(usOptions.summarizeOptions) — 0.9~1.1 은 팽팽
   const sp = sm.split;
   const man = (v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}만` : v.toLocaleString());
-  const [tag, cls, why] = r < 0.7 ? ["상방 우세", "bg-rose-600 text-white", "위쪽 콜(오르면 돈 되는 베팅)이 아래쪽 풋보다 훨씬 많다"]
-    : r < 0.9 ? ["약간 상방", "bg-rose-100 text-rose-700", "위쪽 콜이 아래쪽 풋보다 조금 많다"]
-    : r <= 1.1 ? ["팽팽", "bg-gray-200 text-gray-700", "위쪽 콜과 아래쪽 풋이 비슷하다"]
-    : r < 1.3 ? ["약간 하방", "bg-blue-100 text-blue-700", "아래쪽 풋(떨어지면 돈 되는 대비)이 위쪽 콜보다 조금 많다"]
-    : ["하방 우세", "bg-blue-600 text-white", "아래쪽 풋이 위쪽 콜보다 훨씬 많다"];
+  // 단순하게(사용자 2026-12-17 "풀이를 단순하게") — 한 줄: 꼬리표 + 위 콜 : 아래 풋 / 둘째 줄: 지지~저항 · 맥스페인 쪽 끌림
+  const [tag, cls] = r < 0.7 ? ["상방", "bg-rose-600 text-white"]
+    : r < 0.9 ? ["약간 상방", "bg-rose-100 text-rose-700"]
+    : r <= 1.1 ? ["팽팽", "bg-gray-200 text-gray-700"]
+    : r < 1.3 ? ["약간 하방", "bg-blue-100 text-blue-700"]
+    : ["하방", "bg-blue-600 text-white"];
   const mp = sm.maxPain;
-  const up = r < 0.9 ? true : r > 1.1 ? false : null;
-  const tc = up == null ? "text-gray-800" : up ? "text-rose-600" : "text-blue-600";
   const above = price != null && mp != null && Math.abs(price / mp - 1) >= 0.01 ? price > mp : null;
   const hasBox = sm.putWall != null && sm.callWall != null && sm.putWall < sm.callWall;
   return (
-    <div className="mt-0.5 text-[11px] leading-snug text-gray-600">
-      <span className={`mr-1 px-1.5 py-px rounded font-bold ${cls}`}>{tag}</span>
-      <b className={tc}>{why}</b>
-      ({sp ? <>위 콜 <b className="text-rose-600">{man(sp.callAbove)}</b> vs 아래 풋 <b className="text-blue-600">{man(sp.putBelow)}</b> = </> : "풋/콜 "}<b className={tc}>{r.toFixed(2)}</b>).
-      {hasBox && <> 만기까지 <b className="text-blue-600">${sm.putWall}</b>(아래 풋 최다·지지) ~ <b className="text-rose-600">${sm.callWall}</b>(위 콜 최다·저항) 사이로 읽힘.</>}
-      {above != null && <> 지금 가격이 맥스페인(<b className="text-gray-900">${mp}</b>)보다 {above
-        ? <>위라 만기 전 <b className="text-blue-600">눌릴 수 있음</b>.</>
-        : <>아래라 만기 전 <b className="text-rose-600">끌려 올라갈 수 있음</b>.</>}</>}
+    <div className="mt-0.5 text-[11px] leading-snug text-gray-600 space-y-0.5">
+      <div>
+        <span className={`mr-1 px-1.5 py-px rounded font-bold ${cls}`}>{tag}</span>
+        {sp ? <>위 콜 <b className="text-rose-600">{man(sp.callAbove)}</b> : 아래 풋 <b className="text-blue-600">{man(sp.putBelow)}</b></> : <>풋/콜 <b>{r.toFixed(2)}</b></>}
+      </div>
+      {(hasBox || above != null) && <div>
+        {hasBox && <>범위 <b className="text-blue-600">${sm.putWall}</b> ~ <b className="text-rose-600">${sm.callWall}</b></>}
+        {hasBox && above != null && " · "}
+        {above != null && <>만기 전 <b className={above ? "text-blue-600" : "text-rose-600"}>{above ? "↓" : "↑"} ${mp}</b> 쪽으로 끌림</>}
+      </div>}
     </div>
   );
 }
