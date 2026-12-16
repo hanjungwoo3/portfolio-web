@@ -327,7 +327,8 @@ function OptionLine({ toss, price }: { toss: string; price?: number }) {
   const [open, setOpen] = useState(false);
   const [pick, setPick] = useState<string | null>(null);
   const eq = useQuery({ queryKey: ["us-opt-exp", toss], queryFn: () => fetchOptionExpiries(toss), staleTime: 60 * 60_000, retry: 1 });
-  const date = pick ?? eq.data?.[0]?.date;
+  // 기본 = 가장 가까운 금요일 만기 — 종목마다 수·월 만기가 있거나 없어 '맨 앞'이면 칸마다 날짜가 달랐다(사용자 2026-12-17 "16일 18일 그래프마다 다른데")
+  const date = pick ?? (eq.data?.find(x => new Date(`${x.date}T00:00:00Z`).getUTCDay() === 5) ?? eq.data?.[0])?.date;
   const cq = useQuery({ queryKey: ["us-opt-chain", toss, date], queryFn: () => fetchOptionChain(toss, date!), enabled: !!date, staleTime: 30 * 60_000, refetchInterval: 30 * 60_000, retry: 1 });
   const sm = useMemo(() => (cq.data ? summarizeOptions(cq.data) : null), [cq.data]);
   if (eq.isError || (eq.data && !eq.data.length)) return null;   // 옵션 없는 종목·조회 실패는 줄째로 뺀다
@@ -351,7 +352,31 @@ function OptionLine({ toss, price }: { toss: string; price?: number }) {
         <Stat label="맥스페인" v={$(sm?.maxPain)} hint="만기일에 옵션을 산 쪽 손실이 가장 커지는 가격 — 만기가 가까우면 주가가 이쪽으로 끌리는 경향이 있다고 본다" />
         {sm && <button type="button" onClick={() => setOpen(v => !v)} className="text-[11px] text-blue-600 hover:underline">{open ? "▾ 행사가별 닫기" : "▸ 행사가별"}</button>}
       </div>
+      {sm && <OptionVerdict sm={sm} price={price} />}
       {open && sm && <OptionBars strikes={sm.strikes} price={price} maxPain={sm.maxPain} />}
+    </div>
+  );
+}
+
+// 풋/콜 한 줄 풀이 — 어느 쪽이 우세한지(상방/하방)와 만기까지 가격대(사용자 2026-12-17 "설명 간단하게 · 현재 우세한게 뭔지 상방/하방")
+//   기준: 풋/콜(미결제) 0.7 미만 = 콜 우세(상방), 0.7~1 = 약간 상방, 1~1.3 = 약간 하방, 1.3 이상 = 풋 우세(하방)
+function OptionVerdict({ sm, price }: { sm: ReturnType<typeof summarizeOptions>; price?: number }) {
+  if (sm.pcr == null) return null;
+  const r = sm.pcr;
+  const [tag, cls, why] = r < 0.7 ? ["상방 우세", "bg-rose-600 text-white", "오르는 쪽에 건 콜이 풋보다 훨씬 많다"]
+    : r < 1 ? ["약간 상방", "bg-rose-100 text-rose-700", "콜이 풋보다 조금 많다"]
+    : r < 1.3 ? ["약간 하방", "bg-blue-100 text-blue-700", "떨어질 때를 대비한 풋이 콜보다 조금 많다"]
+    : ["하방 우세", "bg-blue-600 text-white", "떨어질 때를 대비한 풋이 콜보다 훨씬 많다"];
+  const mp = sm.maxPain;
+  const pull = price != null && mp != null && Math.abs(price / mp - 1) >= 0.01
+    ? (price > mp ? ` 지금 가격이 맥스페인($${mp})보다 위라 만기 전 눌릴 수 있음.` : ` 지금 가격이 맥스페인($${mp})보다 아래라 만기 전 끌려 올라갈 수 있음.`)
+    : "";
+  const box = sm.putWall != null && sm.callWall != null && sm.putWall < sm.callWall ? ` 만기까지 $${sm.putWall}(풋 최다·지지) ~ $${sm.callWall}(콜 최다·저항) 사이로 읽힘.` : "";
+  return (
+    <div className="mt-0.5 text-[11px] leading-snug text-gray-600">
+      <span className={`mr-1 px-1.5 py-px rounded font-bold ${cls}`}>{tag}</span>
+      {why}(풋/콜 {r.toFixed(2)}).{box}{pull}
+      <span className="text-gray-400"> — 풋/콜 = 하락 대비 계약 ÷ 상승 기대 계약, 1보다 작으면 상방·크면 하방</span>
     </div>
   );
 }
