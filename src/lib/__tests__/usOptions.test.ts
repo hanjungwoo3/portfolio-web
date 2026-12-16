@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { summarizeOptions } from "../usOptions";
 
 describe("summarizeOptions", () => {
-  it("풋/콜 비율·벽·맥스페인", () => {
+  it("현재가 없으면 전체로 센다", () => {
     const s = summarizeOptions([
       { k: 90, c: 10, p: 300 },
       { k: 100, c: 200, p: 200 },
@@ -10,30 +10,28 @@ describe("summarizeOptions", () => {
     ]);
     expect(s.callOI).toBe(710);
     expect(s.putOI).toBe(520);
-    expect(s.pcr).toBeCloseTo(520 / 710);
     expect(s.callWall).toBe(110);
     expect(s.putWall).toBe(90);
-    // 90: 콜 0 + 풋 (10*200 + 20*20)=2400 / 100: 콜 10*10=100 + 풋 20*10=200 → 300 / 110: 콜 10*20+200*10=2200
+    // 90: 풋 (10*200 + 20*20)=2400 / 100: 콜 100 + 풋 200 = 300 / 110: 콜 200+2000 = 2200
     expect(s.maxPain).toBe(100);
+    expect(s.split).toBeNull();
   });
   it("빈 체인", () => {
     const s = summarizeOptions([]);
     expect(s.pcr).toBeNull();
     expect(s.maxPain).toBeNull();
   });
-});
-
-describe("summarizeOptions 현재가 범위", () => {
-  it("멀리 쌓인 콜은 비율·최다에서 빠지고 맥스페인은 전체", () => {
+  it("현재가 위 콜 vs 아래 풋 — 위쪽 풋·아래쪽 콜·멀리 쌓인 콜은 비율에서 빠진다", () => {
     const rows = [
-      { k: 110, c: 10, p: 300 }, { k: 120, c: 50, p: 400 }, { k: 130, c: 60, p: 50 },
-      { k: 200, c: 5000, p: 0 },   // 현재가 120 의 +66% — 전체로 세면 콜 쏠림으로 뒤집힌다
+      { k: 110, c: 40, p: 300 }, { k: 118, c: 60, p: 100 },   // 아래: 콜 100(이미 돈 되는 쪽) · 풋 400
+      { k: 122, c: 250, p: 500 }, { k: 130, c: 150, p: 10 },  // 위: 콜 400 · 풋 510(이미 돈 되는 쪽)
+      { k: 200, c: 9000, p: 0 },                              // +66% — 범위 밖
     ];
-    const all = summarizeOptions(rows);
-    expect(all.pcr!).toBeLessThan(1);
-    const near = summarizeOptions(rows, 120);
-    expect(near.pcr).toBeCloseTo(750 / 120);
-    expect(near.callWall).toBe(130);
-    expect(near.maxPain).toBe(all.maxPain);
+    const s = summarizeOptions(rows, 120);
+    expect(s.split).toEqual({ callAbove: 400, putAbove: 510, callBelow: 100, putBelow: 400 });
+    expect(s.pcr).toBeCloseTo(1);
+    expect(s.callWall).toBe(122);   // 위에서만
+    expect(s.putWall).toBe(110);    // 아래에서만
+    expect(s.maxPain).toBe(summarizeOptions(rows).maxPain);   // 맥스페인은 전체
   });
 });

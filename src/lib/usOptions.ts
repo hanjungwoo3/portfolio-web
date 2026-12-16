@@ -11,6 +11,8 @@ export interface OptionSummary {
   strikes: OptionStrike[];
   callOI: number; putOI: number; pcr: number | null;
   callWall: number | null; putWall: number | null; maxPain: number | null;
+  /** 현재가 위·아래 합(±band 안) — 현재가를 모르면 null */
+  split: { callAbove: number; putAbove: number; callBelow: number; putBelow: number } | null;
 }
 
 export async function fetchOptionExpiries(toss: string): Promise<OptionExpiry[]> {
@@ -47,21 +49,25 @@ export function nearStrikesDesc(all: OptionStrike[], px?: number, N = 13): Optio
   return all.slice(s0, s0 + N).reverse();
 }
 
-/** 풋/콜 비율(미결제)·콜·풋 최다 행사가 = **현재가 ±band** 안에서만, 맥스페인 = 전체(옵션 산 쪽 손실이 가장 큰 = 내재가치 합이 가장 작은 가격)
- *   전체로 세면 멀리 쌓인 콜($170~220, 현재가 $120)이 비율을 뒤집었다 — 엔비디아 12/18 전체 0.65 vs ±10% 1.42(사용자 2026-12-17 "풋이 더 많은거 아냐 ?") */
+/** 현재가 위·아래로 나눠 센다(사용자 2026-12-17 "풋 콜 모두 현재가 상방/하방도 중요하지 않아 ?")
+ *   방향을 읽는 쪽 = 위쪽 콜(오르면 돈 되는 베팅) vs 아래쪽 풋(떨어지면 돈 되는 대비). 위쪽 풋·아래쪽 콜은 이미 돈이 되는 자리라 비율에서 뺀다
+ *   — 엔비디아 12/18 ±10%: 섞어 세면 1.42(하방) / 위 콜 19.3만 vs 아래 풋 20.3만 = 1.05(팽팽)
+ *   범위 = 현재가 ±band(멀리 쌓인 콜 $170~220 이 비율을 뒤집었다), 맥스페인 = 전체. 콜 최다는 위에서만·풋 최다는 아래에서만 */
 export function summarizeOptions(strikes: OptionStrike[], price?: number, band = 0.1): OptionSummary {
-  const near = price && price > 0 ? strikes.filter(s => s.k >= price * (1 - band) && s.k <= price * (1 + band)) : strikes;
-  const callOI = near.reduce((a, s) => a + s.c, 0), putOI = near.reduce((a, s) => a + s.p, 0);
+  const hasPx = !!price && price > 0;
+  const near = hasPx ? strikes.filter(s => s.k >= price! * (1 - band) && s.k <= price! * (1 + band)) : strikes;
+  const above = hasPx ? near.filter(s => s.k > price!) : near, below = hasPx ? near.filter(s => s.k <= price!) : near;
+  const sum = (a: OptionStrike[], f: (s: OptionStrike) => number) => a.reduce((t, s) => t + f(s), 0);
+  const split = { callAbove: sum(above, s => s.c), putAbove: sum(above, s => s.p), callBelow: sum(below, s => s.c), putBelow: sum(below, s => s.p) };
+  const callOI = hasPx ? split.callAbove : sum(near, s => s.c), putOI = hasPx ? split.putBelow : sum(near, s => s.p);
   let callWall: number | null = null, putWall: number | null = null, cm = 0, pm = 0;
-  for (const s of near) {
-    if (s.c > cm) { cm = s.c; callWall = s.k; }
-    if (s.p > pm) { pm = s.p; putWall = s.k; }
-  }
+  for (const s of above) if (s.c > cm) { cm = s.c; callWall = s.k; }
+  for (const s of below) if (s.p > pm) { pm = s.p; putWall = s.k; }
   let maxPain: number | null = null, best = Infinity;
   for (const at of strikes) {
     let pain = 0;
     for (const s of strikes) pain += s.c * Math.max(0, at.k - s.k) + s.p * Math.max(0, s.k - at.k);
     if (pain < best) { best = pain; maxPain = at.k; }
   }
-  return { strikes, callOI, putOI, pcr: callOI > 0 ? putOI / callOI : null, callWall, putWall, maxPain: callOI + putOI > 0 ? maxPain : null };
+  return { strikes, callOI, putOI, pcr: callOI > 0 ? putOI / callOI : null, callWall, putWall, maxPain: sum(strikes, s => s.c + s.p) > 0 ? maxPain : null, split: hasPx ? split : null };
 }
