@@ -369,7 +369,7 @@ function OptionLadder({ toss, price }: { toss: string; price?: number }) {
         ) : <span className="text-gray-400">…</span>}
         {sm?.maxPain != null && <span className="ml-auto text-gray-500" title="만기일에 옵션을 산 쪽 손실이 가장 커지는 가격 — 만기가 가까우면 주가가 이쪽으로 끌리는 경향이 있다고 본다">맥스페인 <b className="text-gray-900">${sm.maxPain}</b></span>}
       </div>
-      {sm ? <><OptionVerdict sm={sm} price={price} /><OptionBars strikes={sm.strikes} price={price} maxPain={sm.maxPain} pcr={sm.pcr} putWall={sm.putWall} callWall={sm.callWall} /></>
+      {sm ? <><OptionVerdict sm={sm} /><OptionBars strikes={sm.strikes} price={price} maxPain={sm.maxPain} pcr={sm.pcr} putWall={sm.putWall} callWall={sm.callWall} /></>
           : <div className="text-[10.5px] text-gray-400">불러오는 중…</div>}
     </div>
   );
@@ -387,28 +387,21 @@ function optTone(r: number): { tag: string; tagCls: string; box: string } {
     : { tag: "하방", tagCls: "bg-blue-600 text-white", box: "bg-blue-50 border-2 border-blue-500" };
 }
 
-function OptionVerdict({ sm, price }: { sm: ReturnType<typeof summarizeOptions>; price?: number }) {
+function OptionVerdict({ sm }: { sm: ReturnType<typeof summarizeOptions> }) {
   if (sm.pcr == null) return null;
   const r = sm.pcr;
   // 비율 = 현재가 아래 풋 ÷ 위 콜(usOptions.summarizeOptions) — 0.9~1.1 은 팽팽
   const sp = sm.split;
   const man = (v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}만` : v.toLocaleString());
-  // 단순하게(사용자 2026-12-17 "풀이를 단순하게") — 한 줄: 꼬리표 + 위 콜 : 아래 풋 / 둘째 줄: 지지~저항 · 맥스페인 쪽 끌림
+  // 단순하게(사용자 2026-12-17 "풀이를 단순하게") — 한 줄: 꼬리표 + 위 콜 : 아래 풋 (범위·맥스페인은 표 안 선으로)
   const { tag, tagCls: cls } = optTone(r);
-  const mp = sm.maxPain;
-  const above = price != null && mp != null && Math.abs(price / mp - 1) >= 0.01 ? price > mp : null;
-  const hasBox = sm.putWall != null && sm.callWall != null && sm.putWall < sm.callWall;
   return (
     <div className="mt-0.5 text-[11px] leading-snug text-gray-600 space-y-0.5">
       <div>
         <span className={`mr-1 px-1.5 py-px rounded font-bold ${cls}`}>{tag}</span>
         {sp ? <>위 콜 <b className="text-rose-600">{man(sp.callAbove)}</b> : 아래 풋 <b className="text-blue-600">{man(sp.putBelow)}</b></> : <>풋/콜 <b>{r.toFixed(2)}</b></>}
       </div>
-      {(hasBox || above != null) && <div>
-        {hasBox && <>범위 <b className="text-blue-600">${sm.putWall}</b> ~ <b className="text-rose-600">${sm.callWall}</b></>}
-        {hasBox && above != null && " · "}
-        {above != null && <>만기 전 <b className={above ? "text-blue-600" : "text-rose-600"}>{above ? "↓" : "↑"} ${mp}</b> 쪽으로 끌림</>}
-      </div>}
+      {/* 범위·맥스페인 줄은 표의 선(저항·지지·맥스페인)과 겹쳐 뺐다(사용자 2026-12-17 "이건 삭제해도 되지 않아 ?") */}
     </div>
   );
 }
@@ -436,6 +429,10 @@ function OptionBars({ strikes, price, maxPain, pcr, putWall, callWall }: { strik
   const pxAfter = price && price > 0 ? rows.findIndex(r => r.k < price) : -1;
   const vpcr = tot.cv > 0 ? tot.pv / tot.cv : null;
   const hasRange = putWall != null && callWall != null && putWall < callWall;
+  // 맥스페인 선(사용자 2026-12-17 "저항처럼 맥스페인도 표에") — 표 13개 안이면 그 행 위, 밖이면 표 맨 위·맨 아래에 ↑/↓ 로
+  const mpLine = (where: string) => <div className="flex items-center gap-1 h-[11px] text-[9px] font-bold text-violet-600"><span className="flex-1 border-t-2 border-dotted border-violet-500" />{where}맥스페인 ${maxPain}<span className="flex-1 border-t-2 border-dotted border-violet-500" /></div>;
+  const mpAbove = maxPain != null && rows.length > 0 && maxPain > rows[0].k;
+  const mpBelow = maxPain != null && rows.length > 0 && maxPain < rows[rows.length - 1].k;
   return (
     <div className="mt-1 text-[10px] tabular-nums">
       {vpcr != null && <div className="mb-0.5 text-[11px]"><span className="text-gray-500">풋/콜 거래량(오늘·이 13개)</span> <b className={vpcr >= 1 ? "text-blue-600" : "text-rose-600"}>{vpcr.toFixed(2)}</b>
@@ -453,8 +450,10 @@ function OptionBars({ strikes, price, maxPain, pcr, putWall, callWall }: { strik
         </div>
       )}
       <div className={`rounded px-0.5 ${pcr != null ? optTone(pcr).box : ""}`}>
+      {mpAbove && mpLine("↑ ")}
       {rows.map((r, i) => (
         <div key={r.k}>
+          {r.k === maxPain && mpLine("")}
           {/* 범위 선(사용자 2026-12-17 "범위도 선으로 표시") — 저항 = 위 콜 최다 행 위, 지지 = 아래 풋 최다 행 아래 */}
           {hasRange && r.k === callWall && <div className="flex items-center gap-1 h-[11px] text-[9px] font-bold text-rose-600"><span className="flex-1 border-t-2 border-rose-500" />저항 ${callWall}<span className="flex-1 border-t-2 border-rose-500" /></div>}
           {i === pxAfter && <div className="flex items-center gap-1 h-[11px] text-[9px] text-amber-600"><span className="flex-1 border-t border-dashed border-amber-500" />현재 ${price!.toFixed(1)}<span className="flex-1 border-t border-dashed border-amber-500" /></div>}
@@ -477,6 +476,7 @@ function OptionBars({ strikes, price, maxPain, pcr, putWall, callWall }: { strik
           {hasRange && r.k === putWall && <div className="flex items-center gap-1 h-[11px] text-[9px] font-bold text-blue-600"><span className="flex-1 border-t-2 border-blue-500" />지지 ${putWall}<span className="flex-1 border-t-2 border-blue-500" /></div>}
         </div>
       ))}
+      {mpBelow && mpLine("↓ ")}
       </div>
       {/* 범례는 숨기고 눌러야 보이게(사용자 2026-12-17 "설명은 삭제 · 숨기고 클릭하면 보이게") */}
       <button type="button" onClick={() => setHelp(v => !v)} className="mt-0.5 text-[10px] text-gray-400 hover:text-blue-600">{help ? "▾ 보는 법 닫기" : "▸ 보는 법"}</button>
@@ -484,7 +484,7 @@ function OptionBars({ strikes, price, maxPain, pcr, putWall, callWall }: { strik
         <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-blue-500 rounded-sm" />풋 미결제</span>
         <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-rose-500 rounded-sm" />콜 미결제</span>
         <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-gray-200 rounded-sm" />회색 막대·작은 숫자 = 오늘 거래량(따로 눈금)</span>
-        <span>· 옅은 막대 = 이미 돈이 되는 쪽(현재가 위 풋·아래 콜) — 방향은 위 콜 vs 아래 풋으로 읽는다 · 회색 줄 = 맥스페인 · 어제 대비 증감은 토스에 없어 미결제 자체</span>
+        <span>· 옅은 막대 = 이미 돈이 되는 쪽(현재가 위 풋·아래 콜) — 방향은 위 콜 vs 아래 풋으로 읽는다 · 보라 점선 = 맥스페인(표 밖이면 ↑↓) · 빨강 선 = 저항(위 콜 최다) · 파랑 선 = 지지(아래 풋 최다) · 표 테두리·배경 = 판정 · 어제 대비 증감은 토스에 없어 미결제 자체</span>
       </div>}
     </div>
   );
