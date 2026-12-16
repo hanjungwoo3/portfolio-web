@@ -817,7 +817,14 @@ function AftBadge({ ext, label = "애프터" }: { ext: number; label?: string })
 export function UsSemiMoreCards() {
   const syms = US_SEMI_MORE.map(x => x.sym);
   const qq = useQuery({ queryKey: ["us-semi-more"], queryFn: () => fetchYahooBatch(US_SEMI_MORE.map(x => ({ symbol: x.sym, name: x.name }))), refetchInterval: 60_000, staleTime: 30_000, retry: 1 });
-  const sp = useQuery({ queryKey: ["us-semi-more-spark"], queryFn: () => fetchYahooSparkDay(syms), refetchInterval: 5 * 60_000, staleTime: 4 * 60_000, retry: 1 });
+  // 그래프 기간(헤더)이 24시간이 아니면 야후 일봉으로(사용자 2026-12-16 "여긴 1개월 그래프 안되고 24시간 고정 ?") — 국내 카드(SemiDashTab)와 같은 캐시 키
+  const chartRange = useChartRange();
+  const hist = historyRange(chartRange);
+  const histOn = chartRange !== "day";
+  const sp = useQuery({ queryKey: ["us-semi-more-spark"], queryFn: () => fetchYahooSparkDay(syms), enabled: !histOn, refetchInterval: 5 * 60_000, staleTime: 4 * 60_000, retry: 1 });
+  const histQs = useQueries({ queries: syms.map(sym => ({
+    queryKey: ["yahoo-chart", sym, hist], queryFn: () => fetchDashboardChart(sym, hist), enabled: histOn, staleTime: 60 * 60_000, retry: 1,
+  })) });
   const open = isMarketOpen("US_INDEX");
   // 주말(ET 금 20:00 ~ 일 20:00)엔 애프터 값이 남아 있어도 흐리게 — 애프터 꼬리표만 보고 '거래 중'으로 봤다(사용자 2026-12-12)
   const weekend = usWeekendClosedNow();
@@ -828,12 +835,15 @@ export function UsSemiMoreCards() {
         const e = q ? usRegExtOf(x.sym, q) : null;
         const ext = e && Math.abs(e.aft) >= 0.005 ? e : null;
         const pct = ext ? comboPct(ext.reg, ext.aft) : q ? (q.regularPct ?? q.pct) : undefined;
-        const s = sp.data?.get(x.sym);
+        const s = histOn ? undefined : sp.data?.get(x.sym);
+        const hd = histOn ? histQs[syms.indexOf(x.sym)]?.data : undefined;
+        const hl = hd && hd.length > 1 ? trimByRange(hd, chartRange) : null;
         return <Card key={x.sym} title={`${x.name}`} price={ext ? ext.price : q?.price} pct={pct} unit={x.sym.startsWith("^") ? undefined : "$"} dim={weekend || (!open && !ext)}
                      onTitle={x.sym.startsWith("^") ? undefined : () => openForeignStockInfo(x.sym, x.name)}
                      sub={`${x.g} · ${x.sym}`} subHint={x.hint}
                      tag={ext ? { reg: ext.reg, ext: ext.aft, label: ext.ses, hint: `정규 = 최근 정규장 종가 $${ext.regPrice.toFixed(2)}·등락 · ${ext.ses} = 그 뒤 움직임 · 큰 % = 전날 정규장 종가 대비(통합)` } : undefined}
-                     chart={s && s.closes.length > 1 ? <SparkBg sp={s} base={q?.prevClose} /> : undefined} />;
+                     chart={hl ? <Sparkline data={hl} width={300} height={70} className="w-full h-full" strokeWidth={1.2} baseline={hl[0]} />
+                          : s && s.closes.length > 1 ? <SparkBg sp={s} base={q?.prevClose} /> : undefined} />;
       })}
     </div>
   );
