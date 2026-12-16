@@ -1953,9 +1953,21 @@ function StrikeBars({ rows: all, px }: { rows: StrikeRow[]; px?: number }) {
   const n = (v: number) => (v === 0 ? "" : `${v > 0 ? "+" : ""}${v.toLocaleString()}`);
   // 현재가가 어느 두 행사가 사이인지(행은 높은 값 → 낮은 값)
   const pxAfter = px && px > 0 ? rows.findIndex(r => r.k < px) : -1;
+  // 현재가 위·아래 합(이 13개) — 방향을 읽는 쪽 = 위 콜·아래 풋(굵게), 위 풋·아래 콜은 이미 돈이 되는 쪽(옅게)(사용자 2026-12-17 "국내에도 상방 하방 총액 ?" — 미국 옵션 칸과 같게)
+  const hasPx = !!px && px > 0;
+  const sideSum = (f: (r: StrikeRow) => number, above: boolean) => rows.filter(r => (r.k > px!) === above).reduce((t, r) => t + f(r), 0);
+  const sc = (v: number) => (v >= 0 ? "text-rose-600" : "text-blue-600");
   return (
     <div className="mt-1.5 border-t border-gray-100 pt-1 text-[10px] tabular-nums">
       <div className="grid grid-cols-[3.6em_1fr_3.2em_1fr_3.6em] text-gray-400 mb-0.5"><span className="col-span-2 text-gray-600 font-bold">◀ 풋 미결제 증감 <span className={tot.p >= 0 ? "text-rose-600" : "text-blue-600"}>({n(tot.p) || "0"})</span></span><span className="text-center">행사가</span><span className="col-span-2 text-right text-gray-600 font-bold">콜 미결제 증감 <span className={tot.c >= 0 ? "text-rose-600" : "text-blue-600"}>({n(tot.c) || "0"})</span> ▶</span></div>
+      {hasPx && (() => { const pu = sideSum(r => r.putChg, true), pd = sideSum(r => r.putChg, false), cu = sideSum(r => r.callChg, true), cd = sideSum(r => r.callChg, false);
+        return (
+          <div className="grid grid-cols-[1fr_auto_1fr] gap-x-1 mb-0.5 leading-tight">
+            <span className="text-left">위 <span className={`${sc(pu)} opacity-60`}>{n(pu) || "0"}</span> · 아래 <b className={sc(pd)}>{n(pd) || "0"}</b></span>
+            <span className="text-gray-400">현재가 기준</span>
+            <span className="text-right">위 <b className={sc(cu)}>{n(cu) || "0"}</b> · 아래 <span className={`${sc(cd)} opacity-60`}>{n(cd) || "0"}</span></span>
+          </div>
+        ); })()}
       {rows.map((r, i) => (
         <div key={r.k}>
           {i === pxAfter && <div className="flex items-center gap-1 h-[11px] text-[9px] text-amber-600"><span className="flex-1 border-t border-dashed border-amber-500" />현재 {px!.toFixed(1)}<span className="flex-1 border-t border-dashed border-amber-500" /></div>}
