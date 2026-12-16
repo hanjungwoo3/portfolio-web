@@ -1,0 +1,24 @@
+import { describe, it, expect } from "vitest";
+import { summarizeOptions } from "../usOptions";
+
+describe("summarizeOptions", () => {
+  it("풋/콜 비율·벽·맥스페인", () => {
+    const s = summarizeOptions([
+      { k: 90, c: 10, p: 300 },
+      { k: 100, c: 200, p: 200 },
+      { k: 110, c: 500, p: 20 },
+    ]);
+    expect(s.callOI).toBe(710);
+    expect(s.putOI).toBe(520);
+    expect(s.pcr).toBeCloseTo(520 / 710);
+    expect(s.callWall).toBe(110);
+    expect(s.putWall).toBe(90);
+    // 90: 콜 0 + 풋 (10*200 + 20*20)=2400 / 100: 콜 10*10=100 + 풋 20*10=200 → 300 / 110: 콜 10*20+200*10=2200
+    expect(s.maxPain).toBe(100);
+  });
+  it("빈 체인", () => {
+    const s = summarizeOptions([]);
+    expect(s.pcr).toBeNull();
+    expect(s.maxPain).toBeNull();
+  });
+});

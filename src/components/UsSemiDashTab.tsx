@@ -2,7 +2,7 @@
 //   국내 반도체 수급 탭과 달리 미국은 외국인·기관·개인 수급을 공개하지 않는다 — 그래서 '누가'가 아니라 '어떻게 체결되나'(매수·매도 체결)와
 //   공매도 거래 비중(FINRA, 하루 늦게)·한국 개인 보유(세이브로)를 본다.
 //   체결: 토스 ticks 5초(화면을 켠 동안만 쌓인다, lib/usTickFlow) · 공매도: 크롤러 us-short-volume.json(매일 06:00 KST) · 서학개미: seohak.json
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueries } from "@tanstack/react-query";
 import { fetchTossUs5mHours, fetchYahooBatch } from "../lib/api";
 import { isMarketOpen } from "../lib/format";
@@ -14,6 +14,7 @@ import { useSeohak } from "../lib/seohak";
 import { openExternal } from "../lib/toss";
 import { ShortRatioBox } from "./ShortRatioBox";
 import { openForeignStockInfo } from "../lib/foreignInfo";
+import { fetchOptionExpiries, fetchOptionChain, summarizeOptions, type OptionStrike } from "../lib/usOptions";
 
 const STOCKS = US_SEMI_STOCKS;   // 목록은 lib/usTickFlow 한 벌(배경 수집과 같이)
 
@@ -284,6 +285,7 @@ function StockPanel({ onPct, chartH, s, inInfo, flow, kd, pastName, shortDays, h
         </>}
         <Stat label="최근 5분" v={s5 ? <span className={tone(b5 - s5)}>{Math.round((b5 / s5) * 100)}%</span> : "—"} hint="최근 5분 체결강도" />
       </div>
+      <OptionLine toss={s.toss} price={pxNow} />
       {/* 그래프 왼쪽 · 큰 체결 오른쪽(국내 반도체 수급처럼, 사용자 2026-11-21) — 좁은 화면은 아래로 */}
       <div className="sm:flex sm:items-start sm:gap-2">
         <div className="sm:flex-1 sm:min-w-0">
@@ -315,6 +317,76 @@ function StockPanel({ onPct, chartH, s, inInfo, flow, kd, pastName, shortDays, h
           <ShortRatioBox compact days={shortDays?.map(d => ({ date: d.date, ratio: (d.sv / d.tv) * 100 }))} band={5}
                          help={<>그날 체결된 주식 중 '빌려서 판 것(공매도)'으로 보고된 거래량의 비중입니다(FINRA). 시장조성 물량이 섞여 평소에도 30~50%라 값 자체보다 <b>평소(20일 평균)보다 높아졌는지</b>를 봅니다. 높아지면 하락에 거는 매도가 늘었다는 뜻이고, 공매도 '잔고'는 아닙니다. 하루 늦게 반영됩니다.</>} />
         </div>
+      </div>
+    </div>
+  );
+}
+
+// 옵션 한 줄 — 가까운 만기의 풋/콜 비율(미결제)·콜벽·풋벽·맥스페인, 누르면 행사가별 막대(사용자 2026-12-17 "풋 콜 정보")
+function OptionLine({ toss, price }: { toss: string; price?: number }) {
+  const [open, setOpen] = useState(false);
+  const [pick, setPick] = useState<string | null>(null);
+  const eq = useQuery({ queryKey: ["us-opt-exp", toss], queryFn: () => fetchOptionExpiries(toss), staleTime: 60 * 60_000, retry: 1 });
+  const date = pick ?? eq.data?.[0]?.date;
+  const cq = useQuery({ queryKey: ["us-opt-chain", toss, date], queryFn: () => fetchOptionChain(toss, date!), enabled: !!date, staleTime: 30 * 60_000, refetchInterval: 30 * 60_000, retry: 1 });
+  const sm = useMemo(() => (cq.data ? summarizeOptions(cq.data) : null), [cq.data]);
+  if (eq.isError || (eq.data && !eq.data.length)) return null;   // 옵션 없는 종목·조회 실패는 줄째로 뺀다
+  const md = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
+  const $ = (v: number | null | undefined) => (v == null ? "—" : `$${v % 1 ? v.toFixed(1) : v}`);
+  return (
+    <div className="mt-0.5">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5">
+        <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
+          <span className="text-[11px] text-gray-500">옵션 만기</span>
+          {eq.data ? (
+            <select value={date} onChange={e => setPick(e.target.value)} className="text-[12px] font-bold border border-gray-200 rounded px-0.5 bg-white">
+              {eq.data.slice(0, 12).map(x => <option key={x.date} value={x.date}>{md(x.date)}</option>)}
+            </select>
+          ) : <b className="text-[13px] text-gray-400">…</b>}
+        </span>
+        <Stat label="풋/콜(미결제)" v={sm?.pcr != null ? <span className={sm.pcr > 1 ? "text-blue-600" : "text-rose-600"}>{sm.pcr.toFixed(2)}</span> : "—"}
+              hint={`풋 미결제 ÷ 콜 미결제(이 만기) — 1보다 크면 하락에 대비한 계약이 더 많다${sm ? `\n콜 ${sm.callOI.toLocaleString()} · 풋 ${sm.putOI.toLocaleString()} 계약` : ""}`} />
+        <Stat label="콜 최다" v={<span className="text-rose-600">{$(sm?.callWall)}</span>} hint="콜 미결제가 가장 많이 쌓인 행사가 — 위쪽 저항으로 읽힌다" />
+        <Stat label="풋 최다" v={<span className="text-blue-600">{$(sm?.putWall)}</span>} hint="풋 미결제가 가장 많이 쌓인 행사가 — 아래쪽 지지로 읽힌다" />
+        <Stat label="맥스페인" v={$(sm?.maxPain)} hint="만기일에 옵션을 산 쪽 손실이 가장 커지는 가격 — 만기가 가까우면 주가가 이쪽으로 끌리는 경향이 있다고 본다" />
+        {sm && <button type="button" onClick={() => setOpen(v => !v)} className="text-[11px] text-blue-600 hover:underline">{open ? "▾ 행사가별 닫기" : "▸ 행사가별"}</button>}
+      </div>
+      {open && sm && <OptionBars strikes={sm.strikes} price={price} maxPain={sm.maxPain} />}
+    </div>
+  );
+}
+
+// 행사가별 미결제 — 콜(빨강) 위·풋(파랑) 아래, 현재가 ±25% 행사가만, 세로선 = 현재가(검정)·맥스페인(회색 점선)
+function OptionBars({ strikes, price, maxPain }: { strikes: OptionStrike[]; price?: number; maxPain: number | null }) {
+  const [hov, setHov] = useState<number | null>(null);
+  const ref = price ?? maxPain ?? 0;
+  const rows = ref > 0 ? strikes.filter(s => s.k >= ref * 0.75 && s.k <= ref * 1.25 && (s.c || s.p)) : strikes.filter(s => s.c || s.p);
+  if (rows.length < 2) return <div className="text-[11px] text-gray-400 py-1">현재가 근처에 미결제가 없습니다</div>;
+  const W = 600, H = 120, mid = H / 2, lo = rows[0].k, hi = rows[rows.length - 1].k;
+  const x = (k: number) => 8 + ((k - lo) / (hi - lo || 1)) * (W - 16);
+  const mx = Math.max(...rows.map(s => Math.max(s.c, s.p))) || 1;
+  const bw = Math.max(1.5, Math.min(10, ((W - 16) / rows.length) * 0.7));
+  const h = hov != null ? rows[hov] : null;
+  return (
+    <div className="relative mt-1">
+      <svg viewBox={`0 0 ${W} ${H + 12}`} width="100%" className="block" onMouseLeave={() => setHov(null)}
+           onMouseMove={e => { const r = e.currentTarget.getBoundingClientRect(); const k = lo + (((e.clientX - r.left) / r.width) * W - 8) / (W - 16) * (hi - lo);
+             let bi = 0; rows.forEach((s, i) => { if (Math.abs(s.k - k) < Math.abs(rows[bi].k - k)) bi = i; }); setHov(bi); }}>
+        <line x1={0} x2={W} y1={mid} y2={mid} stroke="#e5e7eb" />
+        {rows.map((s, i) => (
+          <g key={s.k} opacity={hov == null || hov === i ? 1 : 0.5}>
+            <rect x={x(s.k) - bw / 2} y={mid - (s.c / mx) * (mid - 4)} width={bw} height={(s.c / mx) * (mid - 4)} fill="#f43f5e" />
+            <rect x={x(s.k) - bw / 2} y={mid} width={bw} height={(s.p / mx) * (mid - 4)} fill="#3b82f6" />
+          </g>
+        ))}
+        {price != null && price >= lo && price <= hi && <line x1={x(price)} x2={x(price)} y1={0} y2={H} stroke="#111827" strokeWidth={1.2} />}
+        {maxPain != null && maxPain >= lo && maxPain <= hi && <line x1={x(maxPain)} x2={x(maxPain)} y1={0} y2={H} stroke="#6b7280" strokeDasharray="3 3" />}
+        <text x={2} y={H + 10} fontSize="10" fill="#9ca3af">${lo}</text>
+        <text x={W - 2} y={H + 10} fontSize="10" fill="#9ca3af" textAnchor="end">${hi}</text>
+      </svg>
+      <div className="text-[10.5px] text-gray-500 tabular-nums">
+        {h ? <>행사가 <b>${h.k}</b> · <span className="text-rose-600">콜 {h.c.toLocaleString()}</span> · <span className="text-blue-600">풋 {h.p.toLocaleString()}</span> 계약</>
+           : <>위 빨강 = 콜 · 아래 파랑 = 풋 미결제(계약) · 검정 선 = 현재가 · 회색 점선 = 맥스페인 · 현재가 ±25% 행사가만</>}
       </div>
     </div>
   );
