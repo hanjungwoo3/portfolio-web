@@ -369,7 +369,7 @@ function OptionLadder({ toss, price }: { toss: string; price?: number }) {
         ) : <span className="text-gray-400">…</span>}
         {sm?.maxPain != null && <span className="ml-auto text-gray-500" title="만기일에 옵션을 산 쪽 손실이 가장 커지는 가격 — 만기가 가까우면 주가가 이쪽으로 끌리는 경향이 있다고 본다">맥스페인 <b className="text-gray-900">${sm.maxPain}</b></span>}
       </div>
-      {sm ? <><OptionVerdict sm={sm} price={price} /><OptionBars strikes={sm.strikes} price={price} maxPain={sm.maxPain} /></>
+      {sm ? <><OptionVerdict sm={sm} price={price} /><OptionBars strikes={sm.strikes} price={price} maxPain={sm.maxPain} pcr={sm.pcr} putWall={sm.putWall} callWall={sm.callWall} /></>
           : <div className="text-[10.5px] text-gray-400">불러오는 중…</div>}
     </div>
   );
@@ -377,6 +377,16 @@ function OptionLadder({ toss, price }: { toss: string; price?: number }) {
 
 // 풋/콜 한 줄 풀이 — 어느 쪽이 우세한지(상방/하방)와 만기까지 가격대(사용자 2026-12-17 "설명 간단하게 · 현재 우세한게 뭔지 상방/하방")
 //   기준: 풋/콜(미결제) 0.7 미만 = 콜 우세(상방), 0.7~1 = 약간 상방, 1~1.3 = 약간 하방, 1.3 이상 = 풋 우세(하방)
+// 판정 한 벌 — 풀이 꼬리표와 행사가 표 배경·테두리가 같은 색(사용자 2026-12-17 "표에서 배경색상으로 상방/하방 표시 · 진하면 상방 연하면 약상방")
+//   배경은 옅게만(진하면 빨강·파랑 막대가 묻힌다), 세기 차이는 테두리 진하기·굵기로
+function optTone(r: number): { tag: string; tagCls: string; box: string } {
+  return r < 0.7 ? { tag: "상방", tagCls: "bg-rose-600 text-white", box: "bg-rose-50 border-2 border-rose-500" }
+    : r < 0.9 ? { tag: "약간 상방", tagCls: "bg-rose-100 text-rose-700", box: "bg-rose-50/60 border border-rose-200" }
+    : r <= 1.1 ? { tag: "팽팽", tagCls: "bg-gray-200 text-gray-700", box: "border border-gray-200" }
+    : r < 1.3 ? { tag: "약간 하방", tagCls: "bg-blue-100 text-blue-700", box: "bg-blue-50/60 border border-blue-200" }
+    : { tag: "하방", tagCls: "bg-blue-600 text-white", box: "bg-blue-50 border-2 border-blue-500" };
+}
+
 function OptionVerdict({ sm, price }: { sm: ReturnType<typeof summarizeOptions>; price?: number }) {
   if (sm.pcr == null) return null;
   const r = sm.pcr;
@@ -384,11 +394,7 @@ function OptionVerdict({ sm, price }: { sm: ReturnType<typeof summarizeOptions>;
   const sp = sm.split;
   const man = (v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}만` : v.toLocaleString());
   // 단순하게(사용자 2026-12-17 "풀이를 단순하게") — 한 줄: 꼬리표 + 위 콜 : 아래 풋 / 둘째 줄: 지지~저항 · 맥스페인 쪽 끌림
-  const [tag, cls] = r < 0.7 ? ["상방", "bg-rose-600 text-white"]
-    : r < 0.9 ? ["약간 상방", "bg-rose-100 text-rose-700"]
-    : r <= 1.1 ? ["팽팽", "bg-gray-200 text-gray-700"]
-    : r < 1.3 ? ["약간 하방", "bg-blue-100 text-blue-700"]
-    : ["하방", "bg-blue-600 text-white"];
+  const { tag, tagCls: cls } = optTone(r);
   const mp = sm.maxPain;
   const above = price != null && mp != null && Math.abs(price / mp - 1) >= 0.01 ? price > mp : null;
   const hasBox = sm.putWall != null && sm.callWall != null && sm.putWall < sm.callWall;
@@ -409,7 +415,7 @@ function OptionVerdict({ sm, price }: { sm: ReturnType<typeof summarizeOptions>;
 
 // 행사가별 — 국내 옵션 칸과 같은 꼴(사용자 2026-12-17 "국내 처럼 못해 ?"): 현재가 근처 13개, 왼쪽 풋·오른쪽 콜, 진한 막대 = 미결제(쌓인 계약), 회색 = 오늘 거래량(따로 눈금)
 //   국내의 '어제 대비 미결제 증감'은 토스 미국 옵션 응답에 없어 미결제 자체로 그린다. 거래량 = 26계약 묶음 1콜, 5분마다
-function OptionBars({ strikes, price, maxPain }: { strikes: OptionStrike[]; price?: number; maxPain: number | null }) {
+function OptionBars({ strikes, price, maxPain, pcr, putWall, callWall }: { strikes: OptionStrike[]; price?: number; maxPain: number | null; pcr?: number | null; putWall?: number | null; callWall?: number | null }) {
   const rows = nearStrikesDesc(strikes, price ?? maxPain ?? undefined);
   const codes = rows.flatMap(r => [r.cg, r.pg]).filter((x): x is string => !!x);
   const [help, setHelp] = useState(false);
@@ -429,6 +435,7 @@ function OptionBars({ strikes, price, maxPain }: { strikes: OptionStrike[]; pric
   const kf = (v?: number) => (!v ? "" : v >= 10000 ? `${(v / 1000).toFixed(0)}k` : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v}`);
   const pxAfter = price && price > 0 ? rows.findIndex(r => r.k < price) : -1;
   const vpcr = tot.cv > 0 ? tot.pv / tot.cv : null;
+  const hasRange = putWall != null && callWall != null && putWall < callWall;
   return (
     <div className="mt-1 text-[10px] tabular-nums">
       {vpcr != null && <div className="mb-0.5 text-[11px]"><span className="text-gray-500">풋/콜 거래량(오늘·이 13개)</span> <b className={vpcr >= 1 ? "text-blue-600" : "text-rose-600"}>{vpcr.toFixed(2)}</b>
@@ -445,8 +452,11 @@ function OptionBars({ strikes, price, maxPain }: { strikes: OptionStrike[]; pric
           <span className="text-right">위 <b className="text-rose-600">{kk(sideSum(r => r.c, true))}</b> · 아래 <span className="text-rose-400">{kk(sideSum(r => r.c, false))}</span></span>
         </div>
       )}
+      <div className={`rounded px-0.5 ${pcr != null ? optTone(pcr).box : ""}`}>
       {rows.map((r, i) => (
         <div key={r.k}>
+          {/* 범위 선(사용자 2026-12-17 "범위도 선으로 표시") — 저항 = 위 콜 최다 행 위, 지지 = 아래 풋 최다 행 아래 */}
+          {hasRange && r.k === callWall && <div className="flex items-center gap-1 h-[11px] text-[9px] font-bold text-rose-600"><span className="flex-1 border-t-2 border-rose-500" />저항 ${callWall}<span className="flex-1 border-t-2 border-rose-500" /></div>}
           {i === pxAfter && <div className="flex items-center gap-1 h-[11px] text-[9px] text-amber-600"><span className="flex-1 border-t border-dashed border-amber-500" />현재 ${price!.toFixed(1)}<span className="flex-1 border-t border-dashed border-amber-500" /></div>}
           <div className={`grid grid-cols-[3.6em_1fr_3.6em_1fr_3.6em] items-center h-[13px] ${r.k === maxPain ? "bg-gray-100" : ""}`}
                title={`$${r.k} — 콜 미결제 ${r.c.toLocaleString()} · 오늘 거래 ${(vol(r.cg) ?? 0).toLocaleString()} / 풋 미결제 ${r.p.toLocaleString()} · 오늘 거래 ${(vol(r.pg) ?? 0).toLocaleString()}${r.k === maxPain ? " · 맥스페인" : ""}`}>
@@ -464,8 +474,10 @@ function OptionBars({ strikes, price, maxPain }: { strikes: OptionStrike[]; pric
             </div>
             <span className="text-right text-rose-600">{r.c ? r.c.toLocaleString() : ""}</span>
           </div>
+          {hasRange && r.k === putWall && <div className="flex items-center gap-1 h-[11px] text-[9px] font-bold text-blue-600"><span className="flex-1 border-t-2 border-blue-500" />지지 ${putWall}<span className="flex-1 border-t-2 border-blue-500" /></div>}
         </div>
       ))}
+      </div>
       {/* 범례는 숨기고 눌러야 보이게(사용자 2026-12-17 "설명은 삭제 · 숨기고 클릭하면 보이게") */}
       <button type="button" onClick={() => setHelp(v => !v)} className="mt-0.5 text-[10px] text-gray-400 hover:text-blue-600">{help ? "▾ 보는 법 닫기" : "▸ 보는 법"}</button>
       {help && <div className="text-gray-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
