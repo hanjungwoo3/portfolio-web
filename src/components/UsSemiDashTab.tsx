@@ -2,7 +2,7 @@
 //   국내 반도체 수급 탭과 달리 미국은 외국인·기관·개인 수급을 공개하지 않는다 — 그래서 '누가'가 아니라 '어떻게 체결되나'(매수·매도 체결)와
 //   공매도 거래 비중(FINRA, 하루 늦게)·한국 개인 보유(세이브로)를 본다.
 //   체결: 토스 ticks 5초(화면을 켠 동안만 쌓인다, lib/usTickFlow) · 공매도: 크롤러 us-short-volume.json(매일 06:00 KST) · 서학개미: seohak.json
-import { OptLevelLine } from "./OptLevelLine";
+import { OptLevelLine, optTone } from "./OptLevelLine";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueries } from "@tanstack/react-query";
 import { fetchTossUs5mHours, fetchYahooBatch } from "../lib/api";
@@ -378,16 +378,6 @@ function OptionLadder({ toss, price }: { toss: string; price?: number }) {
 
 // 풋/콜 한 줄 풀이 — 어느 쪽이 우세한지(상방/하방)와 만기까지 가격대(사용자 2026-12-17 "설명 간단하게 · 현재 우세한게 뭔지 상방/하방")
 //   기준: 풋/콜(미결제) 0.7 미만 = 콜 우세(상방), 0.7~1 = 약간 상방, 1~1.3 = 약간 하방, 1.3 이상 = 풋 우세(하방)
-// 판정 한 벌 — 풀이 꼬리표와 행사가 표 배경·테두리가 같은 색(사용자 2026-12-17 "표에서 배경색상으로 상방/하방 표시 · 진하면 상방 연하면 약상방")
-//   배경은 옅게만(진하면 빨강·파랑 막대가 묻힌다), 세기 차이는 테두리 진하기·굵기로
-function optTone(r: number): { tag: string; tagCls: string; box: string } {
-  return r < 0.7 ? { tag: "상방", tagCls: "bg-rose-600 text-white", box: "bg-rose-50 border-2 border-rose-500" }
-    : r < 0.9 ? { tag: "약간 상방", tagCls: "bg-rose-100 text-rose-700", box: "bg-rose-50/60 border border-rose-200" }
-    : r <= 1.1 ? { tag: "팽팽", tagCls: "bg-gray-200 text-gray-700", box: "border border-gray-200" }
-    : r < 1.3 ? { tag: "약간 하방", tagCls: "bg-blue-100 text-blue-700", box: "bg-blue-50/60 border border-blue-200" }
-    : { tag: "하방", tagCls: "bg-blue-600 text-white", box: "bg-blue-50 border-2 border-blue-500" };
-}
-
 function OptionVerdict({ sm }: { sm: ReturnType<typeof summarizeOptions> }) {
   if (sm.pcr == null) return null;
   const r = sm.pcr;

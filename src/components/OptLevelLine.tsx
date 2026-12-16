@@ -15,3 +15,14 @@ export function OptLevelLine({ kind, value, arrow = "", unit = "" }: { kind: key
     </div>
   );
 }
+
+// 판정 한 벌 — 풀이 꼬리표와 행사가 표 배경·테두리가 같은 색 — 미국·국내 옵션 칸 공용(사용자 2026-12-17 "표에서 배경색상으로 상방/하방 표시 · 진하면 상방 연하면 약상방")
+//   배경은 옅게만(진하면 빨강·파랑 막대가 묻힌다), 세기 차이는 테두리 진하기·굵기로
+export function optTone(r: number): { tag: string; tagCls: string; box: string } {
+  return r < 0.7 ? { tag: "상방", tagCls: "bg-rose-600 text-white", box: "bg-rose-50 border-2 border-rose-500" }
+    : r < 0.9 ? { tag: "약간 상방", tagCls: "bg-rose-100 text-rose-700", box: "bg-rose-50/60 border border-rose-200" }
+    : r <= 1.1 ? { tag: "팽팽", tagCls: "bg-gray-200 text-gray-700", box: "border border-gray-200" }
+    : r < 1.3 ? { tag: "약간 하방", tagCls: "bg-blue-100 text-blue-700", box: "bg-blue-50/60 border border-blue-200" }
+    : { tag: "하방", tagCls: "bg-blue-600 text-white", box: "bg-blue-50 border-2 border-blue-500" };
+}
+

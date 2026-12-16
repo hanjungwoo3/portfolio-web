@@ -6538,6 +6538,7 @@ export interface OptionSummary {
   range: [number, number];     // 받은 행사가 범위
   time: string;
   strikes?: OptStrike[];       // 행사가별 미결제·증감(사용자 2026-12-07 "행사가를 얼마로 풋/콜을 샀는지" — 누가 샀는지는 출처 없음)
+  preOpen?: boolean;           // 장 전(오늘 미결제 아직 0) — 미결제 = 어제 값, 증감은 없음
 }
 /** 행사가 하나 — k 행사가, 미결제(계약)와 전일 대비 증감 */
 export interface OptStrike { k: number; callOi: number; putOi: number; callChg: number; putChg: number; callVol?: number; putVol?: number }   // vol = 오늘 그 행사가 거래량(흐린 막대, 사용자 2026-12-10)
@@ -6582,10 +6583,19 @@ export async function fetchKospi200OptionSummary(underlying: number): Promise<Op
     if (tt > time && tt.length >= 6) time = tt;
   }
   if (!hi) return null;
+  // 장 전(오늘 미결제 mivol 이 아직 0) — 그대로 두면 증감 = 0 − 어제 = 어제 미결제 전부가 '청산'으로 보이고 맥스페인·지지·저항이 안 나온다(사용자 2026-12-17 08:33 "그대로인데 ?")
+  //   → 미결제 = 어제 값(premivol), 증감 = 0
+  const preOpen = callOi + putOi === 0 && callPre + putPre > 0;
+  if (preOpen) {
+    for (const st of strikes) { st.callOi = -st.callChg; st.putOi = -st.putChg; st.callChg = 0; st.putChg = 0; }
+    callOi = callPre; putOi = putPre;
+    maxC = strikes.reduce((b, st) => (st.callOi > b.oi ? { k: st.k, oi: st.callOi } : b), { k: 0, oi: -1 });
+    maxP = strikes.reduce((b, st) => (st.putOi > b.oi ? { k: st.k, oi: st.putOi } : b), { k: 0, oi: -1 });
+  }
   return {
-    month, atm: top - idx * step, callVol, putVol, callOi, putOi, callOiChg: callOi - callPre, putOiChg: putOi - putPre,
+    month, atm: top - idx * step, callVol, putVol, callOi, putOi, callOiChg: preOpen ? 0 : callOi - callPre, putOiChg: preOpen ? 0 : putOi - putPre,
     maxCallOi: maxC.oi > 0 ? maxC.k : undefined, maxPutOi: maxP.oi > 0 ? maxP.k : undefined,
-    range: [lo, hi], time: hkTime(time), strikes: strikes.sort((a, b) => b.k - a.k),
+    range: [lo, hi], time: hkTime(time), strikes: strikes.sort((a, b) => b.k - a.k), preOpen,
   };
 }
 
