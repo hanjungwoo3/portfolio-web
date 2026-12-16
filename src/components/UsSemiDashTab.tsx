@@ -2,6 +2,7 @@
 //   국내 반도체 수급 탭과 달리 미국은 외국인·기관·개인 수급을 공개하지 않는다 — 그래서 '누가'가 아니라 '어떻게 체결되나'(매수·매도 체결)와
 //   공매도 거래 비중(FINRA, 하루 늦게)·한국 개인 보유(세이브로)를 본다.
 //   체결: 토스 ticks 5초(화면을 켠 동안만 쌓인다, lib/usTickFlow) · 공매도: 크롤러 us-short-volume.json(매일 06:00 KST) · 서학개미: seohak.json
+import { OptLevelLine } from "./OptLevelLine";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueries } from "@tanstack/react-query";
 import { fetchTossUs5mHours, fetchYahooBatch } from "../lib/api";
@@ -430,7 +431,7 @@ function OptionBars({ strikes, price, maxPain, pcr, putWall, callWall }: { strik
   const vpcr = tot.cv > 0 ? tot.pv / tot.cv : null;
   const hasRange = putWall != null && callWall != null && putWall < callWall;
   // 맥스페인 선(사용자 2026-12-17 "저항처럼 맥스페인도 표에") — 표 13개 안이면 그 행 위, 밖이면 표 맨 위·맨 아래에 ↑/↓ 로
-  const mpLine = (where: string) => <div className="flex items-center gap-1 h-[11px] text-[9px] font-bold text-violet-600"><span className="flex-1 border-t-2 border-dotted border-violet-500" />{where}맥스페인 ${maxPain}<span className="flex-1 border-t-2 border-dotted border-violet-500" /></div>;
+  const mpLine = (where: string) => <OptLevelLine kind="mp" value={maxPain!} arrow={where} unit="$" />;
   const mpAbove = maxPain != null && rows.length > 0 && maxPain > rows[0].k;
   const mpBelow = maxPain != null && rows.length > 0 && maxPain < rows[rows.length - 1].k;
   return (
@@ -455,7 +456,7 @@ function OptionBars({ strikes, price, maxPain, pcr, putWall, callWall }: { strik
         <div key={r.k}>
           {r.k === maxPain && mpLine("")}
           {/* 범위 선(사용자 2026-12-17 "범위도 선으로 표시") — 저항 = 위 콜 최다 행 위, 지지 = 아래 풋 최다 행 아래 */}
-          {hasRange && r.k === callWall && <div className="flex items-center gap-1 h-[11px] text-[9px] font-bold text-rose-600"><span className="flex-1 border-t-2 border-rose-500" />저항 ${callWall}<span className="flex-1 border-t-2 border-rose-500" /></div>}
+          {hasRange && r.k === callWall && <OptLevelLine kind="res" value={callWall!} unit="$" />}
           {i === pxAfter && <div className="flex items-center gap-1 h-[11px] text-[9px] text-amber-600"><span className="flex-1 border-t border-dashed border-amber-500" />현재 ${price!.toFixed(1)}<span className="flex-1 border-t border-dashed border-amber-500" /></div>}
           <div className={`grid grid-cols-[3.6em_1fr_3.6em_1fr_3.6em] items-center h-[13px] ${r.k === maxPain ? "bg-gray-100" : ""}`}
                title={`$${r.k} — 콜 미결제 ${r.c.toLocaleString()} · 오늘 거래 ${(vol(r.cg) ?? 0).toLocaleString()} / 풋 미결제 ${r.p.toLocaleString()} · 오늘 거래 ${(vol(r.pg) ?? 0).toLocaleString()}${r.k === maxPain ? " · 맥스페인" : ""}`}>
@@ -473,7 +474,7 @@ function OptionBars({ strikes, price, maxPain, pcr, putWall, callWall }: { strik
             </div>
             <span className="text-right text-rose-600">{r.c ? r.c.toLocaleString() : ""}</span>
           </div>
-          {hasRange && r.k === putWall && <div className="flex items-center gap-1 h-[11px] text-[9px] font-bold text-blue-600"><span className="flex-1 border-t-2 border-blue-500" />지지 ${putWall}<span className="flex-1 border-t-2 border-blue-500" /></div>}
+          {hasRange && r.k === putWall && <OptLevelLine kind="sup" value={putWall!} unit="$" />}
         </div>
       ))}
       {mpBelow && mpLine("↓ ")}

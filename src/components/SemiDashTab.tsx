@@ -5,6 +5,8 @@
 //     · 코스피 투자자(네이버) 1분 / 선물 투자자(네이버) **20분 지연** / 선물 시세·옵션(한경) 실시간
 //   시세 카드는 지수 탭과 같은 쿼리키(yahoo-batch)라 캐시를 나눠 쓴다.
 //   신호 줄은 **숫자로 확인되는 사실만** — 매수·매도 추천 문장은 쓰지 않는다.
+import { OptLevelLine } from "./OptLevelLine";
+import { summarizeOptions } from "../lib/usOptions";
 import { readInvTape, recordInv, kstDate, OPT_TAPE_CODE, OPT_GROSS_CALL, OPT_GROSS_PUT, type InvPt } from "../lib/invTape";
 import { krRegStart, krRegEnd, krSchedule, isKrAfterWindow, isMarketOpen } from "../lib/format";
 import { fetchKrRegularPrices, buildTwoDaySeries, KR_REGULAR_AXIS } from "../lib/api";
@@ -1940,8 +1942,20 @@ function nearStrikes<T extends { k: number }>(all: T[], px?: number, N = 13): T[
   const s0 = Math.max(0, Math.min(all.length - N, at - Math.floor(N / 2)));
   return all.slice(s0, s0 + N);
 }
-function StrikeBars({ rows: all, px }: { rows: StrikeRow[]; px?: number }) {
+// 국내 옵션 기준선 — 미국과 같은 summarizeOptions(저항 = 현재가 위 콜 최다·지지 = 아래 풋 최다, 표에 보이는 13개 안에서 / 맥스페인 = 받아 온 행사가 전체)
+type OptLevels = { callWall: number | null; putWall: number | null; maxPain: number | null };
+function krOptLevels(all: StrikeRow[] | undefined, px?: number): OptLevels | null {
+  if (!all?.length || !px || px <= 0) return null;
+  const toS = (r: StrikeRow) => ({ k: r.k, c: r.callOi, p: r.putOi });
+  const sm = summarizeOptions(all.map(toS), px, 0.1, nearStrikes(all, px).map(toS));
+  return { callWall: sm.callWall, putWall: sm.putWall, maxPain: sm.maxPain };
+}
+function StrikeBars({ rows: all, px, lv }: { rows: StrikeRow[]; px?: number; lv?: OptLevels | null }) {
   const rows = nearStrikes(all, px);
+  // 저항·지지·맥스페인 선(미국 옵션 칸과 같은 OptLevelLine) — 맥스페인이 13개 밖이면 맨 위·아래에 ↑/↓
+  const mp = lv?.maxPain ?? null, cw = lv?.callWall ?? null, pw = lv?.putWall ?? null;
+  const hasRange = cw != null && pw != null && pw < cw;
+  const mpAbove = mp != null && rows.length > 0 && mp > rows[0].k, mpBelow = mp != null && rows.length > 0 && mp < rows[rows.length - 1].k;
   // 머리 괄호 = 그래프에 보이는 행사가 합(사용자 2026-12-10 "풋 토탈, 콜 토탈을 괄호에")
   const tot = rows.reduce((t, r) => ({ p: t.p + r.putChg, c: t.c + r.callChg }), { p: 0, c: 0 });
   const max = Math.max(1, ...rows.flatMap(r => [Math.abs(r.callChg), Math.abs(r.putChg)]));
@@ -1968,8 +1982,11 @@ function StrikeBars({ rows: all, px }: { rows: StrikeRow[]; px?: number }) {
             <span className="text-right">위 <b className={sc(cu)}>{n(cu) || "0"}</b> · 아래 <span className={`${sc(cd)} opacity-60`}>{n(cd) || "0"}</span></span>
           </div>
         ); })()}
+      {mpAbove && <OptLevelLine kind="mp" value={mp!} arrow="↑ " />}
       {rows.map((r, i) => (
         <div key={r.k}>
+          {r.k === mp && <OptLevelLine kind="mp" value={mp!} />}
+          {hasRange && r.k === cw && <OptLevelLine kind="res" value={cw!} />}
           {i === pxAfter && <div className="flex items-center gap-1 h-[11px] text-[9px] text-amber-600"><span className="flex-1 border-t border-dashed border-amber-500" />현재 {px!.toFixed(1)}<span className="flex-1 border-t border-dashed border-amber-500" /></div>}
           <div className="grid grid-cols-[3.6em_1fr_3.2em_1fr_3.6em] items-center h-[13px]" title={`${r.k} — 콜 미결제 ${r.callOi.toLocaleString()}(${n(r.callChg) || "0"}) 거래 ${(r.callVol ?? 0).toLocaleString()} · 풋 ${r.putOi.toLocaleString()}(${n(r.putChg) || "0"}) 거래 ${(r.putVol ?? 0).toLocaleString()}`}>
             <span className={`text-left ${r.putChg >= 0 ? "text-rose-600" : "text-blue-600"}`}>{n(r.putChg)}</span>
@@ -1986,8 +2003,10 @@ function StrikeBars({ rows: all, px }: { rows: StrikeRow[]; px?: number }) {
             </div>
             <span className={`text-right ${r.callChg >= 0 ? "text-rose-600" : "text-blue-600"}`}>{n(r.callChg)}</span>
           </div>
+          {hasRange && r.k === pw && <OptLevelLine kind="sup" value={pw!} />}
         </div>
       ))}
+      {mpBelow && <OptLevelLine kind="mp" value={mp!} arrow="↓ " />}
       {/* 풋·콜 모두 늘면 빨강·줄면 파랑(사용자 2026-12-10 "풋 콜에 각각 +는 빨강 -는 파랑") — 옅은/점선으로 나누니 헷갈렸다 */}
       <div className="text-gray-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
         <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-rose-500 rounded-sm" />빨강 = 어제보다 늘어난 계약(새로 쌓임)</span>
@@ -1998,11 +2017,12 @@ function StrikeBars({ rows: all, px }: { rows: StrikeRow[]; px?: number }) {
     </div>
   );
 }
-function OptionBox({ opt, vk, dim: dimIn, frgn, px, tape, gross }: { opt?: Awaited<ReturnType<typeof fetchKospi200OptionSummary>> | KisOptionSummary; vk?: UsIndex; dim?: boolean; frgn?: KisOptInvestor; px?: number; tape?: InvPt[]; gross?: { c: InvPt[]; p: InvPt[] } }) {
+export function OptionBox({ opt, vk, dim: dimIn, frgn, px, tape, gross }: { opt?: Awaited<ReturnType<typeof fetchKospi200OptionSummary>> | KisOptionSummary; vk?: UsIndex; dim?: boolean; frgn?: KisOptInvestor; px?: number; tape?: InvPt[]; gross?: { c: InvPt[]; p: InvPt[] } }) {
   const dim = dimIn && getDimSleepingEnabled();   // 설정 "장 마감 시 종목 흐리게" 를 따른다(사용자 지적 2026-10-23)
   const [guide, setGuide] = useState(false);
   const pcr = opt && opt.callVol > 0 ? opt.putVol / opt.callVol : undefined;
   const pcrOi = opt && opt.callOi > 0 ? opt.putOi / opt.callOi : undefined;
+  const lv = useMemo(() => krOptLevels(opt?.strikes, px), [opt?.strikes, px]);
   const tag = (t: string) => <span className="font-normal text-[10px] text-gray-400 ml-1">{t}</span>;
   return (
     <div className={`pg-card relative rounded-lg border border-gray-200 p-2 flex flex-col min-h-0 tabular-nums ${dim ? "bg-gray-50 opacity-60 grayscale-[60%]" : "bg-white"}`}>
@@ -2022,8 +2042,10 @@ function OptionBox({ opt, vk, dim: dimIn, frgn, px, tape, gross }: { opt?: Await
           <span className="text-gray-500">풋/콜 미결제</span><b className={pcrOi != null && pcrOi >= 1 ? "text-blue-600" : "text-rose-600"}>{pcrOi?.toFixed(2) ?? "-"}{tag(pcrWord(pcrOi))}</b>
           <span className="text-gray-500">콜 미결제 증감</span><b className={up(opt.callOiChg)}>{eok(opt.callOiChg)}{tag(opt.callOiChg > 0 ? "상승 쪽 새 계약" : opt.callOiChg < 0 ? "상승 쪽 청산" : "")}</b>
           <span className="text-gray-500">풋 미결제 증감</span><b className={up(opt.putOiChg)}>{eok(opt.putOiChg)}{tag(opt.putOiChg > 0 ? "하락 대비 새 계약" : opt.putOiChg < 0 ? "하락 대비 청산" : "")}</b>
-          <span className="text-gray-500">콜 미결제 최대</span><b className="text-gray-800">{opt.maxCallOi ?? "-"}{tag("위 저항")}</b>
-          <span className="text-gray-500">풋 미결제 최대</span><b className="text-gray-800">{opt.maxPutOi ?? "-"}{tag("아래 지지")}</b>
+          {/* 최대는 현재가 위 콜·아래 풋에서만(전엔 전체에서 골라 현재가 아래 콜이 '저항'으로 나올 수 있었다) — 표의 선과 같은 값 */}
+          <span className="text-gray-500">콜 미결제 최대</span><b className="text-rose-600">{lv?.callWall ?? opt.maxCallOi ?? "-"}{tag("위 저항")}</b>
+          <span className="text-gray-500">풋 미결제 최대</span><b className="text-blue-600">{lv?.putWall ?? opt.maxPutOi ?? "-"}{tag("아래 지지")}</b>
+          {lv?.maxPain != null && <><span className="text-gray-500">맥스페인</span><b className="text-violet-600">{lv.maxPain}{tag(px ? (Math.abs(px / lv.maxPain - 1) < 0.003 ? "지금 근처" : px > lv.maxPain ? "만기 전 눌릴 수 있음" : "만기 전 끌려 올라갈 수 있음") : "")}</b></>}
           {frgn && (frgn.call && frgn.put ? <>
             <span className="text-gray-500">외국인 콜</span><b className={up(frgn.call.amtEok)} title={`한투 ${frgn.call.mkt} · 순매수 ${frgn.call.qty.toLocaleString()}계약`}>{Number.isFinite(frgn.call.amtEok) ? `${sgn(frgn.call.amtEok, 0)}억` : "-"}{tag(`${frgn.call.qty.toLocaleString()}계약`)}</b>
             <span className="text-gray-500">외국인 풋</span><b className={up(frgn.put.amtEok)} title={`한투 ${frgn.put.mkt} · 순매수 ${frgn.put.qty.toLocaleString()}계약`}>{Number.isFinite(frgn.put.amtEok) ? `${sgn(frgn.put.amtEok, 0)}억` : "-"}{tag(`${frgn.put.qty.toLocaleString()}계약`)}</b>
@@ -2037,7 +2059,7 @@ function OptionBox({ opt, vk, dim: dimIn, frgn, px, tape, gross }: { opt?: Await
         {frgn?.call && frgn.put ? <div className="flex-1 min-w-[150px]"><OptFrgnChart tape={tape ?? []} gross={gross} /></div> : null}
         </div>
       )}
-      {opt?.strikes?.length ? <StrikeBars rows={opt.strikes} px={px} /> : null}
+      {opt?.strikes?.length ? <StrikeBars rows={opt.strikes} px={px} lv={lv} /> : null}
       {opt && <div className="mt-1 border-t border-gray-100 pt-1 text-[10.5px] leading-snug text-gray-700 space-y-0.5">
         {(() => { const a = optAnalysis(opt, px, frgn); return <>
           <div className="font-bold text-gray-800">분석 {a.head && <span className={`text-[12px] ${a.head.c}`}>— {a.head.t}</span>}</div>
