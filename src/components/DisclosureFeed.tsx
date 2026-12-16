@@ -10,6 +10,8 @@ import { TileCard } from "./HeatTiles";
 import { classifyDisclosure, DISC_CATS, DISC_CAT_TONE, DEFAULT_DISC_CATS, loadDiscCats, saveDiscCats, type DiscCat } from "../lib/disclosureFilter";
 import { openGoogleAiLater, discAiQuery } from "../lib/googleAi";
 import type { ConsensusItem } from "./ConsensusTab";
+import { useNarrow } from "../lib/useNarrow";
+import { openStockInfo } from "../lib/tickPopup";
 
 type Row = DartRow & { code?: string; name: string; groups: string[]; held: boolean; cat: DiscCat; noise: boolean; corrected: boolean };
 const NEW_MIN = 60;
@@ -58,6 +60,10 @@ export function DisclosureFeed({ items }: { items: ConsensusItem[]; onSelectGrou
     setCatsRaw(prev => { const n = typeof next === "function" ? next(prev) : next; saveDiscCats(n); return n; });
   const [importantOnly, setImportantOnly] = useState(true);
   const [heldOnly, setHeldOnly] = useState(false);   // 기본 = 상장사 전체(사용자 요청 2026-10-28 "보유 종목만은 기본 체크 안 하게")
+  // 휴대폰은 간소하게(사용자 2026-12-16) — 조작 1줄(◀ 날짜 ▶ 🔍 ⚙️ 🔄), 검색·필터는 눌러야 펼침, 카드는 머리줄+공시
+  const narrow = useNarrow();
+  const [showSearch, setShowSearch] = useState(false);
+  const [showFilter, setShowFilter] = useState(false);
 
   const kr = useMemo(() => items.filter(it => /^[\dA-Za-z]{6}$/.test(it.ticker) && /\d/.test(it.ticker)), [items]);
   const byCode = useMemo(() => new Map(kr.map(it => [it.ticker, it])), [kr]);
@@ -96,6 +102,67 @@ export function DisclosureFeed({ items }: { items: ConsensusItem[]; onSelectGrou
 
   return (
     <div className="space-y-2">
+      {narrow ? (
+      <div className="px-1 space-y-1.5">
+        <div className="flex items-center gap-1">
+          <button className={navBtn} onClick={() => setDay(d => step(d, -1))} disabled={day <= minDay} aria-label="전 거래일">◀</button>
+          <input type="date" value={day} min={minDay} max={today} onChange={e => e.target.value && e.target.value >= minDay && setDay(e.target.value)} aria-label="날짜"
+                 className="border border-gray-300 rounded px-1 py-0.5 text-xs bg-white text-gray-700 w-[7.6rem]" />
+          <button className={navBtn} onClick={() => setDay(d => step(d, 1))} disabled={isToday} aria-label="다음 거래일">▶</button>
+          {!isToday && <button className={navBtn} onClick={() => setDay(today)}>오늘</button>}
+          <button className={`${navBtn} ${showSearch || q ? "!border-blue-400 !text-blue-700 !bg-blue-50" : ""}`} onClick={() => setShowSearch(v => !v)} aria-label="검색">🔍</button>
+          <button className={`${navBtn} min-w-0 truncate ${showFilter ? "!border-blue-400 !text-blue-700 !bg-blue-50" : ""}`} onClick={() => setShowFilter(v => !v)}>
+            ⚙️ {[group || null, heldOnly ? "보유만" : null, importantOnly ? "중요만" : null, cats.size === DISC_CATS.length ? "전체" : `${cats.size}종류`].filter(Boolean).join("·")}
+          </button>
+          <button className={`${navBtn} ml-auto`} onClick={() => void refetch()} disabled={isFetching} aria-label="새로고침">
+            <span className={isFetching ? "inline-block animate-spin" : ""}>🔄</span>
+          </button>
+        </div>
+        {(showSearch || q) && (
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="종목명·코드·공시 제목 검색" autoFocus={showSearch && !q}
+                 className="border border-gray-300 rounded px-2 py-1 text-xs w-full focus:outline-none focus:border-blue-400" />
+        )}
+        {showFilter && (
+          <div className="rounded border border-gray-200 bg-gray-50 p-1.5 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {groups.length > 0 && (
+                <select value={group} onChange={e => setGroup(e.target.value)} aria-label="그룹"
+                        className="border border-gray-300 rounded px-1.5 py-0.5 text-xs bg-white text-gray-700">
+                  <option value="">전체 그룹</option>
+                  {groups.map(g => <option key={g} value={g}>{g}</option>)}
+                </select>
+              )}
+              <label className="flex items-center gap-1 text-[11px] text-gray-700 select-none">
+                <input type="checkbox" checked={heldOnly} onChange={e => setHeldOnly(e.target.checked)} className="w-3.5 h-3.5 accent-blue-600" />보유만
+              </label>
+              <label className="flex items-center gap-1 text-[11px] text-gray-700 select-none">
+                <input type="checkbox" checked={importantOnly} onChange={e => setImportantOnly(e.target.checked)} className="w-3.5 h-3.5 accent-blue-600" />
+                중요만{hidden > 0 && <span className="text-gray-400">(숨김 {hidden})</span>}
+              </label>
+            </div>
+            <div className="text-[10px] text-gray-400">
+              DART 유가·코스닥 {dart.length}건{isToday ? " · 10분마다" : ""}
+              {dartDay?.source === "server" && dartDay.builtAt ? ` · 서버 ${new Date(Date.parse(dartDay.builtAt) + 9 * 3600_000).toISOString().slice(11, 16)} 갱신`
+                : dataUpdatedAt ? ` · 직접 ${new Date(dataUpdatedAt + 9 * 3600_000).toISOString().slice(11, 16)}` : ""}
+            </div>
+          </div>
+        )}
+        {/* 종류 — 한 줄 가로 넘김 */}
+        <div className="flex gap-1 overflow-x-auto whitespace-nowrap pb-0.5 [scrollbar-width:none]">
+          {DISC_CATS.map(c => { const n = catCount(c); return (
+            <button key={c} onClick={() => toggleCat(c)}
+                    className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold border ${cats.has(c) ? `${DISC_CAT_TONE[c].on} opacity-80` : "bg-gray-50 text-gray-300 border-gray-200"}`}>
+              {c} <span className="opacity-70">{n}</span>
+            </button>
+          ); })}
+          <button className="shrink-0 text-[11px] text-gray-500 px-1"
+                  onClick={() => setCats(cats.size === DISC_CATS.length ? new Set() : new Set(DISC_CATS))}>
+            {cats.size === DISC_CATS.length ? "선택 해제" : "전체 보기"}
+          </button>
+          <button className="shrink-0 text-[11px] text-gray-500 px-1" onClick={() => setCats(new Set(DEFAULT_DISC_CATS))}>기본값</button>
+        </div>
+      </div>
+      ) : (<>
       <div className="flex flex-wrap items-center gap-1.5 px-1">
         {/* 날짜 하나씩 — 기본 오늘 */}
         <button className={navBtn} onClick={() => setDay(d => step(d, -1))} disabled={day <= minDay} title="전 거래일">◀</button>
@@ -144,6 +211,7 @@ export function DisclosureFeed({ items }: { items: ConsensusItem[]; onSelectGrou
         </button>
         <button className="text-[11px] text-gray-500 hover:underline" onClick={() => setCats(new Set(DEFAULT_DISC_CATS))}>기본값</button>
       </div>
+      </>)}
       {isLoading ? <div className="p-3 text-xs text-gray-400">DART 공시 불러오는 중…</div>
         : error && !dart.length ? <div className="p-3 text-xs text-rose-600">⚠️ {(error as Error).message}</div>
         : !dart.length && !isToday ? <div className="p-3 text-xs text-gray-400">휴장일이거나 공시가 없는 날입니다 — ◀ ▶ 는 이런 날을 건너뜁니다</div>
@@ -153,9 +221,22 @@ export function DisclosureFeed({ items }: { items: ConsensusItem[]; onSelectGrou
         // 종목 = 카드 한 장(왼쪽 시세 · 오른쪽 그날 공시), 넓은 화면 한 줄 3장
         <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-2 items-start">
           {stocks.map(st => (
-            <div key={st.key} className="pg-card rounded-lg border border-gray-200 bg-white p-1.5 flex gap-2">
-              {/* 왼쪽 = 타일 한 장(히트맵 타일과 같은 모양, 사용자 2026-11-10 "여기도 종목 카드 말고 타일로") */}
-              {st.code ? (() => { const px = pxOf(st.code); const t = tv?.get(st.code);
+            <div key={st.key} className={`pg-card rounded-lg border border-gray-200 bg-white p-1.5 ${narrow ? "" : "flex gap-2"}`}>
+              {/* 휴대폰 = 머리줄(이름·가격·등락) 하나 — 타일이 폭을 먹어 제목이 3~4줄로 꺾였다 */}
+              {narrow ? (() => { const px = pxOf(st.code);
+                  return (
+                    <button type="button" onClick={() => st.code && openStockInfo(st.code, st.name)}
+                            className="w-full flex items-baseline gap-1.5 px-0.5 pb-0.5 mb-0.5 border-b border-gray-100 text-left">
+                      <span className="min-w-0 truncate text-[13px] font-bold text-gray-900">{st.name}</span>
+                      {px && <>
+                        <span className="shrink-0 text-[12px] tabular-nums text-gray-700">{px.price.toLocaleString()}</span>
+                        <span className={`shrink-0 text-[12px] font-bold tabular-nums ${px.pct > 0 ? "text-red-600" : px.pct < 0 ? "text-blue-600" : "text-gray-500"}`}>
+                          {px.pct > 0 ? "+" : ""}{px.pct.toFixed(2)}%</span>
+                      </>}
+                    </button>
+                  ); })()
+              /* 왼쪽 = 타일 한 장(히트맵 타일과 같은 모양, 사용자 2026-11-10 "여기도 종목 카드 말고 타일로") */
+              : st.code ? (() => { const px = pxOf(st.code); const t = tv?.get(st.code);
                   return <TileCard className="w-[132px] sm:w-[160px] shrink-0 self-start"
                                    t={{ code: st.code, name: st.name, kr: true, pct: px?.pct ?? null, price: px?.price ?? null, cap: t ? (t.marketCap || t.aum) : undefined, logoid: t?.logoid }} />; })()
                 : <div className="w-[132px] sm:w-[176px] shrink-0 rounded-lg border border-gray-200 bg-gray-50 px-2 py-1 text-[13px] font-bold text-gray-700 truncate">{st.name}</div>}
@@ -170,7 +251,6 @@ export function DisclosureFeed({ items }: { items: ConsensusItem[]; onSelectGrou
                       <span className="w-[34px] shrink-0 text-[10.5px] text-gray-400 tabular-nums pt-px">{r.time}</span>
                       <span className={`shrink-0 px-1 rounded border text-[10px] font-bold leading-[16px] ${DISC_CAT_TONE[r.cat].tag}`}>{r.cat}</span>
                       <span className={`min-w-0 flex-1 leading-snug ${isNew ? "font-bold text-gray-900" : "text-gray-800"}`}>
-                        {isNew && <span className="mr-1 px-1 rounded bg-rose-500 text-white text-[9px] align-middle">NEW</span>}
                         {r.title}
                         {r.submitter && r.submitter !== r.corp && <span className="ml-1 text-[10px] text-gray-400">· {r.submitter}</span>}
                       </span>

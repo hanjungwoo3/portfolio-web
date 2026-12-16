@@ -1,6 +1,7 @@
 // 실적 일정 탭 — 이번 주부터 12주, 발표 있는 날만 세로 타임라인. 날짜·시각은 전부 한국 시간.
 //   데이터·한국 시간 변환 규칙은 lib/earnings. 내 관심종목은 노란 배경 + ★ 로 맨 위.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useNarrow } from "../lib/useNarrow";
 import { useQuery } from "@tanstack/react-query";
 import { fetchEarningsCalendar, krImpactOf, type EarningsEvent } from "../lib/earnings";
 import { fetchDartDayPreferServer } from "../lib/dartDisclosures";
@@ -43,13 +44,7 @@ export function EarningsCalendarTab({ items }: {
   // 목록(세로 타임라인)이 기본(사용자 2026-12-14 "실적일정은 목록을 기본으로") — 월간 달력은 전환. 키를 v2 로 바꿔 전에 고른 '달력'도 목록부터
   const [view, setView] = useState<"cal" | "list">(() => { try { return localStorage.getItem("earn_view_v2") === "cal" ? "cal" : "list"; } catch { return "list"; } });
   // 휴대폰 폭은 달력이 안 보여 목록만(사용자 2026-12-16 "모바일에서 실적 달력은 필요 없고") — 고른 값은 그대로 두고 보여줄 때만 목록
-  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches);
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 639px)");
-    const on = () => setNarrow(mq.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
+  const narrow = useNarrow();
   const shownView = narrow ? "list" : view;
   const [monthOff, setMonthOff] = useState(0);   // 0 = 이번 달
   const [openDays, setOpenDays] = useState<Set<string>>(new Set());   // "+N개 더" 펼친 날
