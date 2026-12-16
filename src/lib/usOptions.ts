@@ -6,7 +6,7 @@ import { fetchProxied } from "./api";
 const BASE = "https://wts-info-api.tossinvest.com/api/v1";
 
 export interface OptionExpiry { date: string; label?: string }
-export interface OptionStrike { k: number; c: number; p: number }
+export interface OptionStrike { k: number; c: number; p: number; cg?: string; pg?: string }   // cg/pg = 콜·풋 계약 코드(거래량 조회용)
 export interface OptionSummary {
   strikes: OptionStrike[];
   callOI: number; putOI: number; pcr: number | null;
@@ -23,8 +23,28 @@ export async function fetchOptionExpiries(toss: string): Promise<OptionExpiry[]>
 export async function fetchOptionChain(toss: string, date: string): Promise<OptionStrike[]> {
   const r = await fetchProxied(`${BASE}/option-both-chain/get-all?underlyingGuid=${encodeURIComponent(toss)}&maturityDate=${date}`);
   if (!r.ok) throw new Error(`옵션 체인 조회 실패 (HTTP ${r.status})`);
-  const rows = ((await r.json()) as { result?: { strikePrice?: number; callOpenInterest?: number; putOpenInterest?: number }[] }).result ?? [];
-  return rows.filter(x => x.strikePrice != null).map(x => ({ k: x.strikePrice!, c: x.callOpenInterest ?? 0, p: x.putOpenInterest ?? 0 })).sort((a, b) => a.k - b.k);
+  const rows = ((await r.json()) as { result?: { strikePrice?: number; callOpenInterest?: number; putOpenInterest?: number; callGuid?: string; putGuid?: string }[] }).result ?? [];
+  return rows.filter(x => x.strikePrice != null).map(x => ({ k: x.strikePrice!, c: x.callOpenInterest ?? 0, p: x.putOpenInterest ?? 0, cg: x.callGuid, pg: x.putGuid })).sort((a, b) => a.k - b.k);
+}
+
+/** 계약별 오늘 거래량 — 가격 상세 묶음 조회(한 번에 60개까지 실측 OK). 어제 대비 미결제 증감은 토스 응답에 없다 */
+export async function fetchOptionVolumes(codes: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  for (let i = 0; i < codes.length; i += 60) {
+    const part = codes.slice(i, i + 60);
+    const r = await fetchProxied(`https://wts-info-api.tossinvest.com/api/v3/stock-prices/details?productCodes=${part.map(encodeURIComponent).join(",")}`);
+    if (!r.ok) throw new Error(`옵션 거래량 조회 실패 (HTTP ${r.status})`);
+    for (const x of ((await r.json()) as { result?: { code?: string; volume?: number }[] }).result ?? []) if (x.code) out.set(x.code, x.volume ?? 0);
+  }
+  return out;
+}
+
+/** 현재가 근처 N개 행사가(높은 값 → 낮은 값) — 국내 옵션 칸과 같은 범위 */
+export function nearStrikesDesc(all: OptionStrike[], px?: number, N = 13): OptionStrike[] {
+  if (!all.length) return [];
+  const at = px && px > 0 ? all.reduce((bi, r, i) => (Math.abs(r.k - px) < Math.abs(all[bi].k - px) ? i : bi), 0) : Math.floor(all.length / 2);
+  const s0 = Math.max(0, Math.min(all.length - N, at - Math.floor(N / 2)));
+  return all.slice(s0, s0 + N).reverse();
 }
 
 /** 풋/콜 비율(미결제), 콜·풋이 가장 많이 쌓인 행사가, 맥스페인(옵션 산 쪽 손실이 가장 큰 = 내재가치 합이 가장 작은 가격) */
