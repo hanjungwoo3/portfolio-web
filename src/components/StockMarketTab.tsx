@@ -1,3 +1,4 @@
+import { useNarrow } from "../lib/useNarrow";
 import { FundFlowCard } from "./FundFlowCard";
 import { KrxNoticeCard } from "./KrxNoticeCard";
 import { MarketTurnoverCard } from "./MarketTurnoverCard";
@@ -12,6 +13,7 @@ export function StockMarketTab({ onOpenValuation }: {
   // 매매동향 목록의 📊 — PC(App)·모바일 둘 다 여기로 내려준다.
   onOpenValuation?: (ticker: string, name: string) => void;
 } = {}) {
+  const narrow = useNarrow();
   return (
     <div className="space-y-3">
       {/* 거래대금(2) : 지수 공지(1). 거래대금은 차트 두 개라 넓어야 읽히고,
@@ -28,7 +30,8 @@ export function StockMarketTab({ onOpenValuation }: {
       <IntradayInvestorSection />
       {/* 외국인·기관 순매수 랭킹 — 위(투자자 순매수)가 '시장 전체 합계가 시간에 따라',
           여기가 '어느 종목을' 이다. 합계를 먼저 보고 종목으로 내려가는 순서. */}
-      <InvestorFlowTab onOpenValuation={onOpenValuation} />
+      {/* 휴대폰은 숨김(사용자 2026-12-16 "모바일에서는 코스피/코스닥 외국인 … 순매수 순매도 부분") — 안 그려서 조회도 안 한다 */}
+      {!narrow && <InvestorFlowTab onOpenValuation={onOpenValuation} />}
       <NewsFeed />
     </div>
   );

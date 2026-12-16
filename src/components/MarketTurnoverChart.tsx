@@ -26,9 +26,10 @@ interface Props {
   label: string;                   // "코스피" / "코스닥"
   resetKey: number;                // 기간(일수) — 바뀌면 저장된 줌을 버리고 전체를 다시 맞춤
   onReady?: SyncRegistrar;
+  compact?: boolean;               // 휴대폰 2칸 — 왼쪽(지수) 축 숫자 숨김·낮은 높이(선은 그대로)
 }
 
-export function MarketTurnoverChart({ points, ma, upFlags, label, resetKey, onReady }: Props) {
+export function MarketTurnoverChart({ points, ma, upFlags, label, resetKey, onReady, compact = false }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const visibleRangeRef = useRef<LogicalRange | null>(null);
@@ -40,13 +41,13 @@ export function MarketTurnoverChart({ points, ma, upFlags, label, resetKey, onRe
     const chart: IChartApi = createChart(containerRef.current, {
       layout: {
         background: { type: ColorType.Solid, color: "#ffffff" },
-        textColor: "#374151", fontSize: 10,
+        textColor: "#374151", fontSize: compact ? 9 : 10,
         fontFamily: "system-ui, -apple-system, sans-serif", attributionLogo: false,
       },
       grid: { vertLines: { color: "#f3f4f6" }, horzLines: { color: "#f3f4f6" } },
       // 거래대금(막대+평균)은 아래 6할, 지수 라인은 위 4할 — 겹쳐도 서로 안 가림.
       rightPriceScale: { borderColor: "#e5e7eb", scaleMargins: { top: 0.42, bottom: 0.02 } },
-      leftPriceScale: { visible: true, borderColor: "#e5e7eb", scaleMargins: { top: 0.04, bottom: 0.62 } },
+      leftPriceScale: { visible: !compact, borderColor: "#e5e7eb", scaleMargins: { top: 0.04, bottom: 0.62 } },
       timeScale: { borderColor: "#e5e7eb", timeVisible: false, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true },
       // 드래그는 이동(팬)만 — 시간축 드래그 줌·끝단 스트레치 방지. 줌은 휠/핀치.
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
@@ -162,11 +163,11 @@ export function MarketTurnoverChart({ points, ma, upFlags, label, resetKey, onRe
       try { chart.timeScale().unsubscribeVisibleLogicalRangeChange(rangeHandler); } catch { /* noop */ }
       chart.remove();
     };
-  }, [points, ma, upFlags, label, resetKey, onReady]);
+  }, [points, ma, upFlags, label, resetKey, onReady, compact]);
 
   return (
     <div className="relative">
-      <div ref={containerRef} className="w-full h-[190px]" />
+      <div ref={containerRef} className={`w-full ${compact ? "h-[140px]" : "h-[190px]"}`} />
       <div ref={tooltipRef}
            className="absolute pointer-events-none bg-white border border-gray-200 rounded shadow-md
                       px-2 py-1 text-xs text-gray-700 tabular-nums z-50 leading-snug"

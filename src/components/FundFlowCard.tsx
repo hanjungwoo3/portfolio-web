@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useNarrow } from "../lib/useNarrow";
 import { useQuery } from "@tanstack/react-query";
 import { fetchMarketDeposit, type MarketDepositData, type FundFlowKey } from "../lib/api";
 
@@ -57,14 +58,15 @@ function niceBounds(min: number, max: number, ticks: number) {
 // hover 는 카드가 들고 다섯 패널이 공유한다 — 한 곳에 올리면 같은 날짜의 값이 다섯 군데서
 //   동시에 바뀐다. 예탁금이 빠질 때 신용이 같이 빠졌는지 같은 건 그렇게 봐야 읽힌다.
 //   값은 패널 헤더의 큰 숫자가 대신 보여준다. 툴팁 다섯 개가 동시에 뜨면 서로를 가린다.
-function MiniChart({ series, dates, color, hover, onHover }: {
+function MiniChart({ series, dates, color, hover, onHover, small = false }: {
   series: number[]; dates: string[]; color: string;
-  hover: number | null; onHover: (i: number | null) => void;
+  hover: number | null; onHover: (i: number | null) => void; small?: boolean;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   if (series.length < 2) return <div className="h-[92px]" />;
 
-  const W = 300, H = 104, mL = 34, mR = 6, mT = 6, mB = 14;
+  // small = 휴대폰 2칸(사용자 2026-12-16 "작은 그래프로 2개씩") — 좌표계를 줄여 글자가 같이 작아지지 않게
+  const W = small ? 160 : 300, H = small ? 72 : 104, mL = small ? 22 : 34, mR = small ? 3 : 6, mT = 6, mB = small ? 11 : 14;
   const pw = W - mL - mR, ph = H - mT - mB;
   const n = series.length;
   const x = (i: number) => mL + (i / (n - 1)) * pw;
@@ -73,7 +75,7 @@ function MiniChart({ series, dates, color, hover, onHover }: {
   const min = Math.min(...series), max = Math.max(...series);
   const mid = (min + max) / 2 || 1;
   const pad = Math.max((max - min) * 0.18, Math.abs(mid) * 0.002);
-  const { lo, hi, step } = niceBounds(min - pad, max + pad, 3);
+  const { lo, hi, step } = niceBounds(min - pad, max + pad, small ? 2 : 3);
   const y = (v: number) => mT + (1 - (v - lo) / (hi - lo)) * ph;
 
   const ticks: { y: number; text: string }[] = [];
@@ -132,9 +134,9 @@ function MiniChart({ series, dates, color, hover, onHover }: {
   );
 }
 
-function Panel({ metric, dates, hover, onHover }: {
+function Panel({ metric, dates, hover, onHover, small = false }: {
   metric: MarketDepositData["metrics"][number]; dates: string[];
-  hover: number | null; onHover: (i: number | null) => void;
+  hover: number | null; onHover: (i: number | null) => void; small?: boolean;
 }) {
   const color = COLOR[metric.key];
   const s = metric.series;
@@ -145,7 +147,7 @@ function Panel({ metric, dates, hover, onHover }: {
              : idx > 0 ? s[idx] - s[idx - 1] : 0;
 
   return (
-    <div className="rounded-lg border border-gray-200 bg-white p-2 min-w-0 pg-card pg-list">
+    <div className={`rounded-lg border border-gray-200 bg-white ${small ? "p-1.5" : "p-2"} min-w-0 pg-card pg-list`}>
       <div className="flex items-baseline gap-1.5 mb-0.5">
         <span className="w-2 h-2 rounded-sm shrink-0" style={{ backgroundColor: color }} />
         <span className="text-[11px] font-bold text-gray-600">{LABEL[metric.key]}</span>
@@ -156,7 +158,7 @@ function Panel({ metric, dates, hover, onHover }: {
       <div className="text-base font-extrabold tabular-nums text-gray-900 leading-none mb-1">
         {fmtJo(value)}
       </div>
-      <MiniChart series={s} dates={dates} color={color} hover={hover} onHover={onHover} />
+      <MiniChart series={s} dates={dates} color={color} hover={hover} onHover={onHover} small={small} />
       <div className="text-[10px] text-gray-400 leading-tight mt-0.5 truncate" title={HINT[metric.key]}>
         {HINT[metric.key]}
       </div>
@@ -174,6 +176,7 @@ export function FundFlowCard() {
   });
   // 훅은 early return 위에 — 데이터가 없는 렌더에서도 호출 순서가 같아야 한다.
   const [hover, setHover] = useState<number | null>(null);
+  const narrow = useNarrow();
   if (!data) return null;
 
   // 응답 순서가 아니라 ORDER 대로 — 직접자금(대기·빚) 다음에 펀드 셋.
@@ -201,9 +204,9 @@ export function FundFlowCard() {
               {data.dates[data.dates.length - 1]} 기준
             </span>}
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-1.5">
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-1.5">
         {metrics.map(m => (
-          <Panel key={m.key} metric={m} dates={data.dates} hover={hover} onHover={setHover} />
+          <Panel key={m.key} metric={m} dates={data.dates} hover={hover} onHover={setHover} small={narrow} />
         ))}
       </div>
     </div>

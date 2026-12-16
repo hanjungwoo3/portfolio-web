@@ -2,6 +2,7 @@
 //   자금동향(예탁금·신용)이 "대기/차입 자금"이라면 이쪽은 "실제로 오간 돈" — 바로 아래에 둔다.
 //   두 차트는 crosshair·줌 동기화. 데이터는 450봉(≈2년) 한 번만 받고 기간 토글은 클라에서 자름.
 
+import { useNarrow } from "../lib/useNarrow";
 import { useCallback, useMemo, useState, lazy, Suspense, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -36,9 +37,9 @@ const TOSS_INDEX_URL: Record<MarketIndexKey, string> = {
   KOSDAQ: "https://www.tossinvest.com/indices/QGG01P",
 };
 
-function MarketBlock({ market, label, days, onReady }: {
+function MarketBlock({ market, label, days, onReady, compact = false }: {
   market: MarketIndexKey; label: string; days: number;
-  onReady: ReturnType<typeof useCrosshairSync>;
+  onReady: ReturnType<typeof useCrosshairSync>; compact?: boolean;
 }) {
   const { data, isLoading } = useQuery<MarketTurnoverPoint[]>({
     queryKey: ["marketTurnover", market],
@@ -95,8 +96,8 @@ function MarketBlock({ market, label, days, onReady }: {
     : `20일 평균 ${fmtAmount(lastMa)} 대비`;
 
   return (
-    <div className="border border-gray-200 rounded p-2 bg-white pg-card pg-list">
-      <div className="flex items-baseline gap-2 text-xs mb-1 flex-wrap">
+    <div className={`border border-gray-200 rounded ${compact ? "p-1.5" : "p-2"} bg-white pg-card pg-list min-w-0`}>
+      <div className={`flex items-baseline ${compact ? "gap-x-1.5" : "gap-2"} text-xs mb-1 flex-wrap`}>
         <a href={TOSS_INDEX_URL[market]} target="_blank" rel="noopener noreferrer"
            className="font-bold text-gray-700 hover:text-blue-600">{label}</a>
         <span className={`tabular-nums font-bold ${vsColor}`}>{fmtAmount(last.amount)}</span>
@@ -109,13 +110,13 @@ function MarketBlock({ market, label, days, onReady }: {
             장중 누적
           </span>
         )}
-        <span className="text-[10px] text-gray-400 ml-auto tabular-nums">
+        <span className={`text-[10px] text-gray-400 tabular-nums ${compact ? "basis-full" : "ml-auto"}`}>
           {MA_DAYS}일평균 {fmtAmount(lastMa)} · {last.date.slice(5)}
         </span>
       </div>
-      <Suspense fallback={<div className="h-[190px]" />}>
+      <Suspense fallback={<div className={compact ? "h-[140px]" : "h-[190px]"} />}>
         <MarketTurnoverChart points={built.points} ma={built.ma} upFlags={built.up} label={label}
-                             resetKey={days} onReady={onReady} />
+                             resetKey={days} onReady={onReady} compact={compact} />
       </Suspense>
     </div>
   );
@@ -124,6 +125,7 @@ function MarketBlock({ market, label, days, onReady }: {
 export function MarketTurnoverCard() {
   const [days, setDays] = useState(loadDays);
   const onReady = useCrosshairSync();
+  const narrow = useNarrow();   // 휴대폰도 2칸 — 작은 그래프로(사용자 2026-12-16 "여기도")
   const pick = useCallback((d: number) => {
     setDays(d);
     localStorage.setItem(DAYS_KEY, String(d));
@@ -147,9 +149,9 @@ export function MarketTurnoverCard() {
           </button>
         ))}
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+      <div className="grid grid-cols-2 gap-1.5">
         {MARKETS.map(m => (
-          <MarketBlock key={m.key} market={m.key} label={m.label} days={days} onReady={onReady} />
+          <MarketBlock key={m.key} market={m.key} label={m.label} days={days} onReady={onReady} compact={narrow} />
         ))}
       </div>
       <div className="text-[10px] text-gray-500 mt-1.5 leading-snug">
