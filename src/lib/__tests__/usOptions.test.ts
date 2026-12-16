@@ -43,3 +43,11 @@ describe("summarizeOptions scope", () => {
     expect(s.split).toEqual({ callAbove: 30, putAbove: 3, callBelow: 2, putBelow: 40 });
   });
 });
+
+describe("summarizeOptions 소수 현재가", () => {
+  it("현재가 125.7 이면 126 행사가는 위(반올림하면 아래로 새던 버그)", () => {
+    const rows = [{ k: 125, c: 5, p: 70 }, { k: 126, c: 7, p: 8 }, { k: 127, c: 9, p: 2 }];
+    const s = summarizeOptions(rows, 125.7, 0.5, rows);
+    expect(s.split).toEqual({ callAbove: 16, putAbove: 10, callBelow: 5, putBelow: 70 });
+  });
+});

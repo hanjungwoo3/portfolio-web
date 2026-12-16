@@ -344,7 +344,9 @@ function useUsOption(toss: string, price?: number) {
   const pick = sharedPick ? (eq.data?.find(x => x.date >= sharedPick)?.date ?? null) : null;
   const date = pick ?? (eq.data?.find(x => new Date(`${x.date}T00:00:00Z`).getUTCDay() === 5) ?? eq.data?.[0])?.date;
   const cq = useQuery({ queryKey: ["us-opt-chain", toss, date], queryFn: () => fetchOptionChain(toss, date!), enabled: !!date, staleTime: 30 * 60_000, refetchInterval: 30 * 60_000, retry: 1 });
-  const pxR = price ? Math.round(price) : undefined;   // 1달러 단위로만 다시 계산(가격이 틱마다 바뀌어도 매번 안 돌게)
+  // 표(OptionBars)와 같은 현재가로 위·아래를 가른다 — 예전엔 1달러로 반올림해 $125.7 → $126 이 되어 $126 행사가가 풀이에선 '아래', 표에선 '위'로 갈렸다(사용자 12-17 NVDA: 풀이 위 콜 14.5만 vs 표 15.2만)
+  // 센트 단위로만 다시 계산(13개 합 정도라 가볍다)
+  const pxR = price ? Math.round(price * 100) / 100 : undefined;
   // 풀이도 표에 보이는 13개 행사가로 센다 — 두 숫자가 같아야 읽힌다(사용자 2026-12-17 "아래풋 12.9만 ? 7.3만 ?")
   const sm = useMemo(() => (cq.data ? summarizeOptions(cq.data, pxR, 0.1, pxR ? nearStrikesDesc(cq.data, pxR) : undefined) : null), [cq.data, pxR]);
   return { eq, date, sm, setPick };
