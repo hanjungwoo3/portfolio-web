@@ -286,10 +286,10 @@ function StockPanel({ onPct, chartH, s, inInfo, flow, kd, pastName, shortDays, h
         </>}
         <Stat label="최근 5분" v={s5 ? <span className={tone(b5 - s5)}>{Math.round((b5 / s5) * 100)}%</span> : "—"} hint="최근 5분 체결강도" />
       </div>
-      <OptionLine toss={s.toss} price={pxNow} />
       {/* 그래프 왼쪽 · 큰 체결 오른쪽(국내 반도체 수급처럼, 사용자 2026-11-21) — 좁은 화면은 아래로 */}
-      <div className="sm:flex sm:items-start sm:gap-2">
-        <div className="sm:flex-1 sm:min-w-0">
+      {/* 왼쪽 칸 높이 = 오른쪽(옵션 표) 높이 — 큰 체결 목록이 남는 높이를 다 쓴다(사용자 2026-12-17 "큰체결 높이를 크게") */}
+      <div className="sm:flex sm:items-stretch sm:gap-2">
+        <div className="sm:flex-1 sm:min-w-0 sm:flex sm:flex-col">
           <div className="relative">
             <div className={pastName ? "opacity-45" : undefined}>
               <FlowChart ms={ms} etDate={flow.etDate} kd={kd} price={price48} bg={bg} base={pxBase} T0={t0} T1={t1} onZoom={onZoom} onPan={onPan} onReset={onReset} regRef={split?.regPx} regEnd={regEnd} live={flow.price} h={chartH} />
@@ -302,10 +302,10 @@ function StockPanel({ onPct, chartH, s, inInfo, flow, kd, pastName, shortDays, h
               : "체결을 기다리는 중 — 장이 쉬는 시간엔 쌓이지 않습니다"}
           </div>
           {/* 큰 체결 — 그래프 아래 왼쪽(사용자 2026-12-17 "큰체결을 그래프 아래 왼쪽에") */}
-          <div className="mt-1">
+          <div className="mt-1 sm:flex-1 sm:flex sm:flex-col sm:min-h-[90px]">
             <div className="text-[11px] font-bold text-gray-600">큰 체결({wonStep(bigMin)}원 이상)</div>
             {bigs.length ? (
-              <div className="mt-0.5 max-h-[64px] overflow-y-auto overscroll-contain [scrollbar-width:thin] text-[11px] tabular-nums grid grid-cols-2 sm:grid-cols-3 gap-x-3">
+              <div className="mt-0.5 max-h-[96px] sm:max-h-none sm:flex-1 sm:basis-0 sm:min-h-0 content-start overflow-y-auto overscroll-contain [scrollbar-width:thin] text-[11px] tabular-nums grid grid-cols-2 sm:grid-cols-3 gap-x-3">
                 {bigs.map((b, i) => (
                   <div key={i} className="flex gap-1.5 whitespace-nowrap">
                     <span className="text-gray-400">{etToKst(b.time.slice(0, 5), kd)}{b.time.slice(5)}</span>
@@ -348,35 +348,25 @@ function useUsOption(toss: string, price?: number) {
   return { eq, date, sm, setPick };
 }
 
+// 오른쪽 칸 = 만기 고르기 + 풀이 + 행사가별(사용자 2026-12-17 "숫자 줄은 없어도 될 거 같고 옵션 해석은 오른쪽 그래프 위에") — 숫자는 풀이 문장 안에
 function OptionLadder({ toss, price }: { toss: string; price?: number }) {
-  const { eq, sm } = useUsOption(toss, price);
-  if (eq.isError || !sm) return null;
-  return <OptionBars strikes={sm.strikes} price={price} maxPain={sm.maxPain} />;
-}
-
-function OptionLine({ toss, price }: { toss: string; price?: number }) {
   const { eq, date, sm, setPick } = useUsOption(toss, price);
-  if (eq.isError || (eq.data && !eq.data.length)) return null;   // 옵션 없는 종목·조회 실패는 줄째로 뺀다
+  if (eq.isError || (eq.data && !eq.data.length)) return null;   // 옵션 없는 종목·조회 실패는 통째로 뺀다
   const md = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
-  const $ = (v: number | null | undefined) => (v == null ? "—" : `$${v % 1 ? v.toFixed(1) : v}`);
   return (
-    <div className="mt-0.5">
-      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5">
-        <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
-          <span className="text-[11px] text-gray-500">옵션 만기</span>
-          {eq.data ? (
-            <select value={date} onChange={e => setPick(e.target.value)} className="text-[12px] font-bold border border-gray-200 rounded px-0.5 bg-white">
-              {eq.data.slice(0, 12).map(x => <option key={x.date} value={x.date}>{md(x.date)}</option>)}
-            </select>
-          ) : <b className="text-[13px] text-gray-400">…</b>}
-        </span>
-        <Stat label="풋/콜(미결제·현재가±10%)" v={sm?.pcr != null ? <span className={sm.pcr > 1 ? "text-blue-600" : "text-rose-600"}>{sm.pcr.toFixed(2)}</span> : "—"}
-              hint={`풋 미결제 ÷ 콜 미결제(이 만기, 현재가 ±10% 행사가만 — 멀리 쌓인 계약이 비율을 뒤집지 않게) — 1보다 크면 하락에 대비한 계약이 더 많다${sm ? `\n콜 ${sm.callOI.toLocaleString()} · 풋 ${sm.putOI.toLocaleString()} 계약` : ""}`} />
-        <Stat label="콜 최다" v={<span className="text-rose-600">{$(sm?.callWall)}</span>} hint="콜 미결제가 가장 많이 쌓인 행사가(현재가 ±10% 안) — 위쪽 저항으로 읽힌다" />
-        <Stat label="풋 최다" v={<span className="text-blue-600">{$(sm?.putWall)}</span>} hint="풋 미결제가 가장 많이 쌓인 행사가(현재가 ±10% 안) — 아래쪽 지지로 읽힌다" />
-        <Stat label="맥스페인" v={$(sm?.maxPain)} hint="만기일에 옵션을 산 쪽 손실이 가장 커지는 가격 — 만기가 가까우면 주가가 이쪽으로 끌리는 경향이 있다고 본다" />
+    <div className="mt-1.5 border-t border-gray-100 pt-1">
+      <div className="flex items-baseline gap-1 text-[11px]">
+        <b className="text-gray-600">옵션</b>
+        <span className="text-gray-500">만기</span>
+        {eq.data ? (
+          <select value={date} onChange={e => setPick(e.target.value)} className="text-[11px] font-bold border border-gray-200 rounded px-0.5 bg-white">
+            {eq.data.slice(0, 12).map(x => <option key={x.date} value={x.date}>{md(x.date)}</option>)}
+          </select>
+        ) : <span className="text-gray-400">…</span>}
+        {sm?.maxPain != null && <span className="ml-auto text-gray-500" title="만기일에 옵션을 산 쪽 손실이 가장 커지는 가격 — 만기가 가까우면 주가가 이쪽으로 끌리는 경향이 있다고 본다">맥스페인 <b className="text-gray-900">${sm.maxPain}</b></span>}
       </div>
-      {sm && <OptionVerdict sm={sm} price={price} />}
+      {sm ? <><OptionVerdict sm={sm} price={price} /><OptionBars strikes={sm.strikes} price={price} maxPain={sm.maxPain} /></>
+          : <div className="text-[10.5px] text-gray-400">불러오는 중…</div>}
     </div>
   );
 }
@@ -402,7 +392,6 @@ function OptionVerdict({ sm, price }: { sm: ReturnType<typeof summarizeOptions>;
       {above != null && <> 지금 가격이 맥스페인(<b className="text-gray-900">${mp}</b>)보다 {above
         ? <>위라 만기 전 <b className="text-blue-600">눌릴 수 있음</b>.</>
         : <>아래라 만기 전 <b className="text-rose-600">끌려 올라갈 수 있음</b>.</>}</>}
-      <span className="text-gray-400"> — 풋/콜 = 하락 대비 계약 ÷ 상승 기대 계약, 1보다 작으면 <span className="text-rose-500">상방</span>·크면 <span className="text-blue-500">하방</span></span>
     </div>
   );
 }
@@ -424,7 +413,7 @@ function OptionBars({ strikes, price, maxPain }: { strikes: OptionStrike[]; pric
   const pxAfter = price && price > 0 ? rows.findIndex(r => r.k < price) : -1;
   const vpcr = tot.cv > 0 ? tot.pv / tot.cv : null;
   return (
-    <div className="mt-1.5 border-t border-gray-100 pt-1 text-[10px] tabular-nums">
+    <div className="mt-1 text-[10px] tabular-nums">
       {vpcr != null && <div className="mb-0.5 text-[11px]"><span className="text-gray-500">풋/콜 거래량(오늘·이 13개)</span> <b className={vpcr >= 1 ? "text-blue-600" : "text-rose-600"}>{vpcr.toFixed(2)}</b>
         <span className="text-gray-400"> · 풋 {tot.pv.toLocaleString()} · 콜 {tot.cv.toLocaleString()}계약</span></div>}
       <div className="grid grid-cols-[3.6em_1fr_3.6em_1fr_3.6em] text-gray-400 mb-0.5">
@@ -501,13 +490,22 @@ function FlowChart({ h = 250, ms, etDate, kd, price, bg, base, T0, T1, onZoom, o
   const BIN = binOf((T1 - T0) / 3600_000);
   // 휠 = 확대·축소(마우스 자리 기준), 가로 휠·shift+휠 = 좌우, 끌기 = 좌우 — React onWheel 은 passive 라 직접 등록(페이지 스크롤을 막아야)
   const boxRef = useRef<HTMLDivElement>(null);
+  // 오른쪽 글자 자리(PR) = 화면 px 로 약 105px — 칸이 좁아지면(한 줄 둘·옵션 칸) 현재가 이름표가 칸 밖으로 넘쳤다(사용자 2026-12-17 "현재가 부분 폭이 좁아")
+  const [boxW, setBoxW] = useState(0);
+  useEffect(() => {
+    const el = boxRef.current; if (!el) return;
+    const ro = new ResizeObserver(() => setBoxW(el.clientWidth)); ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const PR = boxW > 0 ? Math.min(220, Math.max(92, Math.ceil((105 * 600) / boxW))) : 92;
+  const prR = useRef(PR); prR.current = PR;
   const zr = useRef({ onZoom, onPan }); zr.current = { onZoom, onPan };
   useEffect(() => {
     const el = boxRef.current; if (!el) return;
     const on = (e: WheelEvent) => {
       const r = el.getBoundingClientRect(); if (!r.width) return;
       e.preventDefault();
-      const plotW = r.width * ((600 - 92 - 8) / 600);
+      const plotW = r.width * ((600 - prR.current - 8) / 600);
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) zr.current.onPan((e.deltaX || e.deltaY) / plotW);
       else zr.current.onZoom(Math.exp(e.deltaY * 0.0008), 1);   // 오른쪽 끝(지금 가격) 기준 확대·축소 — 국내와 같게(사용자 2026-11-24 "국내는 현재가격 기준, 국내 기준으로 다 맞추자")   // 마우스 자리 기준 확대·축소 — 국내처럼(사용자 2026-11-24 "미국도 국내처럼"). 끝에 붙어 있으면 계속 지금을 따라간다
     };
@@ -523,10 +521,10 @@ function FlowChart({ h = 250, ms, etDate, kd, price, bg, base, T0, T1, onZoom, o
     onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => { drag.current = e.clientX; (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId); },
     onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
       if (drag.current == null) {
-        if (e.pointerType === "mouse") { const r = (e.currentTarget as HTMLDivElement).getBoundingClientRect(); if (r.width) setHovT(T0 + (((e.clientX - r.left) / r.width) * 600 - 4) / (600 - 92 - 8) * (T1 - T0)); }
+        if (e.pointerType === "mouse") { const r = (e.currentTarget as HTMLDivElement).getBoundingClientRect(); if (r.width) setHovT(T0 + (((e.clientX - r.left) / r.width) * 600 - 4) / (600 - PR - 8) * (T1 - T0)); }
         return;
       }
-      const w = (e.currentTarget as HTMLDivElement).getBoundingClientRect().width * ((600 - 92 - 8) / 600);
+      const w = (e.currentTarget as HTMLDivElement).getBoundingClientRect().width * ((600 - PR - 8) / 600);
       const dx = e.clientX - drag.current; drag.current = e.clientX;
       if (w) onPan(-dx / w);   // 끌기 = 좌우 이동 — 국내처럼(사용자 2026-11-24, 예전 2026-11-21 오른쪽 끝 고정 확대에서 바꿈)
     },
@@ -545,7 +543,7 @@ function FlowChart({ h = 250, ms, etDate, kd, price, bg, base, T0, T1, onZoom, o
     },
     onTouchEnd: () => { pinchD.current = 0; },
   };
-  const W = 600, H = 250, mid = 150, top = 8, PR = 92;   // 세로를 늘렸다(사용자 2026-11-21 "새로로 조금 더") 190 → 250   // PR = 오른쪽 끝 글자 자리(viewBox px)
+  const W = 600, H = 250, mid = 150, top = 8;   // 세로를 늘렸다(사용자 2026-11-21 "새로로 조금 더") 190 → 250   // PR = 오른쪽 끝 글자 자리(viewBox px)
   const uid = useId().replace(/:/g, "");   // clipPath id — 칸이 넷이라 겹치지 않게
   const real = ms.filter(m => !m.est).map(m => ({ ...m, at: etEpoch(etDate, m.t, kd) }));
   // 가격 = 5분봉 + 끝에 지금 체결가(5분봉은 진행 중인 봉이 늦다)
