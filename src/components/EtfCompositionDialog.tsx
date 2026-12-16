@@ -1609,10 +1609,10 @@ function EtfPanel({ ticker, etfName, onRequestSearch, dimTickers, onTickersChang
       ) : !items || items.length === 0 ? (
         <div className="text-center text-xs text-gray-400 py-8">구성 종목 데이터 없음</div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-2 gap-y-5 pt-3 pb-2">
-          {/* ETF 자체 카드 — 좌상단 (비중태그·번호 없음) */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-2 gap-y-5 pt-3 pb-2">
+          {/* ETF 자체 카드 — 좌상단 (비중태그·번호 없음). 모바일은 2칸이라 ETF·파이는 한 줄 통째로 */}
           {selfTicker && (
-            <div>
+            <div className="col-span-2 sm:col-span-1">
               <StockCard i={0} item={{ stockCode: selfTicker, name: etfName, ratio: 0 }} hideRatio
                          price={priceMap.get(selfTicker)} chart={chartMap.get(selfTicker)}
                          krReg={krRegMap?.get(selfTicker)} groups={holdingGroups.get(selfTicker) ?? []}
@@ -1636,8 +1636,10 @@ function EtfPanel({ ticker, etfName, onRequestSearch, dimTickers, onTickersChang
                          )} />
             </div>
           )}
-          <PieSlot items={visibleItems} otherRatio={otherRatio} cashRatio={cashRatio}
-                   hoveredIdx={hoveredIdx} onHoverIdx={setHoveredIdx} />
+          <div className="col-span-2 sm:col-span-1">
+            <PieSlot items={visibleItems} otherRatio={otherRatio} cashRatio={cashRatio}
+                     hoveredIdx={hoveredIdx} onHoverIdx={setHoveredIdx} />
+          </div>
           {visibleItems.map((it, i) => {
             const tNum = it.stockCode.replace(/^A/, "");
             // dim 우선순위: 1) 비교 모드 공통 종목 2) 파이 호버 미선택 (그 외 장마감·비표준은 StockCard 내부)
