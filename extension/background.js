@@ -446,21 +446,22 @@ async function kisFetch(msg) {
 }
 
 // ─── 실시간(웹소켓) — 앱의 kis_ws_poll 과 같은 약속: 웹이 1초마다 보고 싶은 종목 목록을 보내고, 그 사이 쌓인 원문을 가져간다 ───
-//   키: 6자리 = 체결 · Q+코드 = 호가 · M+코드 = 거래원 · F+선물코드 = 주식선물. 30초 동안 poll 이 없으면 등록을 풀고 끊는다.
+//   키: 6자리 = 체결 · Q+코드 = 호가 · M+코드 = 거래원 · F+선물코드 = 주식선물 · O+옵션코드 = 주식옵션(1.3.5~). 30초 동안 poll 이 없으면 등록을 풀고 끊는다.
 const WS = { sock: null, want: new Set(), subscribed: new Set(), buf: [], status: "", lastPoll: 0, key: "", mode: "real", fails: 0, timer: null, starting: false,
              openedAt: 0, lastSrv: "", why: "", retryAt: 0, reconnT: null };   // 끊긴 이유(1.3.3~, 사용자 2026-12-17 "웹소켓이 계속 끊깁니다" — 이유를 버리고 있었다)
-const WS_MAX_CODES = 20, WS_MAX_BUF = 5000, WS_IDLE_MS = 30_000;
+const WS_MAX_CODES = 40, WS_MAX_BUF = 5000, WS_IDLE_MS = 30_000;
 function wsTrId(code, paper) {
   const h = code[0];
   if (h === "Q") return paper ? "H0STASP0" : "H0UNASP0";
   if (h === "M") return paper ? "H0STMBC0" : "H0UNMBC0";
   if (h === "F") return "H0ZFCNT0";
+  if (h === "O") return "H0ZOCNT0";   // 주식옵션 실시간 체결가(1.3.5~, 종목정보 옵션 칸)
   return paper ? "H0STCNT0" : "H0UNCNT0";
 }
 function wsSubMsg(code, on) {
   const paper = WS.mode === "paper";
   return JSON.stringify({ header: { approval_key: WS.key, custtype: "P", tr_type: on ? "1" : "2", "content-type": "utf-8" },
-                          body: { input: { tr_id: wsTrId(code, paper), tr_key: code.replace(/^[QMF]/, "") } } });
+                          body: { input: { tr_id: wsTrId(code, paper), tr_key: /^O/.test(code) ? code.slice(1) : code.replace(/^[QMF]/, "") } } });
 }
 async function wsApproval() {
   const c = await kisCreds();
@@ -534,7 +535,7 @@ function wsConnect() {
 }
 async function kisWsPoll(msg) {
   const codes = (Array.isArray(msg.codes) ? msg.codes : [])
-    .filter(c => /^[QMF]?[\dA-Za-z]{6}$/.test(String(c))).slice(0, WS_MAX_CODES);
+    .filter(c => /^[QMF]?[\dA-Za-z]{6}$/.test(String(c)) || /^O[\dA-Za-z]{8,9}$/.test(String(c))).slice(0, WS_MAX_CODES);   // O+옵션코드(9자리) = 주식옵션(1.3.5~). 한투 한 연결 한도 41
   WS.want = new Set(codes);
   WS.lastPoll = Date.now();
   // 5번 끊기면 1분 쉬고 다시(예전엔 다음 poll 에 바로 다시 — 접속키를 계속 새로 받으며 돌았다)

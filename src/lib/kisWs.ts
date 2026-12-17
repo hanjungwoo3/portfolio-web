@@ -49,7 +49,7 @@ export function parseKisTicks(raw: string): { code: string; tick: TossTick }[] {
 async function poll() {
   const inv = invoke();
   if (!inv) return;
-  const codes = [...subs.keys(), ...[...qsubs.keys()].map(c => `Q${c}`), ...[...msubs.keys()].map(c => `M${c}`), ...[...fsubs.keys()].map(c => `F${c}`)];
+  const codes = [...subs.keys(), ...[...qsubs.keys()].map(c => `Q${c}`), ...[...msubs.keys()].map(c => `M${c}`), ...[...fsubs.keys()].map(c => `F${c}`), ...[...osubs.keys()].map(c => `O${c}`)];   // 옵션은 맨 끝 — 확장 등록 한도(40)를 넘으면 옵션부터 빠진다
   try {
     const r = await inv("kis_ws_poll", { codes }) as { status: string; data: string[] };
     status = (r.status || "") as KisWsStatus;
@@ -69,6 +69,10 @@ async function poll() {
     { const fb = new Map<string, KisFutTick[]>();
       for (const raw of r.data) for (const t of parseKisFutTicks(raw)) (fb.get(t.code) ?? fb.set(t.code, []).get(t.code)!).push(t);
       for (const [c, ts] of fb) fsubs.get(c)?.forEach(cb => cb(ts)); }
+    // 주식옵션 — 계약마다 가장 최근 것 하나만(미결제·누적 거래량은 누적값이라 마지막 값이면 된다)
+    { const ob = new Map<string, KisOptTick>();
+      for (const raw of r.data) for (const t of parseKisOptTicks(raw)) ob.set(t.code, t);
+      for (const [c, t] of ob) osubs.get(c)?.forEach(cb => cb(t)); }
   } catch (e) {
     const m = String((e as Error)?.message ?? e);
     // 웹소켓이 없는 옛 앱(0.1.10 이하) — 명령이 없다고 나온다
@@ -78,7 +82,7 @@ async function poll() {
 
 // 숨긴 탭에서도 확장 tick(5초)으로 받는다 — 30초 동안 안 받으면 확장이 웹소켓을 끊는다(사용자 2026-12-14)
 function ensureTimer() { if (!timer) { timer = bgInterval(() => { void poll(); }, 1_000); void poll(); } }
-function stopIfIdle() { if (!subs.size && !qsubs.size && !msubs.size && !fsubs.size && timer) { timer(); timer = null; status = ""; void invoke()?.("kis_ws_poll", { codes: [] }).catch(() => {}); } }
+function stopIfIdle() { if (!subs.size && !qsubs.size && !msubs.size && !fsubs.size && !osubs.size && timer) { timer(); timer = null; status = ""; void invoke()?.("kis_ws_poll", { codes: [] }).catch(() => {}); } }
 
 /** 종목 체결 구독 — 돌려준 함수로 해제. 앱·한국투자 연동이 아니면 아무것도 안 한다 */
 export function subscribeKisTicks(code: string, cb: Cb): () => void {
@@ -181,4 +185,32 @@ export function subscribeKisFutTicks(futCode: string, cb: FCb): () => void {
   set.add(cb);
   ensureTimer();
   return () => { set.delete(cb); if (!set.size) fsubs.delete(futCode); stopIfIdle(); };
+}
+
+// ─── 주식옵션 실시간 체결가 H0ZOCNT0 — 확장 1.3.5+, 실전만. 키 'O'+옵션 단축코드(예 B11701077)(사용자 2026-12-17 종목정보 옵션 칸 실시간) ───
+//   필드(공식 예제 examples_llm/domestic_futureoption/stock_option_ccnl, 53개): 0 단축코드 · 1 시각 · 2 현재가 · 10 누적 거래량 · 13 미결제약정 · 14 미결제 증감
+export interface KisOptTick { code: string; time: string; price: number; cumVol: number; oi: number; oiChg: number }
+type OCb = (t: KisOptTick) => void;
+const osubs = new Map<string, Set<OCb>>();
+export function parseKisOptTicks(raw: string): KisOptTick[] {
+  const p = raw.split("|");
+  if (p.length < 4 || p[1] !== "H0ZOCNT0") return [];
+  const f = p[3].split("^"), n = Number(p[2]) || 1;
+  const step = f.length % n === 0 && f.length / n > 14 ? f.length / n : 53;
+  const out: KisOptTick[] = [];
+  for (let i = 0; i + 14 < f.length; i += step) {
+    const g = (k: number) => Number(String(f[i + k] ?? "").replace(/,/g, ""));
+    const h = f[i + 1] ?? "";
+    if (!f[i] || h.length < 6) continue;
+    out.push({ code: f[i], time: `${h.slice(0, 2)}:${h.slice(2, 4)}:${h.slice(4, 6)}`, price: g(2) || 0, cumVol: g(10) || 0, oi: g(13) || 0, oiChg: g(14) || 0 });
+  }
+  return out;
+}
+/** 주식옵션 실시간 구독(옵션 단축코드) — 해제 함수 반환. 확장이 1.3.5 아래면 등록이 걸러져 그냥 안 온다 */
+export function subscribeKisOptTicks(optCode: string, cb: OCb): () => void {
+  if (!kisWsAvailable() || !/^[\dA-Za-z]{8,9}$/.test(optCode)) return () => {};
+  const set = osubs.get(optCode) ?? osubs.set(optCode, new Set()).get(optCode)!;
+  set.add(cb);
+  ensureTimer();
+  return () => { set.delete(cb); if (!set.size) osubs.delete(optCode); stopIfIdle(); };
 }
