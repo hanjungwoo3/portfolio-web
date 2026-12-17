@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { BrokerLockPopup } from "./components/BrokerLockPopup";
 import { useChartRange, historyRange } from "./lib/chartRange";
 import { QueryClient, QueryClientProvider, useQueries, useQuery } from "@tanstack/react-query";
 import {
@@ -1484,7 +1485,7 @@ function AppRoot() {
   }, []);
 
   if (!ready) return null;
-  return <>{isMobile ? <MobileSimpleView /> : <Dashboard />}<HeatmapPopupHost /><FindBar /></>;   // FindBar = 데스크톱 앱 Ctrl+F·⌘F 찾기   // 🗺️ 히트맵 팝업(카드 딥링크)
+  return <>{isMobile ? <MobileSimpleView /> : <Dashboard />}<HeatmapPopupHost /><FindBar /><BrokerLockPopup /></>;   // FindBar = 데스크톱 앱 Ctrl+F·⌘F 찾기   // 🗺️ 히트맵 팝업(카드 딥링크)
 }
 
 function App() {

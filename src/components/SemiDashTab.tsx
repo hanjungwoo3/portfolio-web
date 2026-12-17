@@ -5,6 +5,7 @@
 //     · 코스피 투자자(네이버) 1분 / 선물 투자자(네이버) **20분 지연** / 선물 시세·옵션(한경) 실시간
 //   시세 카드는 지수 탭과 같은 쿼리키(yahoo-batch)라 캐시를 나눠 쓴다.
 //   신호 줄은 **숫자로 확인되는 사실만** — 매수·매도 추천 문장은 쓰지 않는다.
+import { openExtensionOptions } from "../lib/extensionProxy";
 import { OptLevelLine, optTone } from "./OptLevelLine";
 import { summarizeOptions } from "../lib/usOptions";
 import { readInvTape, recordInv, kstDate, OPT_TAPE_CODE, OPT_GROSS_CALL, OPT_GROSS_PUT, type InvPt } from "../lib/invTape";
@@ -2067,7 +2068,9 @@ export function OptionBox({ opt, vk, dim: dimIn, frgn, px, tape, gross }: { opt?
           </> : frgn.idle ? <>
             <span className="text-gray-500">외국인 콜·풋</span><span className="text-[10px] text-gray-400" title={frgn.tried.join("\n")}>오늘 거래 전 (08:45~)</span>
           </> : <>
-            <span className="text-gray-500">외국인 콜·풋</span><span className="text-[10px] text-gray-400 break-all" title={frgn.tried.join("\n")}>한투 옵션 코드 못 찾음 · {frgn.tried.join(" / ")}</span>
+            <span className="text-gray-500">외국인 콜·풋</span>{frgn.tried.some(t => /잠겨/.test(t))
+              ? <button type="button" onClick={() => openExtensionOptions()} className="text-left text-[10px] font-bold text-amber-700 hover:underline" title={frgn.tried.join("\n")}>🔒 한투 키 잠김 — 잠금 풀기</button>   // 긴 오류 대신(사용자 2026-12-17 키 잠김 팝업과 같이)
+              : <span className="text-[10px] text-gray-400 break-all" title={frgn.tried.join("\n")}>한투 옵션 코드 못 찾음 · {frgn.tried.join(" / ")}</span>}
           </>)}
           <span className="text-gray-500">V-KOSPI</span><b className={vk ? up(vk.pct) : "text-gray-300"}>{vk ? `${vk.price.toFixed(2)} (${sgn(vk.pct)}%)` : "-"}{vk ? tag(vk.price >= 30 ? "공포" : vk.price >= 20 ? "경계" : "안정") : null}</b>
         </div>
