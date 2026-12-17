@@ -88,7 +88,7 @@ async function quoteOne(code: string, tried: string[]): Promise<ContractQuote> {
   throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
 }
 
-export interface ChainResult { strikes: OptStrike[]; at: string; failed: number; errors: string[]; via?: "board" | "each" }
+export interface ChainResult { strikes: OptStrike[]; at: string; failed: number; errors: string[] }
 /** 행사가들을 차례로(콜·풋) — onProgress(끝난 수, 전체). 첫 계약이 실패하면 바로 멈춘다(26번 다 실패를 기다리지 않게) */
 export async function fetchKrStockOptChain(rows: StockOptRow[], onProgress?: (done: number, total: number) => void, signal?: { stop: boolean }): Promise<ChainResult> {
   const total = rows.length * 2;
@@ -112,57 +112,5 @@ export async function fetchKrStockOptChain(rows: StockOptRow[], onProgress?: (do
     if (signal?.stop) break;
   }
   const kst = new Date(Date.now() + 9 * 3600_000).toISOString().slice(11, 16);
-  return { strikes: out.sort((a, b) => b.k - a.k), at: kst, failed, errors: [...new Set(errors)].slice(0, 4), via: "each" };
-}
-
-// ─── 전광판으로 한 번에(시험, 사용자 2026-12-17 "시험해보자") ───
-//   공식 예시엔 지수 옵션만 있지만 콜·풋 전광판(FHPIF05030100)에 종목 옵션 조건을 넣어 본다.
-//   후보 = 시장 분류(JO·O) × 조건 시장 구분(상품 번호 "11" = 코드 B11701077 의 2~3번째 · 종목코드 005930).
-//   받은 행사가가 우리 목록과 맞아야만 쓴다(조건을 무시하고 코스피200 판을 돌려줄 수 있어서) — 맞는 조합을 기억, 다 틀리면 "none" 으로 다음부턴 바로 행사가별
-const BOARD_KEY = "kis_stock_opt_board";
-type BoardOut = Record<string, string>;
-export async function fetchKrStockOptBoard(under: string, month: string, all: StockOptRow[], near: StockOptRow[], tried: string[]): Promise<ChainResult | null> {
-  let saved: string | null = null;
-  try { saved = localStorage.getItem(BOARD_KEY); } catch { /* noop */ }
-  if (saved === "none") return null;
-  const product = (all.find(r => r[1])?.[1] ?? "").slice(1, 3);
-  const cands: [string, string][] = [["JO", product], ["JO", under], ["O", product], ["O", under]];
-  const pat = (div: string, cls: string) => `${div}|${cls === under ? "U" : "P"}`;
-  const order = saved ? cands.filter(([d, c]) => pat(d, c) === saved) : cands;
-  const want = new Set(all.map(r => r[0]));
-  for (const [div, cls] of order) {
-    if (!cls) continue;
-    try {
-      const { body } = await kisGet<{ rt_cd?: string; output1?: BoardOut[]; output2?: BoardOut[] }>(
-        "/uapi/domestic-futureoption/v1/quotations/display-board-callput", "FHPIF05030100",
-        { FID_COND_MRKT_DIV_CODE: div, FID_COND_SCR_DIV_CODE: "20503", FID_MRKT_CLS_CODE: "CO", FID_MTRT_CNT: month, FID_MRKT_CLS_CODE1: "PO", FID_COND_MRKT_CLS_CODE: cls });
-      const by = (rows: BoardOut[] | undefined) => {
-        const m = new Map<number, { oi: number; chg: number; vol: number }>();
-        for (const r of rows ?? []) {
-          const k = pick(r, /^acpr$|optn_acpr|acpr/i);
-          if (!(k > 0)) continue;
-          const o = pick(r, /otst_stpl_qty$|hts_otst_stpl_qty/i), c = pick(r, /otst_stpl_qty_icdc/i), v = pick(r, /acml_vol/i);
-          m.set(k, { oi: o > 0 ? o : 0, chg: Number.isFinite(c) ? c : 0, vol: v > 0 ? v : 0 });
-        }
-        return m;
-      };
-      const c = by(body.output1), p = by(body.output2);
-      const ks = [...new Set([...c.keys(), ...p.keys()])];
-      const hit = ks.filter(k => want.has(k)).length;
-      tried.push(`전광판 ${div}/${cls}: 행사가 ${ks.length}개 중 맞음 ${hit}`);
-      if (!ks.length || hit < Math.max(2, ks.length * 0.6)) continue;   // 코스피200 판이거나 빈 판
-      try { localStorage.setItem(BOARD_KEY, pat(div, cls)); } catch { /* noop */ }
-      const kst = new Date(Date.now() + 9 * 3600_000).toISOString().slice(11, 16);
-      return {
-        strikes: near.map(([k]) => ({ k, callOi: c.get(k)?.oi ?? 0, putOi: p.get(k)?.oi ?? 0, callChg: c.get(k)?.chg ?? 0, putChg: p.get(k)?.chg ?? 0, callVol: c.get(k)?.vol ?? 0, putVol: p.get(k)?.vol ?? 0 })).sort((a, b) => b.k - a.k),
-        at: kst, failed: 0, errors: [], via: "board",
-      };
-    } catch (e) {
-      tried.push(`전광판 ${div}/${cls}: ${e instanceof Error ? e.message : String(e)}`);
-      if (/잠겨|키가 없|미연결/.test(String(e))) throw e;
-    }
-  }
-  if (!saved) { try { localStorage.setItem(BOARD_KEY, "none"); } catch { /* noop */ } }   // 다 안 맞음 — 다음부턴 바로 행사가별
-  else { try { localStorage.removeItem(BOARD_KEY); } catch { /* noop */ } }   // 기억한 조합이 이번엔 안 맞음 — 다음에 다시 찾기
-  return null;
+  return { strikes: out.sort((a, b) => b.k - a.k), at: kst, failed, errors: [...new Set(errors)].slice(0, 4) };
 }

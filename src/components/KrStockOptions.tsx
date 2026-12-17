@@ -1,7 +1,7 @@
 // 종목정보 창 '옵션' 칸 — 국내 종목 옵션(사용자 2026-12-17 "국내 종목은 이거 못해 ? · 종목별로 종목정보에서 봐도 되는데")
 //   코스피200 옵션 칸의 행사가 표(StrikeBars)를 그대로 쓴다. 한투가 행사가마다 따로라 느려서(13개 ≈ 30초) 버튼을 눌러야 시작.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useStockOptionList, liveMonths, krOptExpiry, nearRows, fetchKrStockOptChain, fetchKrStockOptBoard, krStockOptAvailable, type ChainResult } from "../lib/krStockOptions";
+import { useStockOptionList, liveMonths, krOptExpiry, nearRows, fetchKrStockOptChain, krStockOptAvailable, type ChainResult } from "../lib/krStockOptions";
 import { StrikeBars, krOptLevels } from "./SemiDashTab";
 import { openExtensionOptions } from "../lib/extensionProxy";
 
@@ -42,11 +42,7 @@ export function KrStockOptions({ code, price, compact }: { code: string; price?:
     stopRef.current = sig;
     setErr(null); setProg([0, rows.length * 2]);
     try {
-      // 전광판(1콜)으로 먼저 — 안 맞으면 행사가별(26콜)
-      const tried: string[] = [];
-      const board = mo && item ? await fetchKrStockOptBoard(code.replace(/^A/, ""), mo, item.months[mo] ?? [], rows, tried) : null;
-      try { localStorage.setItem("kis_stock_opt_board_log", JSON.stringify({ at: new Date().toISOString(), tried })); } catch { /* noop */ }
-      const r = board ?? { ...(await fetchKrStockOptChain(rows, (d, t) => { if (!sig.stop) setProg([d, t]); }, sig)) };
+      const r = await fetchKrStockOptChain(rows, (d, t) => { if (!sig.stop) setProg([d, t]); }, sig);
       if (sig.stop) return;   // 창을 닫았거나 새로 시작함 — 반쪽 결과는 버린다
       const v = { at: Date.now(), r };
       memo.set(key, v);
@@ -78,7 +74,7 @@ export function KrStockOptions({ code, price, compact }: { code: string; price?:
         <select value={mo} onChange={e => setMonth(e.target.value)} disabled={busy} className="text-[11px] font-bold border border-gray-200 rounded px-0.5 bg-white">
           {months.map(m => <option key={m} value={m}>{md(m)}</option>)}
         </select>
-        <span className="text-[10.5px] text-gray-400" title={(() => { try { const l = JSON.parse(localStorage.getItem("kis_stock_opt_board_log") ?? "null") as { tried?: string[] } | null; return l?.tried?.length ? `전광판 시험\n${l.tried.join("\n")}` : undefined; } catch { return undefined; } })()}>{compact ? `한투${saved?.r.via === "board" ? " 전광판" : saved?.r.via === "each" ? " 행사가별" : ""}${saved ? ` · ${savedLabel(saved.at)}` : ""}` : `현재가 근처 행사가 ${rows.length}개 · 한국투자 · 1계약 = ${item.mult}주${saved ? ` · ${savedLabel(saved.at)} 기준` : ""}`}</span>
+        <span className="text-[10.5px] text-gray-400">{compact ? `한투${saved ? ` · ${savedLabel(saved.at)}` : ""}` : `현재가 근처 행사가 ${rows.length}개 · 한국투자 · 1계약 = ${item.mult}주${saved ? ` · ${savedLabel(saved.at)} 기준` : ""}`}</span>
         {kisOn && (
           <button type="button" onClick={run} disabled={busy}
                   className="ml-auto px-2 py-0.5 text-[11px] font-bold rounded border border-blue-300 text-blue-700 hover:bg-blue-50 disabled:opacity-50">
