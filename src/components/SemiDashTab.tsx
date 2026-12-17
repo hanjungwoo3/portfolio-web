@@ -7,6 +7,8 @@
 //   신호 줄은 **숫자로 확인되는 사실만** — 매수·매도 추천 문장은 쓰지 않는다.
 import { openExtensionOptions } from "../lib/extensionProxy";
 import { OptLevelLine, optTone } from "./OptLevelLine";
+import { KrStockOptions } from "./KrStockOptions";
+import { useStockOptionList } from "../lib/krStockOptions";
 import { summarizeOptions } from "../lib/usOptions";
 import { readInvTape, recordInv, kstDate, OPT_TAPE_CODE, OPT_GROSS_CALL, OPT_GROSS_PUT, type InvPt } from "../lib/invTape";
 import { krRegStart, krRegEnd, krSchedule, isKrAfterWindow, isMarketOpen } from "../lib/format";
@@ -485,6 +487,8 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
         <div className="hidden lg:contents">{vkCard}</div>   {/* V-KOSPI 는 PC 만(사용자 2026-11-13 "모바일에서는 v-kospi 삭제") */}
   </>);
 
+  // 종목정보 실시간 줄 = 체결 | 옵션 | 지금 신호(옵션 있는 종목만, 사용자 2026-12-17 "실시간체결 옵션 지금신호 3개")
+  const popOpt = useStockOptionList(popup ? stocks[0]?.code : null).item;
   // 지금 신호 칸 — 팝업은 한 칸에 전부, 반도체 탭은 종목별 칸(그 종목 체결 아래)과 시장 공통(옵션 칸 아래)으로 나눈다(사용자 2026-11-04)
   const sigList = (items: typeof sig, empty: string) => (
     <div className="space-y-1 overflow-auto min-h-0">
@@ -534,8 +538,23 @@ export function SemiDashTab({ stocks = STOCKS, popup }: { stocks?: readonly { co
         </div>
         <ValueupStrip code={s0.code} />
         {kisFutAvailable() && <KisViStrip code={s0.code} />}
-        <div className={`grid grid-cols-1 lg:grid-cols-2 gap-1.5 min-h-0 ${futOn ? "auto-rows-[450px]" : "auto-rows-[360px]"}`}>   {/* 체결 · 신호 반반(사용자 요청) — 선물 줄·띠가 붙으면 +90 */}
-          <TickPanel code={s0.code} name={s0.name} flow={ticks[0]} day={dayStr?.get(s0.code)} base={baseOf(s0.code)} prog={progOf(s0.code, ticks[0].prevDay)} inv={invOf(0)} invTape={invTapes[0]} price={sq(s0.code)?.price} kospi={ksToday?.points.map(p => ({ t: p.t, v: p.c }))} kospiBase={ksToday?.base ?? q("^KS11")?.prevClose} />
+        <div className={`grid grid-cols-1 ${popOpt ? "lg:grid-cols-[minmax(0,36fr)_minmax(0,38fr)_minmax(0,26fr)]" : "lg:grid-cols-2"} gap-1.5 min-h-0 ${popOpt ? (futOn ? "lg:auto-rows-[540px]" : "lg:auto-rows-[500px]") : ""} ${futOn ? "auto-rows-[450px]" : "auto-rows-[360px]"}`}>   {/* 체결 · (옵션) · 신호 — 옵션 칸이 있으면 표가 다 들어가게 높인다 — 선물 줄·띠가 붙으면 +90 */}
+          <TickPanel code={s0.code} name={s0.name} flow={ticks[0]} day={dayStr?.get(s0.code)} base={baseOf(s0.code)} prog={progOf(s0.code, ticks[0].prevDay)} inv={invOf(0)} invTape={invTapes[0]} price={sq(s0.code)?.price} kospi={ksToday?.points.map(p => ({ t: p.t, v: p.c }))} kospiBase={ksToday?.base ?? q("^KS11")?.prevClose} sideOut={!!popOpt} />
+          {popOpt && (
+            // 가운데 칸 = 위 [수급 표 | 옵션] · 아래 큰 체결(스크롤)
+            //   (사용자 2026-12-17 "수급 옵션 / 아래에 큰체결 스크롤로")
+            <div className="flex flex-col gap-1.5 min-h-0">
+              <div className="flex gap-1.5 shrink-0 items-stretch">
+                <div className="pg-card rounded-lg border border-gray-200 bg-white p-2 w-[146px] shrink-0">
+                  <TickSide flow={ticks[0]} inv={invOf(0)} price={sq(s0.code)?.price} stack part="inv" />
+                </div>
+                <div className="flex-1 min-w-0"><KrStockOptions code={s0.code} price={sq(s0.code)?.price} compact /></div>
+              </div>
+              <div className="pg-card rounded-lg border border-gray-200 bg-white p-2 flex flex-col flex-1 min-h-[80px] overflow-auto">
+                <TickSide flow={ticks[0]} price={sq(s0.code)?.price} stack part="big" />
+              </div>
+            </div>
+          )}
           {signalBox}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5 auto-rows-[430px] shrink-0">
@@ -854,7 +873,7 @@ export function UsSemiMoreCards() {
 
 // 그래프의 주식선물 초록 점선 — 외국인 누적 선으로 바꿨다(사용자 2026-12-07)
 const SHOW_FUT_LINE: boolean = false;
-function TickPanel({ bigName, name, flow, day, onTitle, base: baseProp, prog, inv, invTape, price, link, kospi, kospiBase, code, short }: { bigName?: boolean; invTape?: InvPt[]; short?: { date: string; ratio: number }[]; code?: string; name: string; flow: TickFlow; day?: DayStrength; onTitle?: () => void; base?: number; prog?: ProgPt[]; inv?: Investor; price?: number; link?: TickLink; kospi?: { t: string; v: number }[]; kospiBase?: number }) {   // kospi = 배경 코스피 1분   // inv = 오늘 투자자 잠정치(토스)   // prog = 오늘 프로그램 누적(억원, 한투)   // base = 어제 종가(가격 글자 옆 등락률)
+function TickPanel({ bigName, name, flow, day, onTitle, base: baseProp, prog, inv, invTape, price, link, kospi, kospiBase, code, short, sideOut }: { sideOut?: boolean; bigName?: boolean; invTape?: InvPt[]; short?: { date: string; ratio: number }[]; code?: string; name: string; flow: TickFlow; day?: DayStrength; onTitle?: () => void; base?: number; prog?: ProgPt[]; inv?: Investor; price?: number; link?: TickLink; kospi?: { t: string; v: number }[]; kospiBase?: number }) {   // kospi = 배경 코스피 1분   // inv = 오늘 투자자 잠정치(토스)   // prog = 오늘 프로그램 누적(억원, 한투)   // base = 어제 종가(가격 글자 옆 등락률)
   // 지난 거래일을 보여 줄 땐(주말·장 전) 그날의 전일 종가가 기준(사용자 2026-11-21) — 아니면 어제 종가
   const base = flow.prevDay && flow.prevBase ? flow.prevBase : baseProp;
   // 최근 1시간만 한 화면 폭에, 그 전은 왼쪽으로 스크롤(사용자 2026-11-04 "1시간으로, 지난 건 스크롤로") — 오늘 켠 뒤 전부 그린다
@@ -1077,7 +1096,8 @@ function TickPanel({ bigName, name, flow, day, onTitle, base: baseProp, prog, in
   })();
   const mid = H / 2;
   const st1 = strength(tms, 1), st5 = strength(tms, 5), stAll = strength(tms);
-  const bigThr = bigThreshold(flow.big);
+  const [legendOpen, setLegendOpen] = useState(false);   // 아래 설명 줄은 닫아 두고 누르면(사용자 2026-12-17 "설명은 닫고 누르면 보이게")
+  const [detailOpen, setDetailOpen] = useState(false);
   // 정규장 뒤(15:30~다음 장 전) — 미국 카드처럼 정규장 종가·등락은 노란 꼬리표, 애프터 = 정규장 종가 뒤 움직임, 큰 % = 어제 종가 대비 통합(사용자 2026-12-02 "국내에도")
   const nowPx = price ?? ms[ms.length - 1]?.close;
   const krSplit = useKrRegSplit(code, nowPx);
@@ -1116,6 +1136,9 @@ function TickPanel({ bigName, name, flow, day, onTitle, base: baseProp, prog, in
             {pl.b != null && pl.s != null && <span className="text-[10.5px] text-gray-500" title="오늘 프로그램 누적 매수·매도(한투)"> (매수 <b className="text-rose-600">{Math.round(pl.b).toLocaleString()}</b> · 매도 <b className="text-blue-600">{Math.round(pl.s).toLocaleString()}</b>억)</span>}</> : null; })()}
         </span>
       </div>
+      {/* 오늘 전체·수급·신용·선물 줄은 닫아 두고 누르면(사용자 2026-12-17 "여기도 닫고 누르면 보이게") */}
+      <button type="button" onClick={() => setDetailOpen(v => !v)} className="self-start -mt-0.5 mb-0.5 text-[10.5px] text-gray-400 hover:text-blue-600">{detailOpen ? "▾ 오늘 전체·수급·신용·선물 닫기" : "▸ 오늘 전체·수급·신용·선물"}</button>
+      {detailOpen && <>
       {/* 오늘 하루 전체 — 토스 체결강도(장 시작부터 누적)로 역산. 켜기 전 구간까지 포함된 유일한 값 */}
       {day && (
         <div className="flex flex-wrap gap-x-3 tabular-nums -mt-0.5 mb-1 text-[11.5px]">
@@ -1162,6 +1185,7 @@ function TickPanel({ bigName, name, flow, day, onTitle, base: baseProp, prog, in
           </div>
         );
       })()}
+      </>}
       <div className="flex-1 min-h-0 flex gap-2">
         <div className="flex-1 min-w-0">
           {ms.length < 1 ? <div className="h-full flex items-center justify-center text-gray-400">체결을 모으는 중…</div> : (<div ref={scRef} data-noswipe   /* 모바일: 그래프 위 손짓은 탭 넘기기 말고 그래프만(사용자 2026-11-24 "좌우로 스크롤하면 화면 이동") */
@@ -1479,20 +1503,12 @@ function TickPanel({ bigName, name, flow, day, onTitle, base: baseProp, prog, in
           )}
         </div>
         {/* 오른쪽 수급 표·큰 체결은 모바일에서 뺀다 — 그래프가 가로로 눌렸다(사용자 2026-11-13 "모바일은 오른쪽 테이블 부분 삭제") */}
-        {inv && <div className="hidden sm:contents"><InvTable inv={inv} price={price} /></div>}
-        <div className="hidden sm:flex sm:flex-col w-[118px] shrink-0 overflow-hidden text-[11px] tabular-nums">
-          <div className="text-gray-500 mb-0.5">큰 체결 ({wonStep(bigThr)}↑)</div>
-          {flow.big.filter(b => b.amt >= bigThr).slice(0, 10).map((b, i) => (
-            <div key={i} className={`flex justify-between ${b.side === "BUY" ? "text-rose-600" : "text-blue-600"}`}>
-              <span>{b.time}</span><b>{b.side === "BUY" ? "+" : "-"}{b.amt >= 1e8 ? `${(b.amt / 1e8).toFixed(1)}억` : `${Math.round(b.amt / 1e6).toLocaleString()}백만`}</b>
-            </div>
-          ))}
-          {/* 공매도 거래 비중 — 큰 체결 아래 오른쪽(미국 탭처럼, 사용자 2026-11-21 "공매도 그래프 오른쪽 아래로") */}
-          <div className="mt-auto"><ShortRatioBox compact days={short} band={1}
-            help={<>그날 거래량 중 '빌려서 판 것(공매도)'의 비중입니다(토스·거래소 집계, 장 마감 뒤 반영). 국내는 평소 몇 % 수준이라 <b>평소(20일 평균)보다 1%p 넘게 높아졌는지</b>를 봅니다. 공매도 '잔고'(대차)는 아닙니다.</>} /></div>
-        </div>
+        {/* sideOut = 종목정보 실시간 줄에서 옵션 칸 아래로 옮겼다(사용자 2026-12-17 "이 부분을 옵션 아래에 스크롤로") */}
+        {!sideOut && <TickSide flow={flow} inv={inv} price={price} short={short} />}
       </div>
       <div className="flex flex-wrap gap-x-3 gap-y-0 text-[10.5px] text-gray-500 mt-0.5 [&>span]:whitespace-nowrap">
+        <button type="button" onClick={() => setLegendOpen(v => !v)} className="text-gray-400 hover:text-blue-600">{legendOpen ? "▾ 보는 법 닫기" : "▸ 보는 법"}</button>
+        {legendOpen && <>
         <span><i className="inline-block w-2 h-2 bg-rose-500 mr-0.5" /><i className="inline-block w-2 h-2 bg-blue-500 mr-0.5" />아래 띠: 1분 <span className="text-rose-600">매수(빨강 위)</span>·<span className="text-blue-600">매도(파랑 아래)</span> — 큰 쪽만 진하게 · 체결·프로그램·선물은 같은 높이 기준(띠별 상위 5% 값의 평균, 넘으면 잘리고 끝선 짙게) · 거래량(평균 2배↑ 진하게) · 실시간 체결 전 구간은 1분봉(가격·거래량만)</span>
         <span><i className="inline-block w-2 h-2 bg-rose-200 mr-0.5" /><i className="inline-block w-2 h-2 bg-blue-200 mr-0.5" />가격(전일 종가 위 <span className="text-rose-600">빨강</span>·아래 <span className="text-blue-600">파랑</span>)</span>
         {kospi && kospi.length > 1 && <span><i className="inline-block w-3 h-0.5 bg-violet-400 mr-0.5 align-middle" /><span className="text-violet-500">배경 코스피(선)</span></span>}
@@ -1501,6 +1517,7 @@ function TickPanel({ bigName, name, flow, day, onTitle, base: baseProp, prog, in
         {Object.values(futMin).some(x => x.est) && <span className="text-gray-400">선물 막대 연한 분 = 앱 켜기 전(1분봉 거래량, 오르면 매수·내리면 매도로 추정)</span>}
         {invTape && invTape.length > 0 && <span title="토스는 오늘 누적 하나만 줘서, 켠 뒤부터 1분마다 받아 쌓는다(새로고침해도 오늘 것은 남음)"><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dashed border-emerald-600" /><span className="text-emerald-700">외국인 누적(축 따로, 토스 잠정치 · {invTape[0].t}부터 쌓음{estPts.length ? ` · 그 전 한투 추정 ${estPts.map(p => p.t).join("·")}` : ""})</span>{kisEst.data ? <span className="text-gray-400" title="한투 장중 추정 원본(외국인 누계 수량)"> [한투 {estRaw || "없음"}]</span> : kisEst.error ? <span className="text-amber-700"> [한투 추정 오류: {(kisEst.error as Error).message}]</span> : null}</span>}
         {prog && prog.length > 0 && <span><i className="inline-block w-4 mr-0.5 align-middle border-t-2 border-dotted border-violet-600" /><span className="text-violet-700">프로그램 누적(축 따로, 한투)</span></span>}
+        </>}
         {/* 프로그램 기록 상태 — 멈추면 이유(사용자 2026-11-24 "프로그램 거래는 없어?" — 09:31 에 조용히 멈춰 있었다) */}
         {code && (() => {
           const st = progStatus[code]; if (!st || flow.prevDay) return null;
@@ -1974,7 +1991,10 @@ export function StrikeBars({ rows: all, px, lv, preOpen, big }: { rows: StrikeRo
   const hasPx = !!px && px > 0;
   const up = (r: StrikeRow) => hasPx && r.k > px!;
   const sideSum = (f: (r: StrikeRow) => number, above: boolean) => rows.filter(r => up(r) === above).reduce((t, r) => t + f(r), 0);
-  const COLS = big ? "grid grid-cols-[5.4em_1fr_4.6em_1fr_5.4em]" : "grid grid-cols-[5.4em_1fr_3.2em_1fr_5.4em]";
+  // 종목 옵션은 행사가가 1,550,000 처럼 길다 — 가장 긴 글자 수만큼 가운데 칸을 넓혀 막대와 안 겹치게(사용자 2026-12-17 "숫자가 가려져")
+  const kLen = big ? Math.max(...rows.map(r => r.k.toLocaleString().length), 6) : 0;
+  const COLS = big ? "grid" : "grid grid-cols-[5.4em_1fr_3.2em_1fr_5.4em]";
+  const colsStyle = big ? { gridTemplateColumns: `5.4em minmax(0,1fr) ${(kLen * 0.62 + 0.8).toFixed(1)}em minmax(0,1fr) 5.4em` } : undefined;
   const fk = (v: number) => (big ? v.toLocaleString() : String(v));
   // 윗부분도 미국 칸과 같게(사용자 2026-12-17 "윗부분도 맞추자") — [판정] 위 콜 : 아래 풋 / 풋/콜 거래량(오늘·이 13개)
   const tone = lv?.pcr != null ? optTone(lv.pcr) : null;
@@ -1985,7 +2005,7 @@ export function StrikeBars({ rows: all, px, lv, preOpen, big }: { rows: StrikeRo
       {tone && lv && <div className="text-[11px] leading-snug text-gray-600"><span className={`mr-1 px-1.5 py-px rounded font-bold ${tone.tagCls}`}>{tone.tag}</span>위 콜 <b className="text-rose-600">{kk(lv.callAbove)}</b> : 아래 풋 <b className="text-blue-600">{kk(lv.putBelow)}</b>{preOpen ? <span className="text-gray-400"> (어제)</span> : null}</div>}
       {vpcr != null && <div className="mb-0.5 text-[11px]"><span className="text-gray-500">풋/콜 거래량(오늘·이 13개)</span> <b className={vpcr >= 1 ? "text-blue-600" : "text-rose-600"}>{vpcr.toFixed(2)}</b>
         <span className="text-gray-400"> · 풋 {tv.p.toLocaleString()} · 콜 {tv.c.toLocaleString()}계약</span></div>}
-      <div className={`${COLS} text-gray-400 mb-0.5`}>
+      <div style={colsStyle} className={`${COLS} text-gray-400 mb-0.5`}>
         <span className="col-span-2 text-gray-600 font-bold">◀ 풋 미결제{preOpen ? "(어제)" : ""} <span className="text-blue-600">({tot.p.toLocaleString()})</span> {chg(tot.pc)}</span>
         <span className="text-center">행사가</span>
         <span className="col-span-2 text-right text-gray-600 font-bold">{chg(tot.cc)} 콜 미결제{preOpen ? "(어제)" : ""} <span className="text-rose-600">({tot.c.toLocaleString()})</span> ▶</span>
@@ -2005,7 +2025,7 @@ export function StrikeBars({ rows: all, px, lv, preOpen, big }: { rows: StrikeRo
           {r.k === mp && <OptLevelLine kind="mp" value={mp!} />}
           {hasRange && r.k === cw && <OptLevelLine kind="res" value={cw!} />}
           {i === pxAfter && <div className="flex items-center gap-1 h-[11px] text-[9px] text-amber-600"><span className="flex-1 border-t border-dashed border-amber-500" />현재 {big ? Math.round(px!).toLocaleString() : px!.toFixed(1)}<span className="flex-1 border-t border-dashed border-amber-500" /></div>}
-          <div className={`${COLS} items-center h-[13px]`} title={`${r.k} — 콜 미결제 ${r.callOi.toLocaleString()}(오늘 ${sg(r.callChg) || "0"}) 거래 ${(r.callVol ?? 0).toLocaleString()} · 풋 ${r.putOi.toLocaleString()}(오늘 ${sg(r.putChg) || "0"}) 거래 ${(r.putVol ?? 0).toLocaleString()}`}>
+          <div style={colsStyle} className={`${COLS} items-center h-[13px]`} title={`${r.k} — 콜 미결제 ${r.callOi.toLocaleString()}(오늘 ${sg(r.callChg) || "0"}) 거래 ${(r.callVol ?? 0).toLocaleString()} · 풋 ${r.putOi.toLocaleString()}(오늘 ${sg(r.putChg) || "0"}) 거래 ${(r.putVol ?? 0).toLocaleString()}`}>
             <span className="text-left text-blue-600 whitespace-nowrap">{r.putOi ? r.putOi.toLocaleString() : ""} {chg(r.putChg)}</span>
             <div className="relative h-[9px]">
               <div className="absolute right-0 h-full rounded-l-sm bg-gray-200" style={{ width: vw(r.putVol) }} />
@@ -2156,6 +2176,39 @@ function KisWsBadge({ sync }: { sync?: number | null }) {
   if (kisWsLive()) return <span className="ml-auto text-[10px] px-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-300" title="한국투자 웹소켓 — 체결이 나는 즉시(1초마다 화면 반영)">● 한투 실시간{sync != null && <b className="ml-1 text-indigo-700" title="창을 열기 전·닫았던 동안의 매수·매도를 한투에서 거슬러 채우는 중 — 막대가 채워지는 대로 나타납니다">sync {sync}%…</b>}</span>;
   if (st.startsWith("error")) return <span className="ml-auto text-[10px] text-amber-700 truncate max-w-[50%]" title={st}>한투 실시간 실패 — 토스 5초로 · {st.slice(7)}</span>;
   return <span className="ml-auto text-[10px] text-gray-400">한투 연결 중…{sync != null && <b className="ml-1 text-indigo-700">sync {sync}%…</b>}</span>;
+}
+
+// 체결 칸 오른쪽(수급 표 · 큰 체결 · 공매도 비중) — 종목정보 실시간 줄에선 옵션 칸 아래로 옮겨 그린다(stack)
+function TickSide({ flow, inv, price, short, stack, part }: { flow: TickFlow; inv?: Investor; price?: number; short?: { date: string; ratio: number }[]; stack?: boolean; part?: "inv" | "big" }) {
+  const bigThr = bigThreshold(flow.big);
+  return (<>
+    {inv && part !== "big" && <div className={stack ? "contents" : "hidden sm:contents"}><InvTable inv={inv} price={price} /></div>}
+    {part === "big" && stack ? (
+      // 종목정보 가운데 칸 아래 — 미국 칸처럼 여러 줄 격자로(사용자 2026-12-17 "큰체결 이런식으로")
+      <div className="text-[11.5px] tabular-nums">
+        <div className="font-bold text-gray-700 mb-0.5">큰 체결({wonStep(bigThr)}원 이상)</div>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-x-3">
+          {flow.big.filter(b => b.amt >= bigThr).slice(0, 60).map((b, i) => (
+            <div key={i} className="whitespace-nowrap">
+              <span className="text-gray-500">{b.time}</span>{" "}
+              <span className={b.side === "BUY" ? "text-rose-600" : "text-blue-600"}>{b.side === "BUY" ? "매수" : "매도"} {b.amt >= 1e8 ? `${(b.amt / 1e8).toFixed(1)}억` : `${Math.round(b.amt / 1e6).toLocaleString()}백만`}</span>
+            </div>
+          ))}
+        </div>
+        {!flow.big.some(b => b.amt >= bigThr) && <div className="text-gray-400">아직 없음</div>}
+      </div>
+    ) : part !== "inv" && <div className={`${stack ? "flex flex-col shrink-0" : "hidden sm:flex sm:flex-col w-[118px] shrink-0 overflow-hidden"} text-[11px] tabular-nums`}>
+      <div className="text-gray-500 mb-0.5">큰 체결 ({wonStep(bigThr)}↑)</div>
+      {flow.big.filter(b => b.amt >= bigThr).slice(0, 10).map((b, i) => (
+        <div key={i} className={`flex justify-between ${b.side === "BUY" ? "text-rose-600" : "text-blue-600"}`}>
+          <span>{b.time}</span><b>{b.side === "BUY" ? "+" : "-"}{b.amt >= 1e8 ? `${(b.amt / 1e8).toFixed(1)}억` : `${Math.round(b.amt / 1e6).toLocaleString()}백만`}</b>
+        </div>
+      ))}
+      {/* 공매도 거래 비중 — 큰 체결 아래 오른쪽(미국 탭처럼, 사용자 2026-11-21 "공매도 그래프 오른쪽 아래로") */}
+      <div className="mt-auto"><ShortRatioBox compact days={short} band={1}
+        help={<>그날 거래량 중 '빌려서 판 것(공매도)'의 비중입니다(토스·거래소 집계, 장 마감 뒤 반영). 국내는 평소 몇 % 수준이라 <b>평소(20일 평균)보다 1%p 넘게 높아졌는지</b>를 봅니다. 공매도 '잔고'(대차)는 아닙니다.</>} /></div>
+    </div>}
+  </>);
 }
 
 // 투자자별 수급 표 — 종목 카드의 투자자 칸과 같은 항목(외국인보유·개인·외국인·기관·연기금…)을 억원으로, 그래프 오른쪽에(사용자 2026-11-11 "그래프에 현재 수급 정보도 표로")

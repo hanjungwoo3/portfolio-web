@@ -821,7 +821,7 @@ export function ValuationModal({
           <section data-sec="chart" className="pt-1 mb-6">
             <h2 className="text-[13px] font-bold text-gray-500 mb-2 border-b pb-1">차트·수급</h2>
           {/* 국내 종목 옵션(옵션 있는 약 60종목만 칸이 생긴다, 사용자 2026-12-17) */}
-          {!isEtf && <KrStockOptions code={ticker} price={effCurPrice} />}
+          {!isEtf && !hasLive && <KrStockOptions code={ticker} price={effCurPrice} />}   {/* 실시간 칸이 있으면 거기(체결 | 옵션 | 신호) */}
 
           {/* 투자자별 순매수 (최근 60일) */}
           {/* ETF 는 '가격대별 순매수' 한 줄만 위 오른쪽으로 올렸다 — 여기선 나머지를 그린다.
