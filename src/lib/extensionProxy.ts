@@ -234,7 +234,7 @@ export async function extensionBrokerInvoke(cmd: string, args: Record<string, un
   const r = await extensionRequest<ExtResponse & Record<string, unknown>>({ kind: "broker", cmd, args });
   // 키 잠김을 만나면 바로 알린다 — 잠김 팝업이 1분 주기를 기다리지 않게(사용자 2026-12-17 "팝업은 ?"). 실시간은 오류가 status 로 온다
   if (/잠겨 있습니다/.test(String(r.error ?? "")) || /잠겨 있습니다/.test(String((r as { status?: unknown }).status ?? ""))) {
-    try { window.dispatchEvent(new Event("broker-locked")); } catch { /* 창 없음 */ }
+    try { window.dispatchEvent(new CustomEvent("broker-locked", { detail: args.broker === "toss" ? "toss" : "kis" })); } catch { /* 창 없음 */ }
   }
   if (r.error) {
     if (r.error === "extension-context-invalidated") { ready = false; version = null; readyListeners.forEach(l => l()); }

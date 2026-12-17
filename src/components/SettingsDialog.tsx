@@ -803,7 +803,7 @@ export function SettingsDialog({ isOpen, onClose, onChanged, groups = [] }: Prop
                 <div className="mt-1 pt-1 border-t border-amber-300 text-amber-800">
                   ⚠️ <b>새 확장 버전 v{EXPECTED_EXTENSION_VERSION}</b> 이 나왔습니다
                   (현재 v{extVersion}). 개발자 모드 확장은 자동 업데이트가 없어
-                  <b> 새 zip 을 받아 다시 등록</b>해야 합니다.&nbsp;
+                  <b> 새 zip 을 받아 다시 등록</b>해야 합니다 — <b className="text-rose-700">삭제하지 말고</b> 기존 폴더에 덮어쓰고 ⟳(삭제하면 증권사 키가 지워집니다).&nbsp;
                   <a href={EXTENSION_DOWNLOAD_URL} download="portfolio-proxy-extension.zip"
                      className="text-blue-600 underline">↓ 내려받기</a>
                 </div>
