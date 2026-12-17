@@ -373,7 +373,8 @@ async function kisFetch(msg) {
 
 // ─── 실시간(웹소켓) — 앱의 kis_ws_poll 과 같은 약속: 웹이 1초마다 보고 싶은 종목 목록을 보내고, 그 사이 쌓인 원문을 가져간다 ───
 //   키: 6자리 = 체결 · Q+코드 = 호가 · M+코드 = 거래원 · F+선물코드 = 주식선물. 30초 동안 poll 이 없으면 등록을 풀고 끊는다.
-const WS = { sock: null, want: new Set(), subscribed: new Set(), buf: [], status: "", lastPoll: 0, key: "", mode: "real", fails: 0, timer: null, starting: false };
+const WS = { sock: null, want: new Set(), subscribed: new Set(), buf: [], status: "", lastPoll: 0, key: "", mode: "real", fails: 0, timer: null, starting: false,
+             openedAt: 0, lastSrv: "", why: "", retryAt: 0, reconnT: null };   // 끊긴 이유(1.3.3~, 사용자 2026-12-17 "웹소켓이 계속 끊깁니다" — 이유를 버리고 있었다)
 const WS_MAX_CODES = 20, WS_MAX_BUF = 5000, WS_IDLE_MS = 30_000;
 function wsTrId(code, paper) {
   const h = code[0];
@@ -416,6 +417,7 @@ function wsStop() {
   if (s && s.readyState === WebSocket.OPEN) { for (const c of WS.subscribed) { try { s.send(wsSubMsg(c, false)); } catch { /* noop */ } } }
   try { s && s.close(); } catch { /* noop */ }
   WS.sock = null; WS.subscribed.clear();
+  if (WS.reconnT) { clearTimeout(WS.reconnT); WS.reconnT = null; }
   if (WS.timer) { clearInterval(WS.timer); WS.timer = null; }
   if (WS.status === "live" || WS.status === "connecting") WS.status = "";
 }
@@ -423,8 +425,8 @@ function wsConnect() {
   WS.status = "connecting";
   let s;
   try { s = new WebSocket(KIS_WS[WS.mode]); } catch (e) { WS.status = `error: 웹소켓 연결 실패 — ${e && e.message ? e.message : e}`; return; }
-  WS.sock = s; WS.subscribed.clear();
-  s.onopen = () => { WS.status = "live"; wsSync(); };
+  WS.sock = s; WS.subscribed.clear(); WS.openedAt = 0;
+  s.onopen = () => { WS.status = "live"; WS.openedAt = Date.now(); wsSync(); };
   s.onmessage = (ev) => {
     const t = String(ev.data);
     if (t[0] === "0" || t[0] === "1") {
@@ -434,17 +436,26 @@ function wsConnect() {
     } else if (t.includes("PINGPONG")) {
       try { s.send(t); } catch { /* noop */ }   // 브라우저 웹소켓은 Pong 프레임을 직접 못 보낸다 — 받은 PINGPONG 을 그대로 돌려준다(공식 예제 방식)
     } else {
-      try { const v = JSON.parse(t); if (v.body && v.body.rt_cd && v.body.rt_cd !== "0") WS.status = `error: ${v.body.msg1 || ""}`; } catch { /* noop */ }
+      // 서버 알림 — 오류면 마지막 하나를 기억(끊긴 이유로 보여 준다). 'ALREADY IN SUBSCRIBE' 는 다시 등록한 것뿐이라 무시
+      try {
+        const v = JSON.parse(t), b = v.body || {};
+        if (b.rt_cd && b.rt_cd !== "0" && !/ALREADY IN SUBSCRIBE/i.test(b.msg1 || "")) { WS.lastSrv = `${b.msg_cd || ""} ${b.msg1 || ""}`.trim(); WS.status = `error: ${WS.lastSrv}`; }
+      } catch { /* noop */ }
     }
   };
-  s.onclose = () => {
+  s.onclose = (ev) => {
     if (WS.sock !== s) return;   // 일부러 끊은 것
     WS.sock = null; WS.subscribed.clear();
     WS.fails++;
-    if (WS.fails >= 5) { WS.status = "error: 웹소켓이 계속 끊깁니다"; return; }
-    if (Date.now() - WS.lastPoll < WS_IDLE_MS && WS.want.size) setTimeout(wsConnect, 2000 * WS.fails);
+    // 이유 — 연결 자체가 안 됐나 / 붙었다가 끊겼나(몇 초 만에) + 닫힘 코드 + 서버가 마지막에 보낸 오류
+    WS.why = WS.openedAt
+      ? `연결 ${Math.round((Date.now() - WS.openedAt) / 1000)}초 뒤 끊김(코드 ${ev.code}${ev.reason ? ` ${ev.reason}` : ""})${WS.lastSrv ? ` · 서버: ${WS.lastSrv}` : ""}`
+      : `연결이 안 됨(코드 ${ev.code}) — 브라우저가 막았거나 서버가 받지 않음`;
+    if (WS.fails >= 5) { WS.status = `error: 웹소켓이 계속 끊깁니다 — ${WS.why}`; WS.retryAt = Date.now() + 60_000; return; }
+    // 다시 붙기는 이 타이머 하나만 — poll 이 그 사이 또 붙으면 같은 접속키로 연결이 둘이 돼 한투가 하나를 끊었다(1.3.3)
+    if (Date.now() - WS.lastPoll < WS_IDLE_MS && WS.want.size) WS.reconnT = setTimeout(() => { WS.reconnT = null; if (!WS.sock) wsConnect(); }, 2000 * WS.fails);
   };
-  s.onerror = () => { WS.status = "error: 웹소켓 연결 실패(브라우저가 막았거나 서버 응답 없음)"; };
+  s.onerror = () => { if (!WS.openedAt) WS.status = "error: 웹소켓 연결 실패(브라우저가 막았거나 서버 응답 없음)"; };
   if (!WS.timer) WS.timer = setInterval(wsSync, 500);
 }
 async function kisWsPoll(msg) {
@@ -452,16 +463,17 @@ async function kisWsPoll(msg) {
     .filter(c => /^[QMF]?[\dA-Za-z]{6}$/.test(String(c))).slice(0, WS_MAX_CODES);
   WS.want = new Set(codes);
   WS.lastPoll = Date.now();
-  if (!WS.sock && WS.want.size && !WS.starting && !(WS.status.startsWith("error") && WS.fails >= 5)) {
+  // 5번 끊기면 1분 쉬고 다시(예전엔 다음 poll 에 바로 다시 — 접속키를 계속 새로 받으며 돌았다)
+  if (!WS.sock && !WS.reconnT && WS.want.size && !WS.starting && Date.now() >= WS.retryAt) {
     WS.starting = true;
-    try { await wsApproval(); WS.fails = 0; wsConnect(); }
+    try { await wsApproval(); WS.fails = 0; WS.lastSrv = ""; wsConnect(); }
     catch (e) { WS.status = `error: ${e && e.message ? e.message : e}`; }
     finally { WS.starting = false; }
   }
   if (!WS.want.size && WS.sock) wsStop();
   const data = WS.buf.splice(0);
   const status = WS.status;
-  if (status.startsWith("error") && !WS.sock) { WS.status = ""; WS.fails = 0; }   // 다음 poll 에서 다시 시도
+  if (status.startsWith("error") && !WS.sock && !WS.reconnT && Date.now() >= WS.retryAt) { WS.status = ""; WS.fails = 0; }   // 쉬는 시간이 지나면 다음 poll 에서 다시 시도
   return { status, data };
 }
 
@@ -544,6 +556,6 @@ async function brokerCmd(msg) {
 
 // 설정 화면이 키를 바꾸거나 잠그면 토큰·웹소켓을 정리
 chrome.storage.onChanged.addListener((ch, area) => {
-  if (area === "session" && ch.kis_creds) { wsStop(); WS.status = ""; WS.fails = 0; WS.key = ""; }
+  if (area === "session" && ch.kis_creds) { wsStop(); WS.status = ""; WS.fails = 0; WS.key = ""; WS.retryAt = 0; }
   if (area === "session" && ch.toss_creds) { void chrome.storage.session.remove("toss_token"); }
 });

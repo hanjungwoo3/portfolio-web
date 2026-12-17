@@ -99,7 +99,7 @@ export function useExtensionProxyReady(): boolean {
 
 // 앱이 기대하는 확장 버전 — 확장을 고칠 때 manifest.json 과 함께 올린다.
 // 개발자 모드 설치는 자동 업데이트가 없어, 이 값보다 낮으면 설정에서 재설치를 안내한다.
-export const EXPECTED_EXTENSION_VERSION = "1.3.2";
+export const EXPECTED_EXTENSION_VERSION = "1.3.3";
 
 // ★ 확장 zip 받기 경로는 여기 하나뿐이다. GitHub `/releases/latest` 로 보내면 안 된다 —
 //   이 저장소는 확장(zip)과 앱(apk) 릴리스를 함께 내므로 앱 릴리스가 최신이면 확장
@@ -232,6 +232,10 @@ export function extensionHasBroker(broker: "toss" | "kis"): boolean {
 /** 앱의 invoke 와 같은 모양 — 실패는 throw */
 export async function extensionBrokerInvoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {
   const r = await extensionRequest<ExtResponse & Record<string, unknown>>({ kind: "broker", cmd, args });
+  // 키 잠김을 만나면 바로 알린다 — 잠김 팝업이 1분 주기를 기다리지 않게(사용자 2026-12-17 "팝업은 ?"). 실시간은 오류가 status 로 온다
+  if (/잠겨 있습니다/.test(String(r.error ?? "")) || /잠겨 있습니다/.test(String((r as { status?: unknown }).status ?? ""))) {
+    try { window.dispatchEvent(new Event("broker-locked")); } catch { /* 창 없음 */ }
+  }
   if (r.error) {
     if (r.error === "extension-context-invalidated") { ready = false; version = null; readyListeners.forEach(l => l()); }
     throw new Error(String(r.error));
