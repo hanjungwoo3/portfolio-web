@@ -2,7 +2,7 @@
 // sleeping (장마감/거래 정지) 종목은 정렬 키에 관계없이 항상 맨 아래.
 
 import type { Stock, Price } from "../types";
-import { isHoldingSleeping } from "./format";
+import { isHoldingSleeping, isMarketOpen } from "./format";
 
 export type SortKey =
   | "dayChange"   // 금일 변동% (기본)
@@ -96,13 +96,30 @@ interface SortContext {
 type CmpFn = (a: Stock, b: Stock, ctx: SortContext) => number;
 
 // 표시와 동일 — 거래일엔 base 기준, 비거래일(자정 롤오버로 dayDiff=0)이면 prevClose(마지막 거래일) 기준 유지.
+// 미국 보유(토스) — 정규장이 닫혀 있으면 카드 큰 % 는 '정규장 전날 종가 대비'(StockCard usTag·WatchTable regExtRow 와 같은 식)
+//   정렬은 price/base(주간·애프터 구간만의 변동)를 써서 카드에 보이는 % 와 순서가 엇갈렸다
+//   (사용자 2026-12-17 09:18 — 앤트로픽 +2.58%·엔비디아 +4.03%·마이크론 +8.29% 가 국내 +1.81% 보다 아래, 그것도 작은 순으로)
+function usDisplayPrior(p: Price): number | null {
+  if (!((p.usRegClose ?? 0) > 0) || p.usRegPct == null || !(p.price > 0) || isMarketOpen("US_INDEX")) return null;
+  if (Math.abs(p.usRegClose! - p.price) / p.price >= 0.15) return null;
+  return p.usRegClose! / (1 + p.usRegPct / 100);
+}
+const isUsPrice = (p?: Price) => !!p && ((p.usRegClose ?? 0) > 0 || p.priceUsd != null);
+// 미국은 국내 장 시간과 상관없이 거의 23시간 거래(토스 주간·프리·정규·애프터, project_us_23h_toss_no_pause)
+//   → 국내 장 판정(isHoldingSleeping)으로 재우면 한국 밤·새벽에 미국 종목이 통째로 맨 아래로 갔다. 마지막 체결이 1시간 넘게 멈췄을 때만 쉼
+function usSleeping(p: Price): boolean {
+  const t = p.trade_dt ? Date.parse(p.trade_dt) : NaN;
+  return !Number.isFinite(t) || Date.now() - t > 60 * 60_000;
+}
 function dayDiffUnit(p?: Price): number {
   if (!p) return 0;
-  const d = p.price - p.base;
+  const d = p.price - p.base;   // 오늘 손익(dayPnl) 정렬용 — 카드 손익도 price.base 기준이라 그대로
   return d !== 0 ? d : p.price - (p.prevClose || p.price);
 }
 function dayPctUnit(p?: Price): number {
   if (!p) return 0;
+  const prior = usDisplayPrior(p);
+  if (prior != null) return prior > 0 ? p.price / prior - 1 : 0;
   const d = p.price - p.base;
   if (d !== 0) return p.base > 0 ? d / p.base : 0;
   return p.prevClose > 0 ? (p.price - p.prevClose) / p.prevClose : 0;
@@ -178,8 +195,8 @@ export function sortHoldings(
     const pa = prices.get(a.ticker);
     const pb = prices.get(b.ticker);
     // 시간외 단일가(NXT 등) 진행 중이면 거래중으로 간주 — 맨 아래로 강등 안 함
-    const aSleep = !pa || pa.base <= 0 || (isHoldingSleeping(pa.trade_dt) && !pa.singlePrice);
-    const bSleep = !pb || pb.base <= 0 || (isHoldingSleeping(pb.trade_dt) && !pb.singlePrice);
+    const sleepOf = (p?: Price) => !p || p.base <= 0 || (isUsPrice(p) ? usSleeping(p) : isHoldingSleeping(p.trade_dt) && !p.singlePrice);
+    const aSleep = sleepOf(pa), bSleep = sleepOf(pb);
     if (aSleep !== bSleep) return aSleep ? 1 : -1;
 
     // 메인 정렬 키
