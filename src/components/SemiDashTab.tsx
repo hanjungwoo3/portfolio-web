@@ -1965,14 +1965,14 @@ function StrikeBars({ rows: all, px, lv, preOpen }: { rows: StrikeRow[]; px?: nu
   const vk = (v?: number) => (!v ? "" : v >= 10000 ? `${(v / 1000).toFixed(0)}k` : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v}`);
   const w = (v: number) => `${Math.max(v / max * 100, v ? 2 : 0)}%`;
   const sg = (v: number) => (v === 0 ? "" : `${v > 0 ? "+" : ""}${v.toLocaleString()}`);
-  const chg = (v: number) => (preOpen || !v ? null : <span className={`text-[8px] ${v > 0 ? "text-rose-500" : "text-blue-500"}`}>{sg(v)}</span>);
+  const chg = (v: number) => (preOpen || !v ? null : <span className={`text-[9px] font-bold px-0.5 rounded-sm ${v > 0 ? "text-rose-700 bg-rose-100" : "text-blue-700 bg-blue-100"}`}>{sg(v)}</span>);
   const kk = (v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}만` : v.toLocaleString());
   const pxAfter = px && px > 0 ? rows.findIndex(r => r.k < px) : -1;
   // 현재가 위·아래 합(이 13개) — 방향을 읽는 쪽 = 위 콜·아래 풋(굵게), 이미 돈 되는 쪽(위 풋·아래 콜)은 옅게
   const hasPx = !!px && px > 0;
   const up = (r: StrikeRow) => hasPx && r.k > px!;
   const sideSum = (f: (r: StrikeRow) => number, above: boolean) => rows.filter(r => up(r) === above).reduce((t, r) => t + f(r), 0);
-  const COLS = "grid grid-cols-[4.6em_1fr_3.2em_1fr_4.6em]";
+  const COLS = "grid grid-cols-[5.4em_1fr_3.2em_1fr_5.4em]";
   // 윗부분도 미국 칸과 같게(사용자 2026-12-17 "윗부분도 맞추자") — [판정] 위 콜 : 아래 풋 / 풋/콜 거래량(오늘·이 13개)
   const tone = lv?.pcr != null ? optTone(lv.pcr) : null;
   const tv = rows.reduce((t, r) => ({ p: t.p + (r.putVol ?? 0), c: t.c + (r.callVol ?? 0) }), { p: 0, c: 0 });

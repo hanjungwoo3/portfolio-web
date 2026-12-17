@@ -6573,7 +6573,10 @@ export async function fetchKospi200OptionSummary(underlying: number): Promise<Op
     const k = n(c?.stkprice ?? p?.stkprice);
     if (!k) continue;
     lo = Math.min(lo, k); hi = Math.max(hi, k);
-    const co = n(c?.option_trader?.mivol), po = n(p?.option_trader?.mivol);
+    // 오늘 거래가 아직 없는 행사가는 mivol 이 0 으로 온다(실측 12-17 09:02 — 805 콜 0/어제 121·거래 0) → 거래 없으면 미결제도 그대로 = 어제 값
+    //   (그대로 두면 증감 = −어제 전부로 '청산'처럼 보였다, 사용자 "눈에 띄게" 화면의 −58·−121 줄)
+    const cv0 = n(c?.option_trader?.volume), pv0 = n(p?.option_trader?.volume);
+    const co = n(c?.option_trader?.mivol) || (cv0 ? 0 : n(c?.premivol)), po = n(p?.option_trader?.mivol) || (pv0 ? 0 : n(p?.premivol));
     callVol += n(c?.option_trader?.volume); putVol += n(p?.option_trader?.volume);
     callOi += co; putOi += po; callPre += n(c?.premivol); putPre += n(p?.premivol);
     strikes.push({ k, callOi: co, putOi: po, callChg: co - n(c?.premivol), putChg: po - n(p?.premivol), callVol: n(c?.option_trader?.volume), putVol: n(p?.option_trader?.volume) });
@@ -6585,13 +6588,7 @@ export async function fetchKospi200OptionSummary(underlying: number): Promise<Op
   if (!hi) return null;
   // 장 전(오늘 미결제 mivol 이 아직 0) — 그대로 두면 증감 = 0 − 어제 = 어제 미결제 전부가 '청산'으로 보이고 맥스페인·지지·저항이 안 나온다(사용자 2026-12-17 08:33 "그대로인데 ?")
   //   → 미결제 = 어제 값(premivol), 증감 = 0
-  const preOpen = callOi + putOi === 0 && callPre + putPre > 0;
-  if (preOpen) {
-    for (const st of strikes) { st.callOi = -st.callChg; st.putOi = -st.putChg; st.callChg = 0; st.putChg = 0; }
-    callOi = callPre; putOi = putPre;
-    maxC = strikes.reduce((b, st) => (st.callOi > b.oi ? { k: st.k, oi: st.callOi } : b), { k: 0, oi: -1 });
-    maxP = strikes.reduce((b, st) => (st.putOi > b.oi ? { k: st.k, oi: st.putOi } : b), { k: 0, oi: -1 });
-  }
+  const preOpen = callVol + putVol === 0 && callPre + putPre > 0;   // 아직 오늘 거래 0 = 미결제는 전부 어제 값(위에서 행사가마다 대체)
   return {
     month, atm: top - idx * step, callVol, putVol, callOi, putOi, callOiChg: preOpen ? 0 : callOi - callPre, putOiChg: preOpen ? 0 : putOi - putPre,
     maxCallOi: maxC.oi > 0 ? maxC.k : undefined, maxPutOi: maxP.oi > 0 ? maxP.k : undefined,
