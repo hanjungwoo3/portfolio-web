@@ -1950,78 +1950,77 @@ function krOptLevels(all: StrikeRow[] | undefined, px?: number): OptLevels | nul
   const sm = summarizeOptions(all.map(toS), px, 0.1, nearStrikes(all, px).map(toS));
   return { callWall: sm.callWall, putWall: sm.putWall, maxPain: sm.maxPain, pcr: sm.pcr };   // pcr = 아래 풋 ÷ 위 콜(쌓인 미결제, 표 13개) — 표 배경색
 }
-function StrikeBars({ rows: all0, px, lv, preOpen }: { rows: StrikeRow[]; px?: number; lv?: OptLevels | null; preOpen?: boolean }) {
-  // 장 전엔 증감이 아직 없다 → 어제 미결제 자체를 막대로(미국 칸처럼 풋 파랑·콜 빨강)(사용자 2026-12-17 08:35 "내용이 사라짐")
-  const all = preOpen ? all0.map(r => ({ ...r, putChg: r.putOi, callChg: r.callOi })) : all0;
+function StrikeBars({ rows: all, px, lv, preOpen }: { rows: StrikeRow[]; px?: number; lv?: OptLevels | null; preOpen?: boolean }) {
+  // 막대 = 쌓인 미결제(풋 파랑·콜 빨강, 미국 칸과 같은 모양) · 양 끝 숫자 = 미결제 + 작은 글씨로 오늘 증감(+빨강/−파랑)
+  //   (사용자 2026-12-17 "미국은 빨강이 있는데 국내는 뭔가 이상해" — 막대는 증감·배경은 쌓인 미결제라 기준이 엇갈렸다 → 막대를 미국처럼)
+  //   장 전엔 오늘 미결제가 아직 없어 어제 값(api preOpen), 증감은 비운다
   const rows = nearStrikes(all, px);
-  const pCls = (v: number, bar = false) => (preOpen ? (bar ? "bg-blue-500" : "text-blue-600") : v >= 0 ? (bar ? "bg-rose-500" : "text-rose-600") : (bar ? "bg-blue-500" : "text-blue-600"));
-  const cCls = (v: number, bar = false) => (preOpen ? (bar ? "bg-rose-500" : "text-rose-600") : v >= 0 ? (bar ? "bg-rose-500" : "text-rose-600") : (bar ? "bg-blue-500" : "text-blue-600"));
-  const lbl = preOpen ? "미결제(어제)" : "미결제 증감";
-  // 저항·지지·맥스페인 선(미국 옵션 칸과 같은 OptLevelLine) — 맥스페인이 13개 밖이면 맨 위·아래에 ↑/↓
   const mp = lv?.maxPain ?? null, cw = lv?.callWall ?? null, pw = lv?.putWall ?? null;
   const hasRange = cw != null && pw != null && pw < cw;
   const mpAbove = mp != null && rows.length > 0 && mp > rows[0].k, mpBelow = mp != null && rows.length > 0 && mp < rows[rows.length - 1].k;
-  // 머리 괄호 = 그래프에 보이는 행사가 합(사용자 2026-12-10 "풋 토탈, 콜 토탈을 괄호에")
-  const tot = rows.reduce((t, r) => ({ p: t.p + r.putChg, c: t.c + r.callChg }), { p: 0, c: 0 });
-  const max = Math.max(1, ...rows.flatMap(r => [Math.abs(r.callChg), Math.abs(r.putChg)]));
-  // 흐린 막대 = 오늘 거래량(자기 눈금 — 증감보다 수십 배라 같은 눈금이면 진한 막대가 안 보인다)(사용자 2026-12-10 "산 것도 흐리게 빨강")
+  const tot = rows.reduce((t, r) => ({ p: t.p + r.putOi, c: t.c + r.callOi, pc: t.pc + r.putChg, cc: t.cc + r.callChg }), { p: 0, c: 0, pc: 0, cc: 0 });
+  const max = Math.max(1, ...rows.flatMap(r => [r.callOi, r.putOi]));
   const vmax = Math.max(1, ...rows.flatMap(r => [r.callVol ?? 0, r.putVol ?? 0]));
   const vw = (v?: number) => `${Math.max(0, (v ?? 0) / vmax * 100)}%`;
   const vk = (v?: number) => (!v ? "" : v >= 10000 ? `${(v / 1000).toFixed(0)}k` : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v}`);
-  const w = (v: number) => `${Math.max(Math.abs(v) / max * 100, v ? 2 : 0)}%`;
-  const n = (v: number) => (v === 0 ? "" : `${v > 0 && !preOpen ? "+" : ""}${v.toLocaleString()}`);
-  // 현재가가 어느 두 행사가 사이인지(행은 높은 값 → 낮은 값)
+  const w = (v: number) => `${Math.max(v / max * 100, v ? 2 : 0)}%`;
+  const sg = (v: number) => (v === 0 ? "" : `${v > 0 ? "+" : ""}${v.toLocaleString()}`);
+  const chg = (v: number) => (preOpen || !v ? null : <span className={`text-[8px] ${v > 0 ? "text-rose-500" : "text-blue-500"}`}>{sg(v)}</span>);
+  const kk = (v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}만` : v.toLocaleString());
   const pxAfter = px && px > 0 ? rows.findIndex(r => r.k < px) : -1;
-  // 현재가 위·아래 합(이 13개) — 방향을 읽는 쪽 = 위 콜·아래 풋(굵게), 위 풋·아래 콜은 이미 돈이 되는 쪽(옅게)(사용자 2026-12-17 "국내에도 상방 하방 총액 ?" — 미국 옵션 칸과 같게)
+  // 현재가 위·아래 합(이 13개) — 방향을 읽는 쪽 = 위 콜·아래 풋(굵게), 이미 돈 되는 쪽(위 풋·아래 콜)은 옅게
   const hasPx = !!px && px > 0;
-  const sideSum = (f: (r: StrikeRow) => number, above: boolean) => rows.filter(r => (r.k > px!) === above).reduce((t, r) => t + f(r), 0);
+  const up = (r: StrikeRow) => hasPx && r.k > px!;
+  const sideSum = (f: (r: StrikeRow) => number, above: boolean) => rows.filter(r => up(r) === above).reduce((t, r) => t + f(r), 0);
+  const COLS = "grid grid-cols-[4.6em_1fr_3.2em_1fr_4.6em]";
   return (
     <div className="mt-1.5 border-t border-gray-100 pt-1 text-[10px] tabular-nums">
-      <div className="grid grid-cols-[3.6em_1fr_3.2em_1fr_3.6em] text-gray-400 mb-0.5"><span className="col-span-2 text-gray-600 font-bold">◀ 풋 {lbl} <span className={pCls(tot.p)}>({n(tot.p) || "0"})</span></span><span className="text-center">행사가</span><span className="col-span-2 text-right text-gray-600 font-bold">콜 {lbl} <span className={cCls(tot.c)}>({n(tot.c) || "0"})</span> ▶</span></div>
-      {hasPx && (() => { const pu = sideSum(r => r.putChg, true), pd = sideSum(r => r.putChg, false), cu = sideSum(r => r.callChg, true), cd = sideSum(r => r.callChg, false);
-        return (
-          <div className="grid grid-cols-[1fr_auto_1fr] gap-x-1 mb-0.5 leading-tight">
-            <span className="text-left">위 <span className={`${pCls(pu)} opacity-60`}>{n(pu) || "0"}</span> · 아래 <b className={pCls(pd)}>{n(pd) || "0"}</b></span>
-            <span className="text-gray-400">현재가 기준</span>
-            <span className="text-right">위 <b className={cCls(cu)}>{n(cu) || "0"}</b> · 아래 <span className={`${cCls(cd)} opacity-60`}>{n(cd) || "0"}</span></span>
-          </div>
-        ); })()}
-      {/* 표 배경·테두리 = 판정(사용자 2026-12-17 "배경색은 ?" — 미국 칸과 같은 optTone, 쌓인 미결제 아래 풋 ÷ 위 콜) */}
+      <div className={`${COLS} text-gray-400 mb-0.5`}>
+        <span className="col-span-2 text-gray-600 font-bold">◀ 풋 미결제{preOpen ? "(어제)" : ""} <span className="text-blue-600">({tot.p.toLocaleString()})</span> {chg(tot.pc)}</span>
+        <span className="text-center">행사가</span>
+        <span className="col-span-2 text-right text-gray-600 font-bold">{chg(tot.cc)} 콜 미결제{preOpen ? "(어제)" : ""} <span className="text-rose-600">({tot.c.toLocaleString()})</span> ▶</span>
+      </div>
+      {hasPx && (
+        <div className="grid grid-cols-[1fr_auto_1fr] gap-x-1 mb-0.5 leading-tight">
+          <span className="text-left">위 <span className="text-blue-400">{kk(sideSum(r => r.putOi, true))}</span> · 아래 <b className="text-blue-600">{kk(sideSum(r => r.putOi, false))}</b></span>
+          <span className="text-gray-400">현재가 기준</span>
+          <span className="text-right">위 <b className="text-rose-600">{kk(sideSum(r => r.callOi, true))}</b> · 아래 <span className="text-rose-400">{kk(sideSum(r => r.callOi, false))}</span></span>
+        </div>
+      )}
+      {/* 표 배경·테두리 = 판정(미국 칸과 같은 optTone — 쌓인 미결제 아래 풋 ÷ 위 콜) */}
       <div className={`rounded px-0.5 ${lv?.pcr != null ? optTone(lv.pcr).box : ""}`}>
-      {lv?.pcr != null && <div className="flex justify-center pt-px"><span className={`px-1.5 rounded text-[9px] font-bold ${optTone(lv.pcr).tagCls}`}>쌓인 미결제 {optTone(lv.pcr).tag} · 아래 풋÷위 콜 {lv.pcr.toFixed(2)}</span></div>}
       {mpAbove && <OptLevelLine kind="mp" value={mp!} arrow="↑ " />}
       {rows.map((r, i) => (
         <div key={r.k}>
           {r.k === mp && <OptLevelLine kind="mp" value={mp!} />}
           {hasRange && r.k === cw && <OptLevelLine kind="res" value={cw!} />}
           {i === pxAfter && <div className="flex items-center gap-1 h-[11px] text-[9px] text-amber-600"><span className="flex-1 border-t border-dashed border-amber-500" />현재 {px!.toFixed(1)}<span className="flex-1 border-t border-dashed border-amber-500" /></div>}
-          <div className="grid grid-cols-[3.6em_1fr_3.2em_1fr_3.6em] items-center h-[13px]" title={`${r.k} — 콜 미결제 ${r.callOi.toLocaleString()}(${n(r.callChg) || "0"}) 거래 ${(r.callVol ?? 0).toLocaleString()} · 풋 ${r.putOi.toLocaleString()}(${n(r.putChg) || "0"}) 거래 ${(r.putVol ?? 0).toLocaleString()}`}>
-            <span className={`text-left ${pCls(r.putChg)}`}>{n(r.putChg)}</span>
+          <div className={`${COLS} items-center h-[13px]`} title={`${r.k} — 콜 미결제 ${r.callOi.toLocaleString()}(오늘 ${sg(r.callChg) || "0"}) 거래 ${(r.callVol ?? 0).toLocaleString()} · 풋 ${r.putOi.toLocaleString()}(오늘 ${sg(r.putChg) || "0"}) 거래 ${(r.putVol ?? 0).toLocaleString()}`}>
+            <span className="text-left text-blue-600 whitespace-nowrap">{r.putOi ? r.putOi.toLocaleString() : ""} {chg(r.putChg)}</span>
             <div className="relative h-[9px]">
               <div className="absolute right-0 h-full rounded-l-sm bg-gray-200" style={{ width: vw(r.putVol) }} />
               {r.putVol ? <span className="absolute left-0 top-1/2 -translate-y-1/2 text-[8px] leading-none text-gray-400">{vk(r.putVol)}</span> : null}
-              <div className={`absolute right-0 top-[2px] h-[5px] rounded-l-sm ${pCls(r.putChg, true)}`} style={{ width: w(r.putChg) }} />
+              <div className={`absolute right-0 top-[2px] h-[5px] rounded-l-sm bg-blue-500 ${up(r) ? "opacity-35" : ""}`} style={{ width: w(r.putOi) }} />
             </div>
             <span className="text-center text-gray-700">{r.k}</span>
             <div className="relative h-[9px]">
               <div className="absolute left-0 h-full rounded-r-sm bg-gray-200" style={{ width: vw(r.callVol) }} />
               {r.callVol ? <span className="absolute right-0 top-1/2 -translate-y-1/2 text-[8px] leading-none text-gray-400">{vk(r.callVol)}</span> : null}
-              <div className={`absolute left-0 top-[2px] h-[5px] rounded-r-sm ${cCls(r.callChg, true)}`} style={{ width: w(r.callChg) }} />
+              <div className={`absolute left-0 top-[2px] h-[5px] rounded-r-sm bg-rose-500 ${hasPx && !up(r) ? "opacity-35" : ""}`} style={{ width: w(r.callOi) }} />
             </div>
-            <span className={`text-right ${cCls(r.callChg)}`}>{n(r.callChg)}</span>
+            <span className="text-right text-rose-600 whitespace-nowrap">{chg(r.callChg)} {r.callOi ? r.callOi.toLocaleString() : ""}</span>
           </div>
           {hasRange && r.k === pw && <OptLevelLine kind="sup" value={pw!} />}
         </div>
       ))}
       {mpBelow && <OptLevelLine kind="mp" value={mp!} arrow="↓ " />}
       </div>
-      {/* 풋·콜 모두 늘면 빨강·줄면 파랑(사용자 2026-12-10 "풋 콜에 각각 +는 빨강 -는 파랑") — 옅은/점선으로 나누니 헷갈렸다 */}
       <div className="text-gray-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-        {preOpen ? <span>장 전 — 막대 = 어제 쌓인 미결제(풋 파랑·콜 빨강), 증감은 장 열리면</span> : <>
-        <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-rose-500 rounded-sm" />빨강 = 어제보다 늘어난 계약(새로 쌓임)</span>
-        <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-blue-500 rounded-sm" />파랑 = 줄어든 계약(청산)</span></>}
-        <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-gray-200 rounded-sm" />회색 막대·작은 숫자 = 오늘 거래량(따로 눈금)</span>
-        <span>· 거래는 많은데 진한 막대가 짧으면 사고팔기만 오가고 안 쌓인 자리 · 산 쪽/판 쪽은 출처 없음</span>
+        <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-blue-500 rounded-sm" />풋 미결제</span>
+        <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-rose-500 rounded-sm" />콜 미결제</span>
+        <span>· 작은 숫자 = 오늘 증감{preOpen ? "(장 열리면)" : ""}(+빨강 늘어남·−파랑 줄어듦)</span>
+        <span className="inline-flex items-center gap-1"><i className="inline-block w-3 h-2 bg-gray-200 rounded-sm" />오늘 거래량(따로 눈금)</span>
+        <span>· 옅은 막대 = 이미 돈이 되는 쪽(위 풋·아래 콜)</span>
       </div>
     </div>
   );
