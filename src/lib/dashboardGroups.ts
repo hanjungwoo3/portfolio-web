@@ -492,7 +492,7 @@ function sectionMap(): Record<string, DashboardSection> {
       // 소부장 — 단계별(기판 → 전공정 → 후공정 → 소재 → 부품). 줄마다 해외 대장주(굵은 카드 ➜) 다음에 국내 종목(사용자 2026-11-02
       //   "지수(반도체 수급)처럼 소부장도 페이지 하나", "기판·전공정·후공정 등으로"). 해외 대장주는 순환매 실측 그대로 —
       //   국내 소부장은 미국 전공정 장비(램리서치·AMAT)에 가장 강하게 붙는다(+0.35~0.43), 일본은 같은 시간대 장중 비교용.
-      id: "sobuflow", etfs: ["455850.KS", "471990.KS", "0239Z0.KS", "0254H0.KS"], short: "소부장",
+      id: "sobuflow", etfs: ["455850.KS", "471990.KS", "0239Z0.KS", "0254H0.KS", "471760.KS", "475300.KS", "475310.KS"], short: "소부장",
       label: "🛠 소부장 — 단계별 해외 대장주 ➜ 국내",
       render: "sobuGrid",   // 한 줄씩이 아니라 4칸(기판·전공정·후공정·소재·부품) — components/SobuGrid
       note: "칸마다 노란 블럭 = 지금 고른 쪽(국내/해외), 해외 = 해외 대장주(미국은 간밤, 일본은 지금 장중). 칸 제목 옆 = 국내 종목 평균 등락률.",
@@ -511,7 +511,7 @@ function sectionMap(): Record<string, DashboardSection> {
       // 2차전지·ESS — 소부장 페이지와 같은 4칸(사용자 2026-11-03 "소부장처럼 이차전지 ESS 도"). 줄마다 해외 대장주 ➜ 국내.
       //   셀·ESS = 테슬라(ESS 메가팩)·플루언스(ESS 1위) ➜ 셀 3사 + ESS 함체·냉각 / 양극재 = 앨버말(리튬) ➜ 양극재·전구체
       //   소재 = SQM·LIT(리튬 ETF) ➜ 분리막·동박·전해액·음극 / 장비·부품 = 국내만(해외 대장 없음)
-      id: "battflow", etfs: ["305720.KS", "364980.KS", "461950.KS", "457990.KS"], short: "2차전지·ESS",   // 탭에도 ESS(사용자 2026-11-04 "ESS 는?") — 첫 칸이 셀·ESS
+      id: "battflow", etfs: ["305720.KS", "364980.KS", "461950.KS", "457990.KS", "305540.KS", "462010.KS", "0209D0.KS", "422420.KS"], short: "2차전지·ESS",   // 탭에도 ESS(사용자 2026-11-04 "ESS 는?") — 첫 칸이 셀·ESS
       label: "🔋 2차전지·ESS — 단계별 해외 대장주 ➜ 국내",
       render: "sobuGrid",
       note: "칸마다 노란 블럭 = 지금 고른 쪽(국내/해외), 해외 = 해외 대장주(미국은 간밤). 칸 제목 옆 = 국내 종목 평균 등락률(흐린 종목 제외).",
@@ -549,7 +549,7 @@ function sectionMap(): Record<string, DashboardSection> {
       ],
     },
     {
-      id: "nucflow", etfs: ["433500.KS", "0098F0.KS", "0091P0.KS", "434730.KS"], short: "원전", label: "⚛️ 원전 — 단계별 해외 대장주 ➜ 국내", render: "sobuGrid",
+      id: "nucflow", etfs: ["433500.KS", "0098F0.KS", "0091P0.KS", "434730.KS", "442320.KS", "0051G0.KS", "0092B0.KS"], short: "원전", label: "⚛️ 원전 — 단계별 해외 대장주 ➜ 국내", render: "sobuGrid",
       note: "노란 블럭 = 지금 고른 쪽(국내/해외), 해외 = 해외 대장주(미국은 간밤).",
       lead: 1, leadByRow: [2, 1, 4],
       rowLabels: ["주기기·건설", "설계·정비", "부품·SMR"],
@@ -589,7 +589,7 @@ function sectionMap(): Record<string, DashboardSection> {
       ],
     },
     {
-      id: "bioflow", short: "바이오", etfs: ["244580.KS", "143860.KS", "364970.KS", "0168K0.KS", "453640.KS"], label: "💊 바이오 — 단계별 해외 대장주 ➜ 국내", render: "sobuGrid",
+      id: "bioflow", short: "바이오", etfs: ["244580.KS", "143860.KS", "364970.KS", "0168K0.KS", "453640.KS", "462900.KS", "463050.KS", "203780.KS"], label: "💊 바이오 — 단계별 해외 대장주 ➜ 국내", render: "sobuGrid",
       note: "노란 블럭 = 지금 고른 쪽(국내/해외), 해외 = 해외 대장주(미국은 간밤).",
       lead: 1, leadByRow: [2, 1, 1],
       rowLabels: ["대형·CDMO", "신약·기술수출", "미용·의료기기"],
@@ -600,7 +600,7 @@ function sectionMap(): Record<string, DashboardSection> {
       ],
     },
     {
-      id: "finflow", short: "금융", etfs: ["091170.KS", "091220.KS", "102970.KS", "140700.KS", "453650.KS"], label: "🏦 금융 — 단계별 해외 대장주 ➜ 국내", render: "sobuGrid",
+      id: "finflow", short: "금융", etfs: ["091170.KS", "091220.KS", "102970.KS", "140700.KS", "453650.KS", "466940.KS", "484880.KS", "157500.KS"], label: "🏦 금융 — 단계별 해외 대장주 ➜ 국내", render: "sobuGrid",
       note: "노란 블럭 = 지금 고른 쪽(국내/해외), 해외 = 해외 대장주(미국은 간밤). 저PBR·고배당 꼬리표와 함께 보세요.",
       lead: 1, leadByRow: [3, 1, 3],
       rowLabels: ["은행·지주", "증권", "보험"],
@@ -611,7 +611,7 @@ function sectionMap(): Record<string, DashboardSection> {
       ],
     },
     {
-      id: "robotflow", short: "로봇", etfs: ["445290.KS", "0148J0.KS", "0177X0.KS", "0038A0.KS"], label: "🤖 로봇 — 단계별 해외 대장주 ➜ 국내", render: "sobuGrid",
+      id: "robotflow", short: "로봇", etfs: ["445290.KS", "0148J0.KS", "0177X0.KS", "0038A0.KS", "469070.KS", "0053L0.KS"], label: "🤖 로봇 — 단계별 해외 대장주 ➜ 국내", render: "sobuGrid",
       note: "노란 블럭 = 지금 고른 쪽(국내/해외), 해외 = 해외 대장주(미국은 간밤, 일본은 지금 장중).",
       lead: 1, leadByRow: [2, 3, 1],
       rowLabels: ["완성 로봇", "부품·구동기", "자동화·서비스"],
@@ -635,7 +635,7 @@ function sectionMap(): Record<string, DashboardSection> {
     },
     {
       // 반도체(칩 회사) — 메모리·파운드리·팹리스·디자인하우스(사용자 2026-11-05 "반도체도 넣자"). 장비·소재는 소부장 탭.
-      id: "semiflow", short: "반도체", etfs: ["091160.KS", "091230.KS", "396500.KS", "0239Y0.KS"], label: "🧠 반도체 — 단계별 해외 대장주 ➜ 국내", render: "sobuGrid",
+      id: "semiflow", short: "반도체", etfs: ["091160.KS", "091230.KS", "396500.KS", "0239Y0.KS", "0167A0.KS", "395160.KS", "395270.KS", "442580.KS", "388420.KS", "381180.KS", "390390.KS", "453950.KS"], label: "🧠 반도체 — 단계별 해외 대장주 ➜ 국내", render: "sobuGrid",
       note: "노란 블럭 = 지금 고른 쪽(국내/해외), 해외 = 해외 대장주(미국은 간밤, 일본은 지금 장중). 장비·소재는 소부장 탭.",
       lead: 1, leadByRow: [5, 5, 4, 5],   // 국내 메모리·파운드리 상장사가 적어 해외 대장주를 늘렸다 — 메모리 = 마이크론·샌디스크(낸드)·키오시아(일본 장중), 파운드리 = TSMC·인텔(2026-11-05)
         // 팹리스 = 엔비디아(AI 칩 1위·HBM 최대 구매자)·퀄컴(모바일)(사용자 2026-11-05 "엔비디아는 관련 없어?")
@@ -698,7 +698,7 @@ function sectionMap(): Record<string, DashboardSection> {
       ],
     },
     {
-      id: "contentflow", short: "콘텐츠", etfs: ["365000.KS", "300950.KS", "266360.KS", "228810.KS"], label: "🎮 콘텐츠·인터넷 — 해외 대장주 ➜ 국내", render: "sobuGrid",
+      id: "contentflow", short: "콘텐츠", etfs: ["365000.KS", "300950.KS", "266360.KS", "228810.KS", "475050.KS"], label: "🎮 콘텐츠·인터넷 — 해외 대장주 ➜ 국내", render: "sobuGrid",
       note: "노란 블럭 = 지금 고른 쪽(국내/해외), 해외 = 해외 대장주(미국은 간밤).",
       lead: 1, leadByRow: [0, 2, 1],
       rowLabels: ["IT서비스·SW", "게임", "엔터"],
@@ -711,7 +711,7 @@ function sectionMap(): Record<string, DashboardSection> {
     },
     // ── 미국/야간에만 있던 미국 고유 묶음(사용자 2026-11-12 "업종별에 없는 걸 다 추가하면 미국/한국 빼도") — 미국 종목뿐이라 '해외' 기준에서 읽는다
     {
-      id: "usswflow", short: "AI 소프트웨어", etfs: ["481180.KS", "418670.KS", "371450.KS", "0105D0.KS", "157490.KS"], label: "💻 AI 소프트웨어 — 해외 대장주 ➜ 국내", render: "sobuGrid",
+      id: "usswflow", short: "AI 소프트웨어", etfs: ["481180.KS", "418670.KS", "371450.KS", "0105D0.KS", "157490.KS", "0102A0.KS", "0041D0.KS"], label: "💻 AI 소프트웨어 — 해외 대장주 ➜ 국내", render: "sobuGrid",
       note: "노란 블럭 = 지금 고른 쪽(국내/해외), 해외 = 해외 대장주(미국은 간밤). 국내 상장 미국 ETF는 하루 시차.",
       // 국내 보안·AI·클라우드 종목 추가(사용자 2026-11-12 "보안에 안랩처럼 한국 종목 없어 ?")
       lead: 1, leadByRow: [5, 5, 4],   // + 앤트로픽(ANT, 2026-11 상장)
@@ -724,7 +724,7 @@ function sectionMap(): Record<string, DashboardSection> {
     },
     {
       // 빅테크·미래를 셋으로 나눴다 — 빅테크 / 미래기술 / 레버리지(사용자 2026-12-01 "빅테크 미래를 분리", "종목은 더 추가", "레버리지 2배 3배 + 인버스")
-      id: "ustechflow", short: "빅테크", etfs: ["381170.KS"], label: "💻 빅테크 — 해외 대장주 ➜ 국내", render: "sobuGrid",
+      id: "ustechflow", short: "빅테크", etfs: ["381170.KS", "465580.KS", "314250.KS"], label: "💻 빅테크 — 해외 대장주 ➜ 국내", render: "sobuGrid",
       note: "노란 블럭 = 지금 고른 쪽(국내/해외), 해외 = 해외 대장주(미국은 간밤).",
       // 국내 = M7 공급망(애플 LG이노텍·비에이치, 서버 삼성전기·이수페타시스, 엔비디아 HBM SK하이닉스, 테슬라 배터리 LG엔솔) — 다른 탭에도 있다(사용자 2026-12-01 "빅테크 더 없어")
       lead: 1, leadByRow: [7, 7, 6],
@@ -736,7 +736,7 @@ function sectionMap(): Record<string, DashboardSection> {
       ],
     },
     {
-      id: "futureflow", short: "미래기술", etfs: ["0183J0.KS", "0207G0.KS", "0023A0.KS"], label: "🚀 미래기술 — 해외 대장주 ➜ 국내", render: "sobuGrid",
+      id: "futureflow", short: "미래기술", etfs: ["0183J0.KS", "0207G0.KS", "0023A0.KS", "0167Z0.KS", "421320.KS", "498270.KS"], label: "🚀 미래기술 — 해외 대장주 ➜ 국내", render: "sobuGrid",
       note: "노란 블럭 = 지금 고른 쪽(국내/해외), 해외 = 해외 대장주(미국은 간밤).",
       // 로봇·수술 줄은 로봇 탭, 레드와이어는 친환경 탭 우주태양광 칸에 있다
       lead: 1, leadByRow: [5, 4, 3],
@@ -777,7 +777,7 @@ function sectionMap(): Record<string, DashboardSection> {
     {
       // 데이터센터 — 짓고(전력기기) 식히고(냉각) 돌리고(서버·클라우드) 전기 대는(전원) 쪽(사용자 2026-11-11 "업종별에 데이터센터 넣을 거 없어?")
       //   원전·친환경·2차전지 탭과 겹치는 종목도 있다(다른 탭이라 둔다). 국내 냉각 대장주가 적어 LG전자(칠러)·케이엔솔
-      id: "dcflow", short: "데이터센터", etfs: ["487240.KS", "0142D0.KS", "487230.KS", "0222F0.KS"], label: "🏢 데이터센터 — 단계별 해외 대장주 ➜ 국내", render: "sobuGrid",
+      id: "dcflow", short: "데이터센터", etfs: ["487240.KS", "0142D0.KS", "487230.KS", "0222F0.KS", "0117V0.KS", "0101N0.KS", "491010.KS"], label: "🏢 데이터센터 — 단계별 해외 대장주 ➜ 국내", render: "sobuGrid",
       note: "노란 블럭 = 지금 고른 쪽(국내/해외), 해외 = 해외 대장주(미국은 간밤).",
       lead: 1, leadByRow: [3, 3, 7, 2],
       rowLabels: ["전력기기", "냉각·공조", "서버·클라우드", "전원"],
@@ -790,7 +790,7 @@ function sectionMap(): Record<string, DashboardSection> {
     },
     {
       // 친환경 — 태양광·풍력·수소(사용자 2026-11-05 "친환경, 태양광 등도 추가")
-      id: "greenflow", short: "친환경", etfs: ["385510.KS", "404120.KS", "377990.KS"], label: "🌱 친환경 — 단계별 해외 대장주 ➜ 국내", render: "sobuGrid",
+      id: "greenflow", short: "친환경", etfs: ["385510.KS", "404120.KS", "377990.KS", "367770.KS"], label: "🌱 친환경 — 단계별 해외 대장주 ➜ 국내", render: "sobuGrid",
       note: "노란 블럭 = 지금 고른 쪽(국내/해외), 해외 = 해외 대장주(미국은 간밤).",
       lead: 1, leadByRow: [2, 2, 1, 2],
       rowLabels: ["태양광", "우주태양광·페로브스카이트", "풍력", "수소"],
