@@ -11,7 +11,7 @@ export function OptLevelLine({ kind, value, arrow = "", unit = "" }: { kind: key
   const s = STYLE[kind];
   return (
     <div className={`flex items-center gap-1 h-[11px] text-[9px] font-bold ${s.text}`}>
-      <span className={`flex-1 ${s.line}`} />{arrow}{s.name} {unit}{value}<span className={`flex-1 ${s.line}`} />
+      <span className={`flex-1 ${s.line}`} />{arrow}{s.name} {unit}{value.toLocaleString()}<span className={`flex-1 ${s.line}`} />
     </div>
   );
 }

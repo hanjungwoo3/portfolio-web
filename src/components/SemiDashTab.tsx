@@ -1945,13 +1945,14 @@ function nearStrikes<T extends { k: number }>(all: T[], px?: number, N = 13): T[
 }
 // 국내 옵션 기준선 — 미국과 같은 summarizeOptions(저항 = 현재가 위 콜 최다·지지 = 아래 풋 최다, 표에 보이는 13개 안에서 / 맥스페인 = 받아 온 행사가 전체)
 type OptLevels = { callWall: number | null; putWall: number | null; maxPain: number | null; pcr: number | null; callAbove: number; putBelow: number };
-function krOptLevels(all: StrikeRow[] | undefined, px?: number): OptLevels | null {
+export function krOptLevels(all: StrikeRow[] | undefined, px?: number): OptLevels | null {
   if (!all?.length || !px || px <= 0) return null;
   const toS = (r: StrikeRow) => ({ k: r.k, c: r.callOi, p: r.putOi });
   const sm = summarizeOptions(all.map(toS), px, 0.1, nearStrikes(all, px).map(toS));
   return { callWall: sm.callWall, putWall: sm.putWall, maxPain: sm.maxPain, pcr: sm.pcr, callAbove: sm.split?.callAbove ?? 0, putBelow: sm.split?.putBelow ?? 0 };   // pcr = 아래 풋 ÷ 위 콜(쌓인 미결제, 표 13개) — 표 배경색
 }
-function StrikeBars({ rows: all, px, lv, preOpen }: { rows: StrikeRow[]; px?: number; lv?: OptLevels | null; preOpen?: boolean }) {
+// big = 종목 옵션(행사가가 원 단위 13만 등) — 행사가 칸을 넓히고 쉼표(종목정보 '옵션' 칸, 사용자 2026-12-17)
+export function StrikeBars({ rows: all, px, lv, preOpen, big }: { rows: StrikeRow[]; px?: number; lv?: OptLevels | null; preOpen?: boolean; big?: boolean }) {
   // 막대 = 쌓인 미결제(풋 파랑·콜 빨강, 미국 칸과 같은 모양) · 양 끝 숫자 = 미결제 + 작은 글씨로 오늘 증감(+빨강/−파랑)
   //   (사용자 2026-12-17 "미국은 빨강이 있는데 국내는 뭔가 이상해" — 막대는 증감·배경은 쌓인 미결제라 기준이 엇갈렸다 → 막대를 미국처럼)
   //   장 전엔 오늘 미결제가 아직 없어 어제 값(api preOpen), 증감은 비운다
@@ -1973,7 +1974,8 @@ function StrikeBars({ rows: all, px, lv, preOpen }: { rows: StrikeRow[]; px?: nu
   const hasPx = !!px && px > 0;
   const up = (r: StrikeRow) => hasPx && r.k > px!;
   const sideSum = (f: (r: StrikeRow) => number, above: boolean) => rows.filter(r => up(r) === above).reduce((t, r) => t + f(r), 0);
-  const COLS = "grid grid-cols-[5.4em_1fr_3.2em_1fr_5.4em]";
+  const COLS = big ? "grid grid-cols-[5.4em_1fr_4.6em_1fr_5.4em]" : "grid grid-cols-[5.4em_1fr_3.2em_1fr_5.4em]";
+  const fk = (v: number) => (big ? v.toLocaleString() : String(v));
   // 윗부분도 미국 칸과 같게(사용자 2026-12-17 "윗부분도 맞추자") — [판정] 위 콜 : 아래 풋 / 풋/콜 거래량(오늘·이 13개)
   const tone = lv?.pcr != null ? optTone(lv.pcr) : null;
   const tv = rows.reduce((t, r) => ({ p: t.p + (r.putVol ?? 0), c: t.c + (r.callVol ?? 0) }), { p: 0, c: 0 });
@@ -2002,7 +2004,7 @@ function StrikeBars({ rows: all, px, lv, preOpen }: { rows: StrikeRow[]; px?: nu
         <div key={r.k}>
           {r.k === mp && <OptLevelLine kind="mp" value={mp!} />}
           {hasRange && r.k === cw && <OptLevelLine kind="res" value={cw!} />}
-          {i === pxAfter && <div className="flex items-center gap-1 h-[11px] text-[9px] text-amber-600"><span className="flex-1 border-t border-dashed border-amber-500" />현재 {px!.toFixed(1)}<span className="flex-1 border-t border-dashed border-amber-500" /></div>}
+          {i === pxAfter && <div className="flex items-center gap-1 h-[11px] text-[9px] text-amber-600"><span className="flex-1 border-t border-dashed border-amber-500" />현재 {big ? Math.round(px!).toLocaleString() : px!.toFixed(1)}<span className="flex-1 border-t border-dashed border-amber-500" /></div>}
           <div className={`${COLS} items-center h-[13px]`} title={`${r.k} — 콜 미결제 ${r.callOi.toLocaleString()}(오늘 ${sg(r.callChg) || "0"}) 거래 ${(r.callVol ?? 0).toLocaleString()} · 풋 ${r.putOi.toLocaleString()}(오늘 ${sg(r.putChg) || "0"}) 거래 ${(r.putVol ?? 0).toLocaleString()}`}>
             <span className="text-left text-blue-600 whitespace-nowrap">{r.putOi ? r.putOi.toLocaleString() : ""} {chg(r.putChg)}</span>
             <div className="relative h-[9px]">
@@ -2010,7 +2012,7 @@ function StrikeBars({ rows: all, px, lv, preOpen }: { rows: StrikeRow[]; px?: nu
               {r.putVol ? <span className="absolute left-0 top-1/2 -translate-y-1/2 text-[8px] leading-none text-gray-400">{vk(r.putVol)}</span> : null}
               <div className={`absolute right-0 top-[2px] h-[5px] rounded-l-sm bg-blue-500 ${up(r) ? "opacity-35" : ""}`} style={{ width: w(r.putOi) }} />
             </div>
-            <span className="text-center text-gray-700">{r.k}</span>
+            <span className="text-center text-gray-700">{fk(r.k)}</span>
             <div className="relative h-[9px]">
               <div className="absolute left-0 h-full rounded-r-sm bg-gray-200" style={{ width: vw(r.callVol) }} />
               {r.callVol ? <span className="absolute right-0 top-1/2 -translate-y-1/2 text-[8px] leading-none text-gray-400">{vk(r.callVol)}</span> : null}

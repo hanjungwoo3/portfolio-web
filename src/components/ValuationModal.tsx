@@ -47,6 +47,7 @@ import { aggregateTradeMarkers } from "../lib/tradeMarkers";
 import { loadBurstLevel, saveBurstLevel, burstThresholdWon, BURST_LEVELS, type BurstLevel } from "../lib/valueBurst";
 import { useTossMaintenance, getTossMaintenance } from "../lib/tossMaintenance";
 import { EtfIndicatorBlock, EtfFeeTip, EtfCompositionDialog } from "./EtfCompositionDialog";
+import { KrStockOptions } from "./KrStockOptions";
 
 // 한 페이지 섹션(사용자 요청 2026-10-23 — 탭 대신 한 화면 스크롤, 위 칩을 누르면 그 자리로)
 //   실시간(국내 종목만 — 뉴스·공시·커뮤니티 포함) → 요약 → 실적·재무 → 차트·수급 · 실시간이 없는 종목은 맨 아래 소식·대화
@@ -819,6 +820,8 @@ export function ValuationModal({
           </section>
           <section data-sec="chart" className="pt-1 mb-6">
             <h2 className="text-[13px] font-bold text-gray-500 mb-2 border-b pb-1">차트·수급</h2>
+          {/* 국내 종목 옵션(옵션 있는 약 60종목만 칸이 생긴다, 사용자 2026-12-17) */}
+          {!isEtf && <KrStockOptions code={ticker} price={effCurPrice} />}
 
           {/* 투자자별 순매수 (최근 60일) */}
           {/* ETF 는 '가격대별 순매수' 한 줄만 위 오른쪽으로 올렸다 — 여기선 나머지를 그린다.
