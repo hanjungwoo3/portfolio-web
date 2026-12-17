@@ -23,7 +23,7 @@ import { dashboardCardDim } from "../lib/dashboardCardDim";
 import { IndexWarnTag } from "./IndexWarnTag";
 import { fetchYahooBatch, fetchKrFuturesMinute, fetchKrFuturesNightSession, fetchKrRegularPrices, daySparkPlan, fetchYahooSparkDay, fetchDashboardChart, fetchYasunNightFutures, fetchTossUsStockCandles, fetchKrBondYieldSeries, fetchTossIntraday, fetchSinaMetalDay, SINA_DAY_SYMBOLS, fetchCnbcDay, CNBC_DAY_SYMBOLS, fetchKrIndexDay, KR_INDEX_DAY_SYMBOLS, fetchHeatmapPreferServer, type DaySpark } from "../lib/api";
 import type { UsIndex, MarketIndexKey } from "../lib/api";
-import { isSymbolSleeping, isMarketOpen, marketOfSymbol, isUsExtendedTradingOpen, krFuturesName, krFuturesDesc, isKrNightSession, isKrHoldingClosed, isUsRateSymbol, displayPctOf, isKrAfterRegularClose, isKrAfterWindow, nowKstDateStr } from "../lib/format";
+import { isSymbolSleeping, isMarketOpen, marketOfSymbol, isUsExtendedTradingOpen, krFuturesName, krFuturesDesc, isKrNightSession, isKrHoldingClosed, isUsRateSymbol, displayPctOf, isKrAfterRegularClose, isKrAfterWindow, nowKstDateStr, krSessionPhase } from "../lib/format";
 import { getDimSleepingEnabled, checkPersonalProxyYasunSupport } from "../lib/proxyConfig";
 import { useChartRange, pickCardChart, historyRange } from "../lib/chartRange";
 import { ChartRangeToggle, AvgMarketToggle } from "./ChartRangeToggle";
@@ -831,12 +831,16 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
               );
   };
 
-  const visCount = cardsColumn ? T0_SECTIONS.reduce((a, sec) => a + sec.rows.flat().filter(sym => !dimOf(sym)).length, 0) : -1;
+  // 오른쪽 고정 카드 — 흐린 카드는 숨기되, 국내 카드는 국내 장(프리 08:00 ~ 애프터 20:00) 동안 흐려도 남긴다
+  //   (사용자 2026-12-17 "국장이 8시까지인데 3시30분이면 미장으로 바뀌어버려" — 15:30 에 코스피 등이 흐려지며 사라졌다)
+  const krDayOpen = krSessionPhase() !== "CLOSED";
+  const colHidden = (sym: string) => dimOf(sym) && !(krDayOpen && marketOfSymbol(sym) === "KR");
+  const visCount = cardsColumn ? T0_SECTIONS.reduce((a, sec) => a + sec.rows.flat().filter(sym => !colHidden(sym)).length, 0) : -1;
   useEffect(() => { if (visCount >= 0) onVisibleCount?.(visCount); }, [visCount, onVisibleCount]);
   if (cardsColumn) return (
     <div className="pg-cardscol flex flex-col gap-2.5 pt-2">   {/* 맨 위 카드의 ▲▼ 책갈피(-top-2)가 스크롤 상자에 잘려 시간표 밑에 가렸다(사용자 2026-11-20 "위에 가려진다") */}   {/* 글자 한 단계씩 작게 — index.css .pg-cardscol(사용자 2026-11-19) */}
       {T0_SECTIONS.map(sec => {
-        const syms = sec.rows.flat().filter(sym => !dimOf(sym));
+        const syms = sec.rows.flat().filter(sym => !colHidden(sym));
         if (!syms.length) return null;
         return (
           <div key={sec.id} title={sec.label} className="flex flex-col gap-1 shrink-0">   {/* 묶음 판 없이 — 묶음 사이는 간격만(사용자 2026-11-19 "블럭 레이어도 없애자") */}
