@@ -1943,12 +1943,12 @@ function nearStrikes<T extends { k: number }>(all: T[], px?: number, N = 13): T[
   return all.slice(s0, s0 + N);
 }
 // 국내 옵션 기준선 — 미국과 같은 summarizeOptions(저항 = 현재가 위 콜 최다·지지 = 아래 풋 최다, 표에 보이는 13개 안에서 / 맥스페인 = 받아 온 행사가 전체)
-type OptLevels = { callWall: number | null; putWall: number | null; maxPain: number | null; pcr: number | null };
+type OptLevels = { callWall: number | null; putWall: number | null; maxPain: number | null; pcr: number | null; callAbove: number; putBelow: number };
 function krOptLevels(all: StrikeRow[] | undefined, px?: number): OptLevels | null {
   if (!all?.length || !px || px <= 0) return null;
   const toS = (r: StrikeRow) => ({ k: r.k, c: r.callOi, p: r.putOi });
   const sm = summarizeOptions(all.map(toS), px, 0.1, nearStrikes(all, px).map(toS));
-  return { callWall: sm.callWall, putWall: sm.putWall, maxPain: sm.maxPain, pcr: sm.pcr };   // pcr = 아래 풋 ÷ 위 콜(쌓인 미결제, 표 13개) — 표 배경색
+  return { callWall: sm.callWall, putWall: sm.putWall, maxPain: sm.maxPain, pcr: sm.pcr, callAbove: sm.split?.callAbove ?? 0, putBelow: sm.split?.putBelow ?? 0 };   // pcr = 아래 풋 ÷ 위 콜(쌓인 미결제, 표 13개) — 표 배경색
 }
 function StrikeBars({ rows: all, px, lv, preOpen }: { rows: StrikeRow[]; px?: number; lv?: OptLevels | null; preOpen?: boolean }) {
   // 막대 = 쌓인 미결제(풋 파랑·콜 빨강, 미국 칸과 같은 모양) · 양 끝 숫자 = 미결제 + 작은 글씨로 오늘 증감(+빨강/−파랑)
@@ -1973,8 +1973,15 @@ function StrikeBars({ rows: all, px, lv, preOpen }: { rows: StrikeRow[]; px?: nu
   const up = (r: StrikeRow) => hasPx && r.k > px!;
   const sideSum = (f: (r: StrikeRow) => number, above: boolean) => rows.filter(r => up(r) === above).reduce((t, r) => t + f(r), 0);
   const COLS = "grid grid-cols-[4.6em_1fr_3.2em_1fr_4.6em]";
+  // 윗부분도 미국 칸과 같게(사용자 2026-12-17 "윗부분도 맞추자") — [판정] 위 콜 : 아래 풋 / 풋/콜 거래량(오늘·이 13개)
+  const tone = lv?.pcr != null ? optTone(lv.pcr) : null;
+  const tv = rows.reduce((t, r) => ({ p: t.p + (r.putVol ?? 0), c: t.c + (r.callVol ?? 0) }), { p: 0, c: 0 });
+  const vpcr = tv.c > 0 ? tv.p / tv.c : null;
   return (
     <div className="mt-1.5 border-t border-gray-100 pt-1 text-[10px] tabular-nums">
+      {tone && lv && <div className="text-[11px] leading-snug text-gray-600"><span className={`mr-1 px-1.5 py-px rounded font-bold ${tone.tagCls}`}>{tone.tag}</span>위 콜 <b className="text-rose-600">{kk(lv.callAbove)}</b> : 아래 풋 <b className="text-blue-600">{kk(lv.putBelow)}</b>{preOpen ? <span className="text-gray-400"> (어제)</span> : null}</div>}
+      {vpcr != null && <div className="mb-0.5 text-[11px]"><span className="text-gray-500">풋/콜 거래량(오늘·이 13개)</span> <b className={vpcr >= 1 ? "text-blue-600" : "text-rose-600"}>{vpcr.toFixed(2)}</b>
+        <span className="text-gray-400"> · 풋 {tv.p.toLocaleString()} · 콜 {tv.c.toLocaleString()}계약</span></div>}
       <div className={`${COLS} text-gray-400 mb-0.5`}>
         <span className="col-span-2 text-gray-600 font-bold">◀ 풋 미결제{preOpen ? "(어제)" : ""} <span className="text-blue-600">({tot.p.toLocaleString()})</span> {chg(tot.pc)}</span>
         <span className="text-center">행사가</span>
