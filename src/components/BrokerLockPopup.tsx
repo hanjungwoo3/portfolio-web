@@ -62,7 +62,7 @@ export function BrokerLockPopup() {
       <div className="mt-1 text-[12px] leading-snug text-amber-800">
         {locked.includes("kis") ? "한투 외국인 옵션·실시간 수급 등을 못 받고 있습니다. " : ""}
         {locked.includes("toss") ? "토스 계좌 연동을 못 하고 있습니다. " : ""}
-        {allMissing ? "확장을 새로 설치하면 넣어 둔 키가 지워집니다. 확장 설정에서 키를 다시 넣어 주세요." : "확장 설정에서 공통 비밀번호로 잠금을 풀어 주세요."}
+        {allMissing ? "확장을 새로 설치하면 넣어 둔 키가 지워집니다. 확장 설정을 열면 구글 드라이브 백업(1.3.4~)에서 되살리고, 백업이 없으면 키를 다시 넣어 주세요." : "확장 설정에서 공통 비밀번호로 잠금을 풀어 주세요."}
       </div>
       <div className="mt-2 flex justify-end gap-2">
         <button type="button" onClick={later} className="px-2.5 py-1 rounded text-[12px] text-amber-800 hover:bg-amber-100">나중에</button>

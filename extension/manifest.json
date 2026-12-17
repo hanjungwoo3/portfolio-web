@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "포트폴리오 시세 프록시",
-  "version": "1.3.3",
+  "version": "1.3.4",
   "description": "포트폴리오 앱을 띄우고, 시세 요청을 브라우저에서 직접 중계합니다. 한국투자·토스증권 Open API 조회(키는 확장 안에 암호화 보관, 조회만)도 합니다.",
   "permissions": [
     "declarativeNetRequest",
@@ -33,7 +33,8 @@
     "https://openapi.koreainvestment.com/*",
     "https://openapivts.koreainvestment.com/*",
     "ws://ops.koreainvestment.com/*",
-    "https://openapi.tossinvest.com/*"
+    "https://openapi.tossinvest.com/*",
+    "https://www.googleapis.com/*"
   ],
   "background": {
     "service_worker": "background.js"

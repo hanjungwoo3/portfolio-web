@@ -45,7 +45,7 @@ export function ExtensionUpdateToast() {
           </div>
           {/* 확장을 '삭제'하면 크롬이 그 저장소를 지워 증권사 키도 사라진다(사용자 2026-12-17 "확장설치하면 키가 사라져 ?") */}
           <div className="mt-1 text-[11px] text-rose-700 leading-snug">
-            ⚠️ 확장을 <b>삭제하지 말고</b> 기존 폴더에 압축을 덮어쓴 뒤 <code>chrome://extensions</code> 에서 ⟳ 만 누르세요 — 삭제하면 넣어 둔 증권사 키가 지워집니다(⟳ 뒤엔 잠금만 다시 풀면 됩니다).
+            ⚠️ 기존 폴더에 압축을 덮어쓴 뒤 <code>chrome://extensions</code> 에서 ⟳ 만 누르는 게 가장 쉽습니다(잠금만 다시 풀면 됨). 삭제 후 다시 깔면 증권사 키는 구글 드라이브 백업(1.3.4~)에서 되살립니다.
           </div>
           {/* download — 같은 출처라 새 창 없이 바로 받는다(서비스 워커가 이동을 가로채 앱 화면을 띄우던 문제도 피한다) */}
           <a href={EXTENSION_DOWNLOAD_URL} download="portfolio-proxy-extension.zip"

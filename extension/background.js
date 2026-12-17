@@ -286,6 +286,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     else WAKE.delete(tab);
     return;
   }
+  if (msg.type === "keysDrive") {
+    // 증권사 키 드라이브 백업·복원(1.3.4~) — 이 확장의 설정 화면에서 온 것만
+    const from = (_sender && _sender.url) || "";
+    if (!from.startsWith(chrome.runtime.getURL("options.html"))) { sendResponse({ error: "허용되지 않은 페이지" }); return; }
+    (msg.op === "restore" ? keysRestore(!!msg.interactive) : keysBackup(!!msg.interactive)).then(sendResponse, (e) => sendResponse({ error: String(e && e.message ? e.message : e) }));
+    return true;
+  }
   if (msg.type === "broker") {
     // 한국투자 — 앱 페이지(콘텐트 스크립트)에서 온 것만. 다른 사이트에서 온 메시지는 받지 않는다
     const from = (_sender && (_sender.url || (_sender.tab && _sender.tab.url))) || "";
@@ -294,6 +301,73 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 });
+
+// ─── 증권사 키 구글 드라이브 백업(1.3.4~, 사용자 2026-12-17 "확장설치하면 키가 사라져 ?" → "키는 유지해야지" → 구글 드라이브) ───
+//   확장을 '삭제'하면 크롬이 chrome.storage 를 지운다 → 암호문(kis_enc·toss_enc)을 드라이브 숨은 폴더(appDataFolder)에도 둔다.
+//   올리는 건 **암호문 그대로**(비밀번호로 PBKDF2 25만 회 + AES-GCM) — 비밀번호·푼 키는 어디에도 안 올린다. 되살린 뒤엔 잠금만 풀면 된다.
+//   언제: 키를 저장·바꾸·지울 때 올림(지우면 백업에서도 지움) / 새로 설치될 때·설정 화면을 열었는데 키가 없을 때 받아 옴.
+//   ※ 웹앱도 같은 구글 앱으로 드라이브 숨은 폴더를 쓴다(portfolio.json) — 이 파일도 볼 수는 있지만 암호문이라 비밀번호 없이는 못 푼다.
+const KEYS_FILE = "broker-keys-backup.json";
+const DRIVE = "https://www.googleapis.com";
+async function driveToken(interactive) {
+  const t = await getGoogleToken(interactive);
+  if (!t.token) throw new Error(`구글 로그인 필요 — ${t.error || "토큰 없음"}`);
+  return t.token;
+}
+async function driveFindKeys(token) {
+  const q = encodeURIComponent(`name='${KEYS_FILE}'`);
+  const r = await fetch(`${DRIVE}/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,modifiedTime)`, { headers: { Authorization: `Bearer ${token}` } });
+  if (r.status === 401) { await clearGoogleToken(token); throw new Error("구글 로그인이 만료됨 — 다시 시도해 주세요"); }
+  if (!r.ok) throw new Error(`드라이브 조회 실패 ${r.status}`);
+  return ((await r.json()).files || [])[0] || null;
+}
+async function keysBackup(interactive) {
+  const l = await chrome.storage.local.get(["kis_enc", "toss_enc"]);
+  const token = await driveToken(interactive);
+  const f = await driveFindKeys(token);
+  if (!l.kis_enc && !l.toss_enc) {   // 둘 다 지웠다 → 백업도 지운다(안 그러면 다시 깔 때 되살아난다)
+    if (f) await fetch(`${DRIVE}/drive/v3/files/${f.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+    return { ok: true, deleted: true };
+  }
+  const body = JSON.stringify({ v: 1, savedAt: new Date().toISOString(), ...(l.kis_enc ? { kis_enc: l.kis_enc } : {}), ...(l.toss_enc ? { toss_enc: l.toss_enc } : {}) });
+  let r;
+  if (f) {
+    r = await fetch(`${DRIVE}/upload/drive/v3/files/${f.id}?uploadType=media`, { method: "PATCH", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body });
+  } else {
+    const bd = "pfx" + Math.random().toString(36).slice(2);
+    const meta = JSON.stringify({ name: KEYS_FILE, parents: ["appDataFolder"], mimeType: "application/json" });
+    r = await fetch(`${DRIVE}/upload/drive/v3/files?uploadType=multipart`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": `multipart/related; boundary=${bd}` },
+      body: `--${bd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${bd}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${bd}--` });
+  }
+  if (!r.ok) throw new Error(`드라이브 저장 실패 ${r.status}`);
+  await chrome.storage.local.set({ keys_backup_at: Date.now() });
+  return { ok: true };
+}
+const encOk = (e) => !!(e && typeof e.salt === "string" && typeof e.iv === "string" && typeof e.data === "string");
+async function keysRestore(interactive) {
+  const l = await chrome.storage.local.get(["kis_enc", "toss_enc"]);
+  if (l.kis_enc && l.toss_enc) return { ok: true, restored: [] };
+  const token = await driveToken(interactive);
+  const f = await driveFindKeys(token);
+  if (!f) return { ok: true, restored: [], none: true };
+  const r = await fetch(`${DRIVE}/drive/v3/files/${f.id}?alt=media`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!r.ok) throw new Error(`드라이브 읽기 실패 ${r.status}`);
+  const j = await r.json();
+  const put = {}, restored = [];
+  if (!l.kis_enc && encOk(j.kis_enc)) { put.kis_enc = j.kis_enc; restored.push("kis"); }
+  if (!l.toss_enc && encOk(j.toss_enc)) { put.toss_enc = j.toss_enc; restored.push("toss"); }
+  if (restored.length) { keysRestoring = true; try { await chrome.storage.local.set(put); } finally { setTimeout(() => { keysRestoring = false; }, 500); } }
+  return { ok: true, restored, savedAt: j.savedAt || null };
+}
+// 키가 바뀌면 백업 — 되살리는 중엔 안 올린다(받은 걸 그대로 다시 올릴 필요 없음). 연달아 바뀌면 한 번만
+let keysRestoring = false, keysBackupT = null;
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area !== "local" || !(ch.kis_enc || ch.toss_enc) || keysRestoring) return;
+  if (keysBackupT) clearTimeout(keysBackupT);
+  keysBackupT = setTimeout(() => { keysBackupT = null; void keysBackup(false).catch(() => { /* 로그인 전 등 — 설정 화면에서 다시 */ }); }, 1500);
+});
+// 새로 설치되면 조용히 되살리기(크롬 프로필에 구글 로그인 + 전에 동의했으면 창 없이 된다)
+chrome.runtime.onInstalled.addListener((d) => { if (d && d.reason === "install") void keysRestore(false).catch(() => {}); });
 
 // ─── 한국투자(KIS) — 앱 없이 브라우저에서(사용자 2026-12-12 "앱은 사용 안 할거야" → 확장으로) ─────────
 //   데스크톱 앱(desktop/src-tauri/src/broker.rs·kis_ws.rs)이 하던 일을 그대로 옮겼다. 웹페이지에는 **결과만** 넘긴다.

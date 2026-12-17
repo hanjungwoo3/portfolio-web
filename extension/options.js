@@ -130,4 +130,33 @@ $("ipBtn").onclick = async () => {
   }
 };
 
-render();
+// 구글 드라이브 백업(1.3.4~) — 키가 없으면 열 때 드라이브에서 되살리기, 상태 줄에 마지막 백업 시각
+const keysDrive = (op, interactive) => new Promise((res) => chrome.runtime.sendMessage({ type: "keysDrive", op, interactive }, (r) => res(r || { error: chrome.runtime.lastError?.message || "응답 없음" })));
+const bname = (b) => (b === "kis" ? "한국투자" : "토스");
+async function driveLine() {
+  const l = await chrome.storage.local.get(["keys_backup_at", "kis_enc", "toss_enc"]);
+  const el = $("driveSt");
+  if (!l.kis_enc && !l.toss_enc) { el.textContent = "백업할 키 없음"; el.className = "muted"; return; }
+  el.textContent = l.keys_backup_at ? `구글 드라이브에 백업됨 · ${new Date(l.keys_backup_at).toLocaleString("ko-KR")}` : "아직 백업 안 됨 — 아래 '지금 백업'을 눌러 주세요";
+  el.className = l.keys_backup_at ? "ok" : "warn";
+}
+$("driveBackup").onclick = async () => {
+  say("드라이브에 백업 중…");
+  const r = await keysDrive("backup", true);
+  say(r.error ? `백업 실패: ${r.error}` : "암호화된 키를 구글 드라이브에 백업했습니다.", r.error ? "err" : "ok"); driveLine();
+};
+$("driveRestore").onclick = async () => {
+  say("드라이브에서 찾는 중…");
+  const r = await keysDrive("restore", true);
+  say(r.error ? `복원 실패: ${r.error}` : r.restored?.length ? `드라이브에서 키를 되살렸습니다(${r.restored.map(bname).join("·")}). 비밀번호로 잠금을 풀어 주세요.` : r.none ? "드라이브에 백업이 없습니다." : "되살릴 키가 없습니다(이미 있음).", r.error ? "err" : "ok");
+  render(); driveLine();
+};
+chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.keys_backup_at || ch.kis_enc || ch.toss_enc)) { render(); driveLine(); } });
+(async () => {
+  render(); driveLine();
+  const a = await all();
+  if (!a.kisEnc || !a.tossEnc) {   // 키가 없으면(새로 설치 등) 드라이브에서 조용히 찾아본다
+    const r = await keysDrive("restore", false);
+    if (r.restored?.length) say(`드라이브 백업에서 키를 되살렸습니다(${r.restored.map(bname).join("·")}). 비밀번호로 잠금을 풀어 주세요.`, "ok");
+  }
+})();
