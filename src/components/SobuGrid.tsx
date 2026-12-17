@@ -7,7 +7,8 @@ import { openCompare, compareTicker } from "../lib/compareNav";
 import { RegAftValue } from "./SectorTabBar";
 import { isOverseasTicker, usePctView, pickPct, useAvgMarket, type PctView } from "../lib/avgMarket";
 import { usePeriod, usePeriodVer, ensurePeriodBases, periodPctOf } from "../lib/periodPct";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { SECTOR_ETF_ROW } from "../lib/sectorEtfRows";
 import { useRecentDisc } from "../lib/recentDisclosures";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { US_PAIRS } from "../lib/usMarketData";
@@ -65,13 +66,20 @@ export function SobuGrid({ rows, labels, leadByRow, quote: quoteIn, dimOf, etfs,
   const krPxMap = new Map((krPx.data ?? []).map(p => [p.ticker, p]));
   const mkt = useAvgMarket();   // 해외/국내 단추 — 국내면 국내 종목이 위, 해외면 해외 대장주가 위(사용자 2026-12-01)
   // 다섯 단계 → 네 칸: 소재·부품을 한 칸으로
-  const boxes: { label: string; lead: string[]; kr: string[] }[] = [];
+  const boxes: { label: string; lead: string[]; kr: string[]; etf: string[] }[] = [];
   rows.forEach((r, i) => {
     const n = leadByRow[i] ?? 1;
     const lead = r.slice(0, n), kr = r.slice(n);
     if (i >= 4 && boxes[3]) { boxes[3].label = `${boxes[3].label}·${labels[i]}`; boxes[3].lead.push(...lead); boxes[3].kr.push(...kr); }
-    else boxes.push({ label: labels[i], lead: [...lead], kr: [...kr] });
+    else boxes.push({ label: labels[i], lead: [...lead], kr: [...kr], etf: [] });
   });
+  // ETF 도 칸마다(사용자 2026-12-17 "ETF도 sub섹션별로", "모든 업종에") — 칸 이름은 lib/sectorEtfRows 한 벌. 칸을 못 찾은 ETF 만 아래 블럭에
+  const etfRest: string[] = [];
+  for (const e of etfs ?? []) {
+    const ri = labels.indexOf(SECTOR_ETF_ROW[e] ?? "\u0000");
+    const bx = ri < 0 ? undefined : boxes[ri >= 4 && boxes[3] ? 3 : ri];
+    if (bx) bx.etf.push(e); else etfRest.push(e);
+  }
   const krCodes = new Set(rows.flat().filter(s => /\.KS$/.test(s)).map(s => s.slice(0, 6)));
   // 공시 = 전 종목 공통 자료(lib/recentDisclosures — 지수·내 종목 카드와 같은 한 번 받기)
   const discMap = useRecentDisc();
@@ -159,7 +167,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote: quoteIn, dimOf, etfs,
   // 칸마다 열 수 — 한 줄 8장(지수 탭과 같은 눈금)을 칸에 나눈다. 기본 2열, 남는 열은 종목이 많은 칸부터(사용자 2026-11-03 "이런 경우 브랜드를 4개씩").
   //   종목 수보다 많은 열은 주지 않는다.
   const TOTAL = Math.max(8, nb * 2);
-  const nOf = (b: (typeof boxes)[number]) => b.lead.length + b.kr.length;
+  const nOf = (b: (typeof boxes)[number]) => Math.max(b.lead.length, b.kr.length, b.etf.length);
   const cols = boxes.map(b => Math.min(2, Math.max(1, nOf(b))));
   for (let left = TOTAL - cols.reduce((a, c) => a + c, 0); left > 0; left--) {
     // 열 하나 늘렸을 때 줄 수가 가장 많이 주는(= 지금 줄 수가 가장 많은) 칸에
@@ -173,11 +181,11 @@ export function SobuGrid({ rows, labels, leadByRow, quote: quoteIn, dimOf, etfs,
   const chrome = nb * 18 + nb * 14 + (T - nb) * 8 + (nb - 1) * 8;   // + 해외·국내 블럭 테두리 2·안쪽 여백 12
   const band = !!renderCard && !headersOnly && !table;   // 국내·해외 블럭을 칸끼리 같은 줄로(넓은 화면)
   // ETF 줄도 등락률 높은 순(흐린 것은 뒤로)(사용자 2026-12-01 "아래 ETF 도 정렬")
-  const etfS = [...(etfs ?? [])].sort((x, y) => (Number(!!dimS?.(x)) - Number(!!dimS?.(y))) || ((quote(y)?.pct ?? -Infinity) - (quote(x)?.pct ?? -Infinity)));
+  const etfS = [...etfRest].sort((x, y) => (Number(!!dimS?.(x)) - Number(!!dimS?.(y))) || ((quote(y)?.pct ?? -Infinity) - (quote(x)?.pct ?? -Infinity)));
   const cw = renderCard ? `min(calc((100cqw + 68px) / 8), calc((100cqw - ${chrome}px) / ${T}))` : undefined;
   return (
     <div className="space-y-2 [container-type:inline-size]" style={cw ? ({ "--cw": cw } as import("react").CSSProperties) : undefined}>
-    <div className={table ? "columns-1 md:columns-2 xl:columns-3 gap-2" /* 표는 3단 — 4판이면 종목명이 안 보였고, 줄 격자면 짧은 판 밑이 비었다 → 단마다 아래로 바로 붙인다(사용자 2026-12-05) */ : band ? "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-none xl:grid-flow-col xl:auto-cols-max xl:[grid-template-rows:auto_auto_auto] gap-2" : renderCard ? "grid grid-cols-1 md:grid-cols-2 xl:flex xl:items-start gap-2" : `grid grid-cols-1 md:grid-cols-2 ${boxes.length === 3 ? "xl:grid-cols-3" : "xl:grid-cols-4"} gap-2`}>   {/* 칸 수만큼 화면을 나눈다(3단계 업종은 3등분) */}
+    <div className={table ? "columns-1 md:columns-2 xl:columns-3 gap-2" /* 표는 3단 — 4판이면 종목명이 안 보였고, 줄 격자면 짧은 판 밑이 비었다 → 단마다 아래로 바로 붙인다(사용자 2026-12-05) */ : band ? "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-none xl:grid-flow-col xl:auto-cols-max xl:[grid-template-rows:auto_auto_auto_auto] gap-2" : renderCard ? "grid grid-cols-1 md:grid-cols-2 xl:flex xl:items-start gap-2" : `grid grid-cols-1 md:grid-cols-2 ${boxes.length === 3 ? "xl:grid-cols-3" : "xl:grid-cols-4"} gap-2`}>   {/* 칸 수만큼 화면을 나눈다(3단계 업종은 3등분) */}
       {boxes.map((b, bi) => {
         // 평균·▲▼ 은 흐린 종목(장 안 열림·체결 없음 — 값이 지난 정규장) 빼고(사용자 2026-11-03). 다 흐리면(장 마감 뒤) 전부로
         // 해외 평균 — 이 칸의 해외 대장주(미국·일본)(사용자 2026-11-05 "국내·해외 평균 둘 다")
@@ -219,7 +227,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote: quoteIn, dimOf, etfs,
         // 칸 순서 = 정의한 순서 그대로(등락률로 정렬하지 않음) — 시세마다 칸이 자리를 바꿔 너무 움직였다
         //   (사용자 2026-12-07 "하위 섹션은 정렬하지 않도록 — 메모리/디자인하우스 같은"). 칸 안 카드 정렬은 그대로.
         return { el: (
-          <div key={b.label} className={`rounded-lg border border-gray-200 bg-gray-50/50 pg-row p-2 ${table ? "break-inside-avoid mb-2" : ""} ${renderCard ? "min-w-0" : ""} ${band ? "xl:grid xl:row-span-3 xl:[grid-template-rows:subgrid] xl:gap-y-0" : ""}`}>
+          <div key={b.label} className={`rounded-lg border border-gray-200 bg-gray-50/50 pg-row p-2 ${table ? "break-inside-avoid mb-2" : ""} ${renderCard ? "min-w-0" : ""} ${band ? "xl:grid xl:row-span-4 xl:[grid-template-rows:subgrid] xl:gap-y-0" : ""}`}>
             <div className="flex items-center gap-2 mb-1.5">
               {/* 칸 이름 + 그 아래 📈 비교(사용자 2026-11-17 "비교 버튼을 종목명 아래로") */}
               <div className="shrink-0 flex flex-col items-start gap-0.5">
@@ -279,18 +287,26 @@ export function SobuGrid({ rows, labels, leadByRow, quote: quoteIn, dimOf, etfs,
                   <div className={gridCls} style={gridSt}>{syms.map(s => card(s))}</div>
                 </div>
               );
-              if (table) return <SobuTable groups={mkt === "US" ? [ov, kr] : [kr, ov]} quote={quote} view={view} dimOf={dimOf} sparkOf={sparkOf} krPx={krPxMap} />;
-              const parts = mkt === "US" ? [block(ov, true), block(kr, false)] : [block(kr, false), block(ov, true)];
+              // 이 칸 ETF — 국내·해외 아래 점선 뒤 세 번째 블럭(등락률 순, 흐린 것은 뒤로)
+              const etfB = [...b.etf].sort((x, y) => (Number(!!dimS?.(x)) - Number(!!dimS?.(y))) || ((quote(y)?.pct ?? -Infinity) - (quote(x)?.pct ?? -Infinity)));
+              const etfBlock = etfB.length > 0 && (
+                <div key="etf" className={`p-1.5 ${renderCard ? "pt-3" : ""} rounded-xl border border-violet-100 bg-violet-50/40`} title="이 칸 ETF — 등락률 순">
+                  <div className={gridCls} style={gridSt}>{etfB.map(s => card(s))}</div>
+                </div>
+              );
+              if (table) return <SobuTable groups={mkt === "US" ? [ov, kr, etfB] : [kr, ov, etfB]} quote={quote} view={view} dimOf={dimOf} sparkOf={sparkOf} krPx={krPxMap} />;
+              const parts = [...(mkt === "US" ? [block(ov, true), block(kr, false)] : [block(kr, false), block(ov, true)]), etfBlock];
               // 넓은 화면은 칸끼리 같은 줄에 — 국내 블럭끼리·해외 블럭끼리 위 선을 맞춘다(사용자 2026-12-01 "국내·해외·ETF 3개를 같은 라인으로").
               //   칸 박스가 바깥 격자의 줄(subgrid)을 나눠 쓴다 — 블럭이 없는 칸도 빈 자리를 둬 줄이 밀리지 않게
-              if (band) return <>{parts.map((x, i) => <div key={i} className={i ? "mt-1.5 pt-1.5 border-t border-dashed border-gray-300" : "pt-1.5"}>{x || null}</div>)}</>;   {/* 국내·해외 사이 점선(사용자 2026-12-01) */}
-              return <div className={`space-y-1.5 ${renderCard ? "pt-1.5" : ""}`}>{parts[0]}{parts[0] && parts[1] && <div className="border-t border-dashed border-gray-300" />}{parts[1]}</div>;
+              if (band) return <>{parts.map((x, i) => <div key={i} className={i && (i < 2 || x) ? "mt-1.5 pt-1.5 border-t border-dashed border-gray-300" : i ? "" : "pt-1.5"}>{x || null}</div>)}</>;   {/* 국내·해외 사이 점선(사용자 2026-12-01) */}
+              const shown = parts.filter(Boolean);
+              return <div className={`space-y-1.5 ${renderCard ? "pt-1.5" : ""}`}>{shown.map((x, i) => <Fragment key={i}>{i > 0 && <div className="border-t border-dashed border-gray-300" />}{x}</Fragment>)}</div>;
             })()}
           </div>
         ) };
       }).map(x => x.el)}
       {/* 표 모드 ETF — 칸 판과 같은 폭으로 단 안 맨 뒤(사용자 2026-12-05 "ETF도 동일한 규칙으로") */}
-      {table && etfs && etfs.length > 0 && (
+      {table && etfS.length > 0 && (
         <div className="rounded-lg border border-violet-200 bg-white pg-row p-2 break-inside-avoid mb-2">
           <div className="mb-1 text-[12px] font-bold text-violet-700">ETF <span className="font-normal text-gray-400">· 등락률 순</span></div>
           <SobuTable groups={[etfS]} quote={quote} view={view} dimOf={dimOf} sparkOf={sparkOf} krPx={krPxMap} />
@@ -298,7 +314,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote: quoteIn, dimOf, etfs,
       )}
     </div>
     {/* ETF 줄은 칸들 아래로(사용자 2026-12-01 "ETF들을 아래로 내리자") */}
-    {!table && !headersOnly && etfs && etfs.length > 0 && renderCard && (
+    {!table && !headersOnly && etfS.length > 0 && renderCard && (
       // ETF 는 종목 칸들과 따로 한 블럭(사용자 2026-12-01 "ETF는 전체 블럭을 종목과 나누자") — 등락률 순, 카드 폭은 종목 카드와 같게
       <div className="rounded-lg border border-violet-200 bg-white pg-row p-2">
         <div className="mb-1 text-[12px] font-bold text-violet-700">ETF <span className="font-normal text-gray-400">· 등락률 순</span></div>
@@ -307,7 +323,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote: quoteIn, dimOf, etfs,
         </div>
       </div>
     )}
-    {!table && !headersOnly && etfs && etfs.length > 0 && !renderCard && (
+    {!table && !headersOnly && etfS.length > 0 && !renderCard && (
       // ETF 카드 크기를 아래 종목 카드와 같게(사용자 2026-11-03 "ETF 카드만 크기가 달라") — 칸 수×2 열 격자, 칸 안쪽 여백만큼 양옆을 띄운다
       <div className={`grid grid-cols-2 sm:grid-cols-4 ${boxes.length === 3 ? "xl:grid-cols-6" : "xl:grid-cols-8"} gap-x-3.5 gap-y-1.5 p-2 pt-3 rounded-lg border border-violet-200 bg-white pg-row`}>
         {etfS.map(sym => { const q = quote(sym); return (
