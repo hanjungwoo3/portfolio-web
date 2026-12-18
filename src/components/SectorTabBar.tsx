@@ -34,12 +34,15 @@ export function sectorTabsOf(page: DashboardSection[], split: boolean = sobuSpli
   const secs = page.filter(s => s.render === "sobuGrid");
   return [...ov, ...(split ? secs.flatMap(subTabsOf) : secs)];
 }
-/** 고른 탭에 보일 블록 — 하위 칸 탭이면 본문은 그 업종 전체(지금처럼), 묶어 보기면 하위 칸을 합친 한 판 */
+/** 고른 탭에 보일 블록 — 하위 칸 탭이면 그 칸만, 묶어 보기면 하위 칸을 합친 한 판 */
 export function sectionsForTab(page: DashboardSection[], tab: string): DashboardSection[] {
   if (tab === OVERVIEW) return page.filter(s => SECTOR_OVERVIEW_IDS.has(s.id));
-  const id = tab.split("#")[0];
+  const [id, sub] = tab.split("#");
   const secs = page.filter(s => s.id === id);
-  return sobuSplitNow() === "merge" ? secs.map(mergedOf) : secs;
+  if (sobuSplitNow() === "merge") return secs.map(mergedOf);
+  // 나눠 보기에서 하위 칸 탭을 고르면 본문도 그 칸만(사용자 2026-12-19 "선택한 sub섹션만 나와야")
+  if (sub != null) { const one = secs.flatMap(subTabsOf).find(x => x.id === tab); if (one) return [one]; }
+  return secs;
 }
 export function useSectorTab(sections: DashboardSection[]): [string, (id: string) => void] {
   useSobuSplit();   // 보기를 바꾸면 다시 그리기
@@ -49,9 +52,6 @@ export function useSectorTab(sections: DashboardSection[]): [string, (id: string
     : sections.find(s => s.id === id.split("#")[0])?.id ?? sections.find(s => s.id.startsWith(`${id}#`))?.id ?? sections[0]?.id ?? "";
   const set = (v: string) => {
     setId(v); try { localStorage.setItem(KEY, v); } catch { /* 저장 실패 — 이번만 */ }
-    // 하위 칸 탭을 누르면 본문에서 그 칸으로 스크롤
-    const sec = sections.find(s => s.id === v);
-    if (v.includes("#") && sec?.rowLabels?.[0]) setTimeout(() => document.querySelector(`[data-sobu-box*="|${CSS.escape(sec.rowLabels![0])}|"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 250);
   };
   return [cur, set];
 }
