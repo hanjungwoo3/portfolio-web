@@ -4,7 +4,7 @@
 //   + 카드 왼쪽 아래 공시·뉴스 개수 — 누르면 떠 있는 창(칸 아래 목록은 뺐다, 사용자 2026-11-02). 공시 = 최근 5거래일 DART(최신공시와 같은 서버 파일) · 칸별 외국인·기관(금융투자 제외) 5·20일 순매수
 //     (크롤러 investor-flows.json — 수급 매집 탭과 같은 파일, 추가 호출 0). 사용자 2026-11-02 "1, 2번 진행".
 import { openCompare, compareTicker } from "../lib/compareNav";
-import { RegAftValue } from "./SectorTabBar";
+import { RegAftValue, useBoxRank } from "./SectorTabBar";
 import { useSobuShow } from "../lib/sobuShow";
 import { isOverseasTicker, usePctView, pickPct, useAvgMarket, type PctView } from "../lib/avgMarket";
 import { usePeriod, usePeriodVer, ensurePeriodBases, periodPctOf } from "../lib/periodPct";
@@ -65,6 +65,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote: quoteIn, dimOf, etfs,
   const krPx = useQuery({ queryKey: ["sobu-table-prices", krAll.join(",")], queryFn: () => fetchTossPrices(krAll),
                           enabled: table && krAll.length > 0, refetchInterval: 60_000, staleTime: 30_000, retry: 1 });
   const krPxMap = new Map((krPx.data ?? []).map(p => [p.ticker, p]));
+  const boxRank = useBoxRank();   // 나눠 보기 — 왼쪽 탭 순위를 칸 이름에(사용자 2026-12-19)
   const show = useSobuShow();   // 해외·국내·ETF 보기(사용자 2026-12-18) — 카드만 숨김, 칸 평균은 그대로
   const mkt = useAvgMarket();   // 해외/국내 단추 — 국내면 국내 종목이 위, 해외면 해외 대장주가 위(사용자 2026-12-01)
   // 다섯 단계 → 네 칸: 소재·부품을 한 칸으로
@@ -235,7 +236,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote: quoteIn, dimOf, etfs,
               <div className="shrink-0 flex flex-col items-start gap-0.5">
                 {/* 칸 이름을 누르면 왼쪽 탭도 그 하위 칸으로(나눠 보기, 사용자 2026-12-19) — lib 이벤트로 useSectorTab 이 받는다 */}
                 <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("sobu-pick-sub", { detail: b.first }))}
-                        title="이 칸을 왼쪽 탭에서 고르기(나눠 보기)" className="font-bold text-gray-800 text-left hover:text-indigo-700 hover:underline">{b.label}</button>
+                        title="이 칸을 왼쪽 탭에서 고르기(나눠 보기)" className="font-bold text-gray-800 text-left hover:text-indigo-700 hover:underline">{boxRank.has(b.first) && <span className="mr-1 px-1 rounded bg-gray-200 text-gray-500 font-normal text-[10px] tabular-nums align-middle">{boxRank.get(b.first)}</span>}{b.label}</button>
                 {/* 이 칸 종목들 등락률을 한 그래프로(사용자 2026-11-10 "소부장의 기판에 있는 종목들 일괄 비교") */}
                 <button type="button" title={`${b.label} 종목들의 등락률을 한 그래프로 비교 — 일봉·주봉·월봉, 검색으로 더 추가`}
                         onClick={() => openCompare(`${b.label} 등락률 비교`, [...b.lead, ...b.kr].map(s => ({ ticker: compareTicker(s), name: NAME.get(s) ?? s })))}

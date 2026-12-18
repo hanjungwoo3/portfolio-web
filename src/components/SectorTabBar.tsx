@@ -1,6 +1,6 @@
 // 지수(업종) 페이지 안 탭 — 소부장·2차전지·조선·방산·원전·화장품 중 하나만 보여 준다(사용자 2026-11-03 "내부 탭으로").
 //   PC·모바일이 같이 쓴다. 고른 탭은 이 기기에 기억(localStorage).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { SECTOR_OVERVIEW_IDS, type DashboardSection } from "../lib/dashboardGroups";
 import { avgMarketNow, isOverseasTicker, useAvgMarket, usePctView, pctViewNow, pickPct, comboPct, type PctView } from "../lib/avgMarket";
 import { usePeriod, usePeriodVer, ensurePeriodBases, periodPctOf, periodWaiting } from "../lib/periodPct";
@@ -165,6 +165,17 @@ export function RegAftValue({ avg, aft, n, stacked, prefix, className = "", alig
   );
 }
 
+// 본문 칸 순위(나눠 보기) — 왼쪽 탭 순서를 SobuGrid 칸 이름에 붙인다
+let boxRank = new Map<string, number>();
+const brs = new Set<() => void>();
+function publishBoxRank(m: Map<string, number>) {
+  const same = m.size === boxRank.size && [...m].every(([k, v]) => boxRank.get(k) === v);
+  if (same) return;
+  boxRank = m; brs.forEach(f => f());
+}
+export function useBoxRank(): Map<string, number> {
+  return useSyncExternalStore(cb => { brs.add(cb); return () => { brs.delete(cb); }; }, () => boxRank, () => boxRank);
+}
 /** 업종 탭 사이에 같은 꼴로 끼는 기준선(KODEX 200·코스닥150 등) — 같은 꼴·상승/하락 수, 맨 위 고정(사용자 2026-11-13) */
 export interface TabExtra { id: string; label: string; pct: number | null; aft?: number | null; up: number; down: number; onClick: () => void; hint?: string }   // aft = 장 밖 움직임(있으면 정규 작게·이것 크게)
 
@@ -216,6 +227,13 @@ export function SectorTabBar({ sections, active, onChange, trailing, compact, av
     return [x.id, v];
   }));
   const order = new Map<string, number>();
+  // 본문 칸 이름 옆 순위(사용자 2026-12-19 "여기도 숫자") — 고른 업종의 하위 칸 탭 순위를 칸 이름으로 알린다(그린 뒤)
+  useEffect(() => {
+    const parent = active.split("#")[0];
+    const m = new Map<string, number>();
+    for (const x of sections) if (x.id.startsWith(`${parent}#`) && order.has(x.id) && x.rowLabels?.[0]) m.set(x.rowLabels[0], order.get(x.id)!);
+    publishBoxRank(m);
+  });
   return (
     <div ref={barRef} onTouchStart={stopFollow} onWheel={stopFollow} onPointerDown={stopFollow} className={vertical ? "flex flex-col gap-1" : `relative flex items-center gap-1 overflow-x-auto ${compact ? "pb-0.5" : ""}`}>
       {/* 업종 탭은 평균 등락률 높은 순(사용자 2026-11-03) — '한눈에' 는 맨 앞 고정, 값 없는 탭은 뒤로 */}
@@ -250,14 +268,16 @@ export function SectorTabBar({ sections, active, onChange, trailing, compact, av
         const avg = st?.avg ?? null;
         return (
           <button key={s.id} data-tab-id={s.id} onClick={() => onChange(s.id)} title="국내 종목 평균 등락률·오른/내린 종목 수(흐린 종목 제외)"
-                  className={`shrink-0 inline-flex flex-col ${vertical ? "items-center text-center w-full px-1.5 py-1" : "items-center"} leading-tight rounded-xl border ${vertical ? "text-[13px]" : compact ? "px-2 py-0.5 text-[12px]" : "px-3 py-1 text-sm"} font-bold transition
+                  className={`relative shrink-0 inline-flex flex-col ${vertical ? "items-center text-center w-full px-1.5 py-1" : "items-center"} leading-tight rounded-xl border ${vertical ? "text-[13px]" : compact ? "px-2 py-0.5 text-[12px]" : "px-3 py-1 text-sm"} font-bold transition
                               ${on ? "bg-indigo-50 text-indigo-900 border-indigo-600 ring-2 ring-indigo-600" : "bg-white text-gray-600 border-gray-300 hover:bg-gray-50"}`}>
+            {/* 순위 = 왼쪽 위 책갈피(사용자 2026-12-19 "순서 숫자 넣자 · left 에는 종목명 말고 책갈피로") */}
+            {vertical && order.has(s.id) && <span className={`absolute -top-1.5 -left-1 z-10 px-1 rounded text-[9.5px] font-bold tabular-nums leading-[13px] ${on ? "bg-indigo-200 text-indigo-700" : "bg-gray-200 text-gray-500"}`}>{order.get(s.id)}</span>}
             {/* 세로 탭 = 이름 오른쪽에 % · 아래 얇은 상승·하락 막대(사용자 2026-11-25 "% 오른쪽에") */}
             {/* 한 줄 = 이름(위) · 아래 %(왼쪽) + 상승·하락 막대(오른쪽)(사용자 2026-11-25 "% 오른쪽에" → "상승 하락을 오른쪽에") — 긴 이름이 잘려 이름은 위 줄 그대로 */}
             {vertical ? (
               <span className="flex flex-col w-full">
                 {s.parentShort && <span className="text-[9.5px] font-normal text-gray-400 truncate">{s.parentShort}</span>}   {/* 하위 칸 탭 — 어느 업종인지 */}
-                <span className="flex items-center justify-center gap-1 w-full">   {/* PC(세로)는 순위 번호 뺐다(사용자 2026-11-25) */}
+                <span className="flex items-center justify-center gap-1 w-full">   
                   <span className="truncate min-w-0">{s.short}</span>
                 </span>
                 <span className="flex items-end gap-1.5 w-full">
