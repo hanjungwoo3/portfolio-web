@@ -40,8 +40,13 @@ export function sectionsForTab(page: DashboardSection[], tab: string): Dashboard
   const [id, sub] = tab.split("#");
   const secs = page.filter(s => s.id === id);
   if (sobuSplitNow() === "merge") return secs.map(mergedOf);
-  // 나눠 보기에서 하위 칸 탭을 고르면 본문도 그 칸만(사용자 2026-12-19 "선택한 sub섹션만 나와야")
-  if (sub != null) { const one = secs.flatMap(subTabsOf).find(x => x.id === tab); if (one) return [one]; }
+  // 나눠 보기에서 하위 칸 탭을 고르면 그 칸을 맨 앞으로 — 다른 칸은 그대로 뒤에(사용자 2026-12-19 "sub를 없애지 말고 순서만 처음으로")
+  const i = sub != null ? Number(sub) : -1;
+  if (i > 0) return secs.map(s => {
+    if (i >= s.rows.length) return s;
+    const ord = [i, ...s.rows.map((_, k) => k).filter(k => k !== i)];
+    return { ...s, rows: ord.map(k => s.rows[k]), rowLabels: s.rowLabels && ord.map(k => s.rowLabels![k]), leadByRow: s.leadByRow && ord.map(k => s.leadByRow![k]) };
+  });
   return secs;
 }
 export function useSectorTab(sections: DashboardSection[]): [string, (id: string) => void] {
