@@ -16,7 +16,8 @@ export function OptHl({ t }: { t: string }) {
 }
 
 const KEY = "opt_read_open";
-const readOpen = () => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } };
+// 기본은 열림(사용자 2026-12-18 "풀이 기본은 열어 놓자") — 직접 닫은 경우만 닫힌 채로 기억
+const readOpen = () => { try { return localStorage.getItem(KEY) !== "0"; } catch { return true; } };
 
 export function OptReadBox({ lines }: { lines: OptReadLine[] }) {
   const [open, setOpen] = useState(readOpen);
