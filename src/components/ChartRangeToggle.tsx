@@ -2,6 +2,7 @@
 import { setChartRange, useChartRange, CHART_RANGES, type ChartRange } from "../lib/chartRange";
 
 import { useAvgMarket, setAvgMarket } from "../lib/avgMarket";
+import { useSobuShow, toggleSobuShow, sobuShowAll, isSobuShowAll, type SobuShow } from "../lib/sobuShow";
 
 export function ChartRangeToggle({ small = false, className = "" }: { small?: boolean; className?: string }) {
   const range = useChartRange();
@@ -27,6 +28,22 @@ export function AvgMarketToggle({ className = "" }: { className?: string }) {
           {v === "KR" ? "국내" : "해외"}
         </button>
       ))}
+    </span>
+  );
+}
+
+/** 업종 화면 보기 — 해외·국내·ETF 각각 켜고 끄기 + 전체(사용자 2026-12-18). 셋 다 켜면 '전체'가 켜진 모양 */
+export function SobuShowToggle({ className = "" }: { className?: string }) {
+  const v = useSobuShow();
+  const all = isSobuShowAll(v);
+  const btn = (on: boolean) => `px-1.5 py-0 whitespace-nowrap ${on ? "bg-emerald-600 text-white" : "bg-white text-gray-400 hover:bg-gray-100"}`;
+  return (
+    <span className={`inline-flex rounded border border-gray-300 overflow-hidden align-middle font-bold text-[11px] ${className}`}
+          title="보고 싶은 것만 — 해외(노란 블럭 대장주)·국내(한국 종목)·ETF 를 각각 켜고 끈다. 전체 = 셋 다(해외·국내 순서는 시간 자동). 칸 평균은 그대로">
+      {([["ov", "해외"], ["kr", "국내"], ["etf", "ETF"]] as [keyof SobuShow, string][]).map(([k, l]) => (
+        <button key={k} type="button" onClick={() => toggleSobuShow(k)} className={btn(v[k] && !all)} aria-pressed={v[k]}>{v[k] ? "☑" : "☐"} {l}</button>
+      ))}
+      <button type="button" onClick={sobuShowAll} className={btn(all)}>전체</button>
     </span>
   );
 }
