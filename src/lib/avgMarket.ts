@@ -33,6 +33,8 @@ export function setAvgMarket(v: AvgMarket) {
   try { localStorage.setItem(KEY, JSON.stringify({ v, auto: autoAvgMarket(), day: new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10) })); } catch { /* 이번만 */ }
   ls.forEach(f => f());
 }
+/** 바뀔 때 알림(업종 보기가 '해외만·국내만'이면 기준을 그쪽으로 묶는 데 씀 — lib/sobuShow) */
+export function onAvgMarketChange(cb: () => void): () => void { ls.add(cb); return () => { ls.delete(cb); }; }
 export function useAvgMarket(): AvgMarket {
   return useSyncExternalStore(cb => { ls.add(cb); return () => { ls.delete(cb); }; }, () => cur, () => cur);
 }

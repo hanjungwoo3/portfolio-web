@@ -1,6 +1,7 @@
 // 업종 화면 보기 — 해외(노란 블럭 대장주)·국내(한국 종목)·ETF 를 각각 켜고 끈다(사용자 2026-12-18 "해외/국내/ETF 체크박스로 보고 싶은것만").
 //   전체 = 셋 다(해외·국내 순서는 지금처럼 시간 자동 · 해외|국내 기준 단추). 마지막 하나는 못 끈다. 카드만 숨기고 칸 평균은 그대로. PC·모바일 한 벌
 import { useSyncExternalStore } from "react";
+import { avgMarketNow, setAvgMarket, onAvgMarketChange, autoAvgMarket } from "./avgMarket";
 
 export type SobuShow = { ov: boolean; kr: boolean; etf: boolean };
 const KEY = "sobu_show";
@@ -10,7 +11,17 @@ let cur: SobuShow = (() => {
   return ALL;
 })();
 const ls = new Set<() => void>();
-function set(v: SobuShow) { cur = v; try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* 이번만 */ } ls.forEach(f => f()); }
+function set(v: SobuShow) {
+  const was = lockedMarket(cur);
+  cur = v; try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* 이번만 */ } ls.forEach(f => f());
+  if (was && !lockedMarket(v)) setAvgMarket(autoAvgMarket());   // 묶임이 풀리면(전체 등) 기준은 다시 시간 자동
+  syncMarket();
+}
+// 해외만 보면 기준도 해외, 해외를 끄면 기준은 국내(사용자 2026-12-18 "해외만 선택하면 기준도 해외로") — 08:00·20:00 자동 전환이나 기준 단추로 엇갈려도 다시 맞춘다.
+//   둘 다 보일 때(전체·해외+국내)만 지금처럼 시간 자동·기준 단추
+export function lockedMarket(v: SobuShow = cur): "US" | "KR" | null { return v.ov && !v.kr && !v.etf ? "US" : !v.ov ? "KR" : null; }
+function syncMarket() { const m = lockedMarket(); if (m && avgMarketNow() !== m) setAvgMarket(m); }
+if (typeof window !== "undefined") { onAvgMarketChange(syncMarket); syncMarket(); }
 export const sobuShowAll = () => set(ALL);
 export function toggleSobuShow(k: keyof SobuShow) {
   const v = { ...cur, [k]: !cur[k] };

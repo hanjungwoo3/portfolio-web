@@ -2,7 +2,7 @@
 import { setChartRange, useChartRange, CHART_RANGES, type ChartRange } from "../lib/chartRange";
 
 import { useAvgMarket, setAvgMarket } from "../lib/avgMarket";
-import { useSobuShow, toggleSobuShow, sobuShowAll, isSobuShowAll, type SobuShow } from "../lib/sobuShow";
+import { useSobuShow, toggleSobuShow, sobuShowAll, isSobuShowAll, lockedMarket, type SobuShow } from "../lib/sobuShow";
 
 export function ChartRangeToggle({ small = false, className = "" }: { small?: boolean; className?: string }) {
   const range = useChartRange();
@@ -19,12 +19,14 @@ export function ChartRangeToggle({ small = false, className = "" }: { small?: bo
 /** 평균 시장 — 한국(국내 종목) / 미국(미국 대장주). 기본은 시간 자동(평일 08~20시 한국)(사용자 2026-11-05) */
 export function AvgMarketToggle({ className = "" }: { className?: string }) {
   const m = useAvgMarket();
+  const lock = lockedMarket(useSobuShow());   // 업종 보기가 한쪽만이면 기준도 그쪽으로 묶여 다른 쪽은 못 누른다
   return (
     <span className={`inline-flex rounded border border-gray-300 overflow-hidden align-middle font-bold text-[11px] ${className}`}
           title="왼쪽 업종 탭 평균을 국내 종목으로 낼지 해외 대장주(미국·일본)로 낼지 — 기본은 시간 자동(평일 08:00~20:00 국내, 그 밖·주말 해외)">
       {(["US", "KR"] as const).map(v => (   // 해외 | 국내 순(표의 왼쪽 해외·오른쪽 국내와 맞춤, 사용자 2026-11-10)
-        <button key={v} onClick={() => setAvgMarket(v)}
-                className={`px-1.5 py-0 whitespace-nowrap ${m === v ? "bg-indigo-600 text-white" : "bg-white text-gray-500 hover:bg-gray-100"}`}>
+        <button key={v} onClick={() => setAvgMarket(v)} disabled={!!lock && lock !== v}
+                title={lock && lock !== v ? `보기에서 ${lock === "US" ? "해외만" : "국내·ETF만"} 골라 기준도 ${lock === "US" ? "해외" : "국내"}로 묶였습니다` : undefined}
+                className={`px-1.5 py-0 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed ${m === v ? "bg-indigo-600 text-white" : "bg-white text-gray-500 hover:bg-gray-100"}`}>
           {v === "KR" ? "국내" : "해외"}
         </button>
       ))}

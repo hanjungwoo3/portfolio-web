@@ -199,13 +199,16 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
   const udQ = useQuery({ queryKey: ["updown"], queryFn: fetchUpDown, refetchInterval: 120_000, staleTime: 60_000, retry: 1, enabled: !!sectionsOverride });
   // 미국 지수 카드도(사용자 2026-12-18 "나스닥 s&p500 도 상승 하락 숫자 넣자") — S&P 500 = 구성종목 500, 나스닥 = 종합지수 시가총액 상위 1000(서버 수집 한도)
   //   히트맵과 같은 숫자로(사용자 2026-12-18 "S&P500 상승/하락 숫자가 달라") — 히트맵은 확장·앱이면 등락률을 토스 실시간으로 덮어쓴다(스캐너는 느림). 여기도 같게
+  //   업종 탭 왼쪽 S&P 500·나스닥100 줄도 같은 숫자(사용자 2026-12-18 "여기도")
   const US_IDX_SRC = [["^GSPC", "us_sp500", 510], ["^NDX", "us_ndx", 400], ["^IXIC", "us_nasdaq", 1000]] as const;
-  const usIdxHeatQs = useQueries({ queries: US_IDX_SRC.map(([, src, n]) => ({
-    queryKey: ["side-heat", src], queryFn: () => fetchHeatmapPreferServer(src, n), enabled: !!sectionsOverride, staleTime: 60_000, refetchInterval: 120_000, retry: 1,
+  const avgMktEarly = useAvgMarket();
+  const usIdxOn = (i: number) => !!sectionsOverride || (i < 2 && page === "sobu" && avgMktEarly === "US");
+  const usIdxHeatQs = useQueries({ queries: US_IDX_SRC.map(([, src, n], i) => ({
+    queryKey: ["side-heat", src], queryFn: () => fetchHeatmapPreferServer(src, n), enabled: usIdxOn(i), staleTime: 60_000, refetchInterval: 120_000, retry: 1,
   })) });
   const usIdxToss = useQueries({ queries: US_IDX_SRC.map(([, src], i) => {
     const codes = (usIdxHeatQs[i].data?.items ?? []).map(x => x.code).filter(c => /^[A-Z][A-Z.]{0,6}$/.test(c));
-    return { queryKey: ["side-heat-toss", src, codes.length], queryFn: () => fetchTossUsPricesBySymbol(codes), enabled: !!sectionsOverride && hasDirectTransport() && codes.length > 0,
+    return { queryKey: ["side-heat-toss", src, codes.length], queryFn: () => fetchTossUsPricesBySymbol(codes), enabled: usIdxOn(i) && hasDirectTransport() && codes.length > 0,
              staleTime: 60_000, refetchInterval: 120_000, retry: false };
   }) });
   const breadthOf = (sym: string): { up: number; down: number } | undefined => {
@@ -224,15 +227,12 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
   //   등락은 업종 칸과 같은 규칙(장 밖이면 정규장 % 작게 + 프리·애프터 크게), 오른·내린 수는 구성종목(히트맵 판)
   const avgMkt = useAvgMarket();
   const drawerPins = useDrawerPins();   // 지수 서랍 📌(닫혀 있을 때 오른쪽에 보일 값)
-  const usHeatQs = useQueries({ queries: (["us_sp500", "us_ndx"] as const).map(src => ({
-    queryKey: ["side-heat", src], queryFn: () => fetchHeatmapPreferServer(src, src === "us_sp500" ? 510 : 400), enabled: page === "sobu" && avgMkt === "US", staleTime: 60_000, refetchInterval: 120_000, retry: 1,
-  })) });
   const idxExtras: TabExtra[] = avgMkt === "US"
     ? ([["SPY", "S&P 500", "us_sp500"], ["QQQ", "나스닥100", "us_ndx"]] as const).map(([sym, label, src], i) => {
-        const it = usHeatQs[i].data?.items ?? [];
+        const ub = breadthOf(i === 0 ? "^GSPC" : "^NDX");   // 히트맵과 같은 기준(확장·앱이면 토스 실시간)
         const q = usMap.get(sym), ux = usRegExtOf(sym, q);
         return { id: sym, label, pct: ux ? ux.reg : q ? (displayPctOf(sym, q) ?? q.pct) : null, aft: ux && Math.abs(ux.aft) >= 0.005 ? ux.aft : null,
-                 up: it.filter(x => x.changePct > 0).length, down: it.filter(x => x.changePct < 0).length,
+                 up: ub?.up ?? 0, down: ub?.down ?? 0,
                  onClick: () => requestHeatmap(src), hint: `${label}(${sym}) 구성종목 상승·하락 수 — 누르면 히트맵` };
       })
     : (["069500.KS", "229200.KS"] as const).map((sym, i) => {
