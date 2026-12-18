@@ -21,12 +21,12 @@ import { useDrawerPins, toggleDrawerPin } from "../lib/drawerPins";
 import { useMarketAlerts } from "../lib/marketAlerts";
 import { dashboardCardDim } from "../lib/dashboardCardDim";
 import { IndexWarnTag } from "./IndexWarnTag";
-import { fetchYahooBatch, fetchKrFuturesMinute, fetchKrFuturesNightSession, fetchKrRegularPrices, daySparkPlan, fetchYahooSparkDay, fetchDashboardChart, fetchYasunNightFutures, fetchTossUsStockCandles, fetchKrBondYieldSeries, fetchTossIntraday, fetchSinaMetalDay, SINA_DAY_SYMBOLS, fetchCnbcDay, CNBC_DAY_SYMBOLS, fetchKrIndexDay, KR_INDEX_DAY_SYMBOLS, fetchHeatmapPreferServer, type DaySpark } from "../lib/api";
+import { fetchYahooBatch, fetchKrFuturesMinute, fetchKrFuturesNightSession, fetchKrRegularPrices, daySparkPlan, fetchYahooSparkDay, fetchDashboardChart, fetchYasunNightFutures, fetchTossUsStockCandles, fetchKrBondYieldSeries, fetchTossIntraday, fetchSinaMetalDay, SINA_DAY_SYMBOLS, fetchCnbcDay, CNBC_DAY_SYMBOLS, fetchKrIndexDay, KR_INDEX_DAY_SYMBOLS, fetchHeatmapPreferServer, fetchTossUsPricesBySymbol, type DaySpark } from "../lib/api";
 import type { UsIndex, MarketIndexKey } from "../lib/api";
-import { isSymbolSleeping, isMarketOpen, marketOfSymbol, isUsExtendedTradingOpen, krFuturesName, krFuturesDesc, isKrNightSession, isKrHoldingClosed, isUsRateSymbol, displayPctOf, isKrAfterRegularClose, isKrAfterWindow, nowKstDateStr, krSessionPhase } from "../lib/format";
-import { getDimSleepingEnabled, checkPersonalProxyYasunSupport } from "../lib/proxyConfig";
+import { isSymbolSleeping, isMarketOpen, marketOfSymbol, isUsExtendedTradingOpen, krFuturesName, krFuturesDesc, isKrNightSession, isKrHoldingClosed, isUsRateSymbol, displayPctOf, isKrAfterRegularClose, isKrAfterWindow, nowKstDateStr, krSessionPhase, dayChangePct } from "../lib/format";
+import { getDimSleepingEnabled, checkPersonalProxyYasunSupport, hasDirectTransport } from "../lib/proxyConfig";
 import { useChartRange, pickCardChart, historyRange } from "../lib/chartRange";
-import { ChartRangeToggle, AvgMarketToggle } from "./ChartRangeToggle";
+import { ChartRangeToggle, AvgMarketToggle, SobuShowToggle } from "./ChartRangeToggle";
 import { PctViewToggle, PeriodToggle } from "./SectorSummaryBoard";
 import { usePeriod, usePeriodVer, periodPctOf } from "../lib/periodPct";
 import { WatchTableToggle } from "./WatchTable";
@@ -198,13 +198,22 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
   // 지수 서랍 카드의 오른·내린 수 — 코스피·코스닥 = 시장 전체(네이버), KODEX 200·코스닥150 = 구성종목(위 히트맵 판)(사용자 2026-11-13)
   const udQ = useQuery({ queryKey: ["updown"], queryFn: fetchUpDown, refetchInterval: 120_000, staleTime: 60_000, retry: 1, enabled: !!sectionsOverride });
   // 미국 지수 카드도(사용자 2026-12-18 "나스닥 s&p500 도 상승 하락 숫자 넣자") — S&P 500 = 구성종목 500, 나스닥 = 종합지수 시가총액 상위 1000(서버 수집 한도)
-  const usIdxHeatQs = useQueries({ queries: (["us_sp500", "us_nasdaq"] as const).map(src => ({
-    queryKey: ["side-heat", src], queryFn: () => fetchHeatmapPreferServer(src, src === "us_sp500" ? 510 : 1000), enabled: !!sectionsOverride, staleTime: 60_000, refetchInterval: 120_000, retry: 1,
+  //   히트맵과 같은 숫자로(사용자 2026-12-18 "S&P500 상승/하락 숫자가 달라") — 히트맵은 확장·앱이면 등락률을 토스 실시간으로 덮어쓴다(스캐너는 느림). 여기도 같게
+  const US_IDX_SRC = [["^GSPC", "us_sp500", 510], ["^NDX", "us_ndx", 400], ["^IXIC", "us_nasdaq", 1000]] as const;
+  const usIdxHeatQs = useQueries({ queries: US_IDX_SRC.map(([, src, n]) => ({
+    queryKey: ["side-heat", src], queryFn: () => fetchHeatmapPreferServer(src, n), enabled: !!sectionsOverride, staleTime: 60_000, refetchInterval: 120_000, retry: 1,
   })) });
+  const usIdxToss = useQueries({ queries: US_IDX_SRC.map(([, src], i) => {
+    const codes = (usIdxHeatQs[i].data?.items ?? []).map(x => x.code).filter(c => /^[A-Z][A-Z.]{0,6}$/.test(c));
+    return { queryKey: ["side-heat-toss", src, codes.length], queryFn: () => fetchTossUsPricesBySymbol(codes), enabled: !!sectionsOverride && hasDirectTransport() && codes.length > 0,
+             staleTime: 60_000, refetchInterval: 120_000, retry: false };
+  }) });
   const breadthOf = (sym: string): { up: number; down: number } | undefined => {
-    if (sym === "^GSPC" || sym === "^IXIC") {
-      const it = usIdxHeatQs[sym === "^GSPC" ? 0 : 1].data?.items ?? [];
-      return it.length ? { up: it.filter(x => x.changePct > 0).length, down: it.filter(x => x.changePct < 0).length } : undefined;
+    const ui = US_IDX_SRC.findIndex(x => x[0] === sym);
+    if (ui >= 0) {
+      const tp = new Map((usIdxToss[ui].data ?? []).map(p => [p.ticker, p]));
+      const pcts = (usIdxHeatQs[ui].data?.items ?? []).map(x => { const p = tp.get(x.code); return p && p.price > 0 ? (dayChangePct(p) ?? x.changePct) : x.changePct; });
+      return pcts.length ? { up: pcts.filter(v => v > 0).length, down: pcts.filter(v => v < 0).length } : undefined;
     }
     if (sym === "^KS11" || sym === "^KQ11") { const u = sym === "^KS11" ? udQ.data?.kospi : udQ.data?.kosdaq; return u ? { up: u.rise, down: u.fall } : undefined; }
     const i = sym === "069500.KS" ? 0 : sym === "229200.KS" ? 1 : -1;
@@ -952,7 +961,7 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
                 {/* 업종 탭 안에서도 그래프 기간·해외/국내 단추를 설명 줄 앞에(사용자 2026-11-12 "로봇 안으로 들어가도 국내/해외 옮겨야지, 24시간 박스도 옆으로") */}
                 {(section.note || (page === "sobu" && section.render === "sobuGrid")) && (
                   <div className="text-[11px] text-gray-500 leading-snug flex items-center gap-2 flex-wrap">
-                    {page === "sobu" && section.render === "sobuGrid" && <span className="hidden lg:inline-flex gap-1 shrink-0"><AvgMarketToggle /><PeriodToggle /><PctViewToggle /><WatchTableToggle on={watchTable} onChange={setWatchTable} small /></span>}
+                    {page === "sobu" && section.render === "sobuGrid" && <span className="hidden lg:inline-flex gap-1 shrink-0"><SobuShowToggle /><span className="self-center text-[10.5px] text-gray-400 ml-1">기준</span><AvgMarketToggle /><PeriodToggle /><PctViewToggle /><WatchTableToggle on={watchTable} onChange={setWatchTable} small /></span>}
                     {section.note && <span>{section.note}</span>}
                     <ExtLinks links={section.extLinks} />
                   </div>
@@ -1042,13 +1051,13 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
               {(() => {
                 // 미국 지수 카드(S&P 500·나스닥)도 오른·내린 수 책갈피(사용자 2026-12-18) — 코스피 카드와 같은 꼴
                 const cards = group.map(symbol => {
-                  const ub = sectionsOverride && (symbol === "^GSPC" || symbol === "^IXIC") ? breadthOf(symbol) : undefined;
+                  const ub = sectionsOverride && (symbol === "^GSPC" || symbol === "^IXIC" || symbol === "^NDX") ? breadthOf(symbol) : undefined;
                   if (!ub || ub.up + ub.down === 0) return renderIdxCard(section, symbol);
                   return (
                     <div key={symbol} className="relative min-w-0">
                       {renderIdxCard(section, symbol)}
                       <span className="absolute right-1.5 -top-2 z-20 px-1 rounded border border-gray-200 bg-white text-[10.5px] font-bold tabular-nums leading-[15px] pointer-events-none"
-                            title={symbol === "^GSPC" ? "S&P 500 구성종목" : "나스닥 시가총액 상위 1000종목"}>
+                            title={`${symbol === "^GSPC" ? "S&P 500 구성종목" : symbol === "^NDX" ? "나스닥100 구성종목" : "나스닥 시가총액 상위 1000종목"}${hasDirectTransport() ? " · 등락은 토스 실시간(히트맵과 같은 기준)" : " · TradingView 기준"}`}>
                         <span className="text-rose-600">▲{ub.up}</span> <span className="text-blue-600">▼{ub.down}</span>
                       </span>
                     </div>

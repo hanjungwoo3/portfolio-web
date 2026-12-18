@@ -92,6 +92,7 @@ export const US_PAIRS: Pair[] = [
   { symbol: "^RUA",     name: "러셀3000",    desc: "Russell 3000 — 미국 시총 ~98% 커버(대형+중소형 전체)", tier: "T0", sector: "dashboard", direction: "direct" },
   { symbol: "^NYA",     name: "NYSE종합",    desc: "NYSE Composite — NYSE 상장 전체 종목 시가총액 가중", tier: "T0", sector: "dashboard", direction: "direct" },
   { symbol: "^IXIC",    name: "나스닥",      desc: "미국 기술주 전체", tier: "T0", sector: "dashboard", direction: "direct" },
+  { symbol: "^NDX",     name: "나스닥100",   desc: "나스닥 대형 비금융 100종목 — 빅테크 중심", tier: "T0", sector: "dashboard", direction: "direct" },   // 사용자 2026-12-18 "나스닥100 도 지수창에"
   { symbol: "NQ=F",     name: "나스닥(선물)",  desc: "미장 외 흐름 — 다음 한국장 영향 (24h)", tier: "T0", sector: "dashboard", direction: "direct" },
   { symbol: "^GSPC",    name: "S&P 500",     desc: "미국 대형주 — 글로벌 리스크 온/오프", tier: "T0", sector: "dashboard", direction: "direct" },
   { symbol: "RSP",      name: "S&P 500 동일가중", desc: "RSP — 500종목 같은 비중. S&P 보다 약하면 빅테크만 오르는 장(시장 폭 좁음)", tier: "T0", sector: "dashboard", direction: "direct" },
