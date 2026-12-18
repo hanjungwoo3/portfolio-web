@@ -56,6 +56,8 @@ import { useTickFlow, strength, netAmt, bigThreshold, wonStep, type TickFlow } f
 import { Sparkline } from "./Sparkline";
 import { KrDaySparkline } from "./KrDaySparkline";
 import { BuySellBars, joEok } from "./BuySellBars";
+import { OptHl } from "./OptReadBox";
+import { optRead } from "../lib/optRead";
 
 const STOCKS = [{ code: "005930", name: "삼성전자" }, { code: "000660", name: "SK하이닉스" }] as const;
 // 시장 대표 ETF 카드(반도체 탭 첫 줄, 사용자 요청 2026-10-23) — 현물 지수 옆에서 ETF 수급·괴리를 같이 본다
@@ -1891,18 +1893,6 @@ function foreignOptRead(f?: KisOptInvestor, opt?: { callOiChg: number; putOiChg:
 type KisOptSideLike = { qty: number; amtEok: number };
 // 행사가별 미결제 증감 — 왼쪽 풋(파랑)·오른쪽 콜(빨강), 진한 막대 = 새 계약(+) · 옅은 막대 = 청산(−)
 //   누가 샀는지는 모른다(외국인 행사가별은 무료 출처 없음). 현재가 근처 13개만, 현재가 자리에 가로선(사용자 2026-12-07 "1")
-/** 분석 문장 강조(사용자 2026-12-10 "색상으로 강조") — 머리(— 앞) 굵게 · +수 빨강 · −수 파랑 · → 뒤 결론 굵게 · 벽 행사가 밑줄 */
-function OptHl({ t }: { t: string }) {
-  const dash = t.indexOf(" — ");
-  const head = dash > 0 && dash < 24 ? t.slice(0, dash) : "";
-  const body = head ? t.slice(dash) : t;
-  const arrow = body.indexOf("→");
-  const parts = arrow >= 0 ? [body.slice(0, arrow), body.slice(arrow)] : [body];
-  const nums = (x: string, k: string) => x.split(/([+\-−][\d,]+(?:\.\d+)?)/).map((seg, i) => (
-    /^[+\-−][\d,]/.test(seg) ? <b key={`${k}${i}`} className={seg[0] === "+" ? "text-rose-600" : "text-blue-600"}>{seg}</b> : seg
-  ));
-  return <>{head && <b className="text-gray-900">{head}</b>}{nums(parts[0], "a")}{parts[1] && <b className="text-amber-700">{nums(parts[1], "b")}</b>}</>;
-}
 /** 옵션 분석 문장 — 행사가 그래프 바로 아래(사용자 2026-12-10). 숫자 규칙, AI 아님 */
 function optAnalysis(opt: { callVol: number; putVol: number; callOiChg: number; putOiChg: number; range?: [number, number]; strikes?: StrikeRow[] }, px?: number, frgn?: KisOptInvestor): { head: { t: string; c: string } | null; lines: { t: string; c?: string }[] } {
   // 그래프를 다시 읽어 주는 게 아니라 결론부터(사용자 2026-12-10 "분석한 결과를 보여줘") — 숫자는 괄호 근거로만
@@ -2101,9 +2091,14 @@ export function OptionBox({ opt, vk, dim: dimIn, frgn, px, tape, gross }: { opt?
       )}
       {opt?.strikes?.length ? <StrikeBars rows={opt.strikes} px={px} lv={lv} preOpen={"preOpen" in opt && !!opt.preOpen} /> : null}
       {opt && <div className="mt-1 border-t border-gray-100 pt-1 text-[10.5px] leading-snug text-gray-700 space-y-0.5">
-        {(() => { const a = optAnalysis(opt, px, frgn); return <>
+        {(() => { const a = optAnalysis(opt, px, frgn);
+          // 공용 풀이(쌓인 것 vs 오늘·덩어리 나이·붐빈 곳·만기, 사용자 2026-12-18 "다 같이 진행") — 끝의 ※ 줄 앞에 끼운다
+          const ex = optRead({ rows: nearStrikes(opt.strikes ?? [], px).map(r => ({ k: r.k, cOi: r.callOi, pOi: r.putOi, cChg: r.callChg, pChg: r.putChg, cVol: r.callVol, pVol: r.putVol })),
+            px, callWall: lv?.callWall, putWall: lv?.putWall, maxPain: lv?.maxPain, expiry: /^\d{8}$/.test(opt.month) ? `${opt.month.slice(0, 4)}-${opt.month.slice(4, 6)}-${opt.month.slice(6)}` : undefined });
+          const all = [...a.lines.slice(0, -1), ...ex, ...a.lines.slice(-1)];
+          return <>
           <div className="font-bold text-gray-800">분석 {a.head && <span className={`text-[12px] ${a.head.c}`}>— {a.head.t}</span>}</div>
-          {a.lines.map((x, i) => <div key={i} className={x.c}>· <OptHl t={x.t} /></div>)}
+          {all.map((x, i) => <div key={i} className={x.c}>· <OptHl t={x.t} /></div>)}
         </>; })()}
       </div>}
       {opt && <div className="mt-auto text-[10px] text-gray-400 truncate">행사가 {opt.range[0]}~{opt.range[1]} 합계{"src" in opt ? "(근월물 전체 · 한국투자)" : "(현재가 근처)"}</div>}

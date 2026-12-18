@@ -3,6 +3,8 @@
 //   공매도 거래 비중(FINRA, 하루 늦게)·한국 개인 보유(세이브로)를 본다.
 //   체결: 토스 ticks 5초(화면을 켠 동안만 쌓인다, lib/usTickFlow) · 공매도: 크롤러 us-short-volume.json(매일 06:00 KST) · 서학개미: seohak.json
 import { OptLevelLine, optTone } from "./OptLevelLine";
+import { OptReadBox } from "./OptReadBox";
+import { optRead } from "../lib/optRead";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueries } from "@tanstack/react-query";
 import { fetchTossUs5mHours, fetchYahooBatch } from "../lib/api";
@@ -370,7 +372,7 @@ function OptionLadder({ toss, price }: { toss: string; price?: number }) {
         ) : <span className="text-gray-400">…</span>}
         {sm?.maxPain != null && <span className="ml-auto text-gray-500" title="만기일에 옵션을 산 쪽 손실이 가장 커지는 가격 — 만기가 가까우면 주가가 이쪽으로 끌리는 경향이 있다고 본다">맥스페인 <b className="text-gray-900">${sm.maxPain}</b></span>}
       </div>
-      {sm ? <><OptionVerdict sm={sm} /><OptionBars strikes={sm.strikes} price={price} maxPain={sm.maxPain} pcr={sm.pcr} putWall={sm.putWall} callWall={sm.callWall} /></>
+      {sm ? <><OptionVerdict sm={sm} /><OptionBars strikes={sm.strikes} price={price} maxPain={sm.maxPain} pcr={sm.pcr} putWall={sm.putWall} callWall={sm.callWall} expiry={date} /></>
           : <div className="text-[10.5px] text-gray-400">불러오는 중…</div>}
     </div>
   );
@@ -399,7 +401,7 @@ function OptionVerdict({ sm }: { sm: ReturnType<typeof summarizeOptions> }) {
 
 // 행사가별 — 국내 옵션 칸과 같은 꼴(사용자 2026-12-17 "국내 처럼 못해 ?"): 현재가 근처 13개, 왼쪽 풋·오른쪽 콜, 진한 막대 = 미결제(쌓인 계약), 회색 = 오늘 거래량(따로 눈금)
 //   국내의 '어제 대비 미결제 증감'은 토스 미국 옵션 응답에 없어 미결제 자체로 그린다. 거래량 = 26계약 묶음 1콜, 5분마다
-function OptionBars({ strikes, price, maxPain, pcr, putWall, callWall }: { strikes: OptionStrike[]; price?: number; maxPain: number | null; pcr?: number | null; putWall?: number | null; callWall?: number | null }) {
+function OptionBars({ strikes, price, maxPain, pcr, putWall, callWall, expiry }: { strikes: OptionStrike[]; price?: number; maxPain: number | null; pcr?: number | null; putWall?: number | null; callWall?: number | null; expiry?: string }) {
   const rows = nearStrikesDesc(strikes, price ?? maxPain ?? undefined);
   const codes = rows.flatMap(r => [r.cg, r.pg]).filter((x): x is string => !!x);
   const [help, setHelp] = useState(false);
@@ -428,6 +430,9 @@ function OptionBars({ strikes, price, maxPain, pcr, putWall, callWall }: { strik
     <div className="mt-1 text-[10px] tabular-nums">
       {vpcr != null && <div className="mb-0.5 text-[11px]"><span className="text-gray-500">풋/콜 거래량(오늘·이 13개)</span> <b className={vpcr >= 1 ? "text-blue-600" : "text-rose-600"}>{vpcr.toFixed(2)}</b>
         <span className="text-gray-400"> · 풋 {tot.pv.toLocaleString()} · 콜 {tot.cv.toLocaleString()}계약</span></div>}
+      {/* 풀이(사용자 2026-12-18 "다 같이 진행") — 토스엔 어제 대비 증감이 없어 '덩어리 나이'는 빠지고, 붐빈 곳은 거래량으로 */}
+      <OptReadBox lines={optRead({ rows: rows.map(r => ({ k: r.k, cOi: r.c, pOi: r.p, cVol: vol(r.cg), pVol: vol(r.pg) })), px: price, callWall, putWall, maxPain, expiry,
+        size: { mult: 100, unit: "$" }, fmtK: k => `$${k % 1 ? k.toFixed(1) : k}` })} />
       <div className="grid grid-cols-[3.6em_1fr_3.6em_1fr_3.6em] text-gray-400 mb-0.5">
         <span className="col-span-2 text-gray-600 font-bold">◀ 풋 미결제 <span className="text-blue-600">({tot.p.toLocaleString()})</span></span>
         <span className="text-center">행사가</span>

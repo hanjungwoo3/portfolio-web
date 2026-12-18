@@ -5,6 +5,8 @@ import { useStockOptionList, liveMonths, krOptExpiry, nearRows, fetchKrStockOptC
 import { StrikeBars, krOptLevels } from "./SemiDashTab";
 import { openExtensionOptions } from "../lib/extensionProxy";
 import { subscribeKisOptTicks, type KisOptTick } from "../lib/kisWs";
+import { optRead } from "../lib/optRead";
+import { OptReadBox } from "./OptReadBox";
 
 // 한 번 받은 표는 이 기기에 저장(사용자 2026-12-17 "한번 불러온건 저장 안해 ?") — 창을 열면 저장본을 바로 보이고,
 //   10분 넘게 지났으면 뒤에서 새로 받는다. 종목·만기마다 하나(지난 만기는 목록에서 빠져 다시 안 읽힌다)
@@ -120,6 +122,9 @@ export function KrStockOptions({ code, price, compact }: { code: string; price?:
         <>
           {err && <div className="mt-1 text-[10.5px] text-rose-600 break-all">새로 받기 실패 — 저장본을 보여 줍니다 · {err}</div>}
           {res.failed > 0 && <div className="mt-1 text-[10.5px] text-amber-700" title={res.errors.join("\n")}>{res.failed}개 계약은 못 받았습니다 — 빈 칸으로 둡니다</div>}
+          {/* 풀이(사용자 2026-12-18 "옵션 해석에 이런 내용을 추가") — 접어 두고 누르면 */}
+          <OptReadBox lines={optRead({ rows: shown!.strikes.map(r => ({ k: r.k, cOi: r.callOi, pOi: r.putOi, cChg: r.callChg, pChg: r.putChg, cVol: r.callVol, pVol: r.putVol })),
+            px: price, callWall: lv?.callWall, putWall: lv?.putWall, maxPain: lv?.maxPain, expiry: mo ? krOptExpiry(mo) : undefined, size: { mult: item.mult, unit: "원", thin: true } })} />
           <div className="max-w-3xl"><StrikeBars rows={shown!.strikes} px={price} lv={lv} big /></div>
         </>
       )}
