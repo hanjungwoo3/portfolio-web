@@ -58,6 +58,16 @@ export function useSectorTab(sections: DashboardSection[]): [string, (id: string
   const set = (v: string) => {
     setId(v); try { localStorage.setItem(KEY, v); } catch { /* 저장 실패 — 이번만 */ }
   };
+  // 본문 칸 이름을 누르면 왼쪽에서 같은 업종의 그 하위 칸 탭을 고른다(나눠 보기일 때만 — 하위 칸 탭이 있을 때)
+  useEffect(() => {
+    const on = (e: Event) => {
+      const lb = (e as CustomEvent<string>).detail, parent = cur.split("#")[0];
+      const hit = sections.find(s => s.id.startsWith(`${parent}#`) && s.rowLabels?.[0] === lb);
+      if (hit) set(hit.id);
+    };
+    window.addEventListener("sobu-pick-sub", on);
+    return () => window.removeEventListener("sobu-pick-sub", on);
+  });
   return [cur, set];
 }
 

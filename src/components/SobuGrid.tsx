@@ -68,12 +68,12 @@ export function SobuGrid({ rows, labels, leadByRow, quote: quoteIn, dimOf, etfs,
   const show = useSobuShow();   // 해외·국내·ETF 보기(사용자 2026-12-18) — 카드만 숨김, 칸 평균은 그대로
   const mkt = useAvgMarket();   // 해외/국내 단추 — 국내면 국내 종목이 위, 해외면 해외 대장주가 위(사용자 2026-12-01)
   // 다섯 단계 → 네 칸: 소재·부품을 한 칸으로
-  const boxes: { label: string; lead: string[]; kr: string[]; etf: string[] }[] = [];
+  const boxes: { label: string; lead: string[]; kr: string[]; etf: string[]; first: string }[] = [];
   rows.forEach((r, i) => {
     const n = leadByRow[i] ?? 1;
     const lead = r.slice(0, n), kr = r.slice(n);
     if (i >= 4 && boxes[3]) { boxes[3].label = `${boxes[3].label}·${labels[i]}`; boxes[3].lead.push(...lead); boxes[3].kr.push(...kr); }
-    else boxes.push({ label: labels[i], lead: [...lead], kr: [...kr], etf: [] });
+    else boxes.push({ label: labels[i], lead: [...lead], kr: [...kr], etf: [], first: labels[i] });
   });
   // ETF 도 칸마다(사용자 2026-12-17 "ETF도 sub섹션별로", "모든 업종에") — 칸 이름은 lib/sectorEtfRows 한 벌. 칸을 못 찾은 ETF 만 아래 블럭에
   const etfRest: string[] = [];
@@ -233,7 +233,9 @@ export function SobuGrid({ rows, labels, leadByRow, quote: quoteIn, dimOf, etfs,
             <div className="flex items-center gap-2 mb-1.5">
               {/* 칸 이름 + 그 아래 📈 비교(사용자 2026-11-17 "비교 버튼을 종목명 아래로") */}
               <div className="shrink-0 flex flex-col items-start gap-0.5">
-                <span className="font-bold text-gray-800">{b.label}</span>
+                {/* 칸 이름을 누르면 왼쪽 탭도 그 하위 칸으로(나눠 보기, 사용자 2026-12-19) — lib 이벤트로 useSectorTab 이 받는다 */}
+                <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("sobu-pick-sub", { detail: b.first }))}
+                        title="이 칸을 왼쪽 탭에서 고르기(나눠 보기)" className="font-bold text-gray-800 text-left hover:text-indigo-700 hover:underline">{b.label}</button>
                 {/* 이 칸 종목들 등락률을 한 그래프로(사용자 2026-11-10 "소부장의 기판에 있는 종목들 일괄 비교") */}
                 <button type="button" title={`${b.label} 종목들의 등락률을 한 그래프로 비교 — 일봉·주봉·월봉, 검색으로 더 추가`}
                         onClick={() => openCompare(`${b.label} 등락률 비교`, [...b.lead, ...b.kr].map(s => ({ ticker: compareTicker(s), name: NAME.get(s) ?? s })))}
