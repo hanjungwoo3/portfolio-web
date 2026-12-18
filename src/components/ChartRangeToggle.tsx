@@ -2,7 +2,7 @@
 import { setChartRange, useChartRange, CHART_RANGES, type ChartRange } from "../lib/chartRange";
 
 import { useAvgMarket, setAvgMarket } from "../lib/avgMarket";
-import { useSobuShow, toggleSobuShow, sobuShowAll, isSobuShowAll, lockedMarket, type SobuShow } from "../lib/sobuShow";
+import { useSobuShow, toggleSobuShow, sobuShowAll, isSobuShowAll, lockedMarket, useSobuSplit, setSobuSplit, type SobuShow } from "../lib/sobuShow";
 
 export function ChartRangeToggle({ small = false, className = "" }: { small?: boolean; className?: string }) {
   const range = useChartRange();
@@ -46,6 +46,20 @@ export function SobuShowToggle({ className = "" }: { className?: string }) {
         <button key={k} type="button" onClick={() => toggleSobuShow(k)} className={btn(v[k] && !all)} aria-pressed={v[k]}>{v[k] ? "☑" : "☐"} {l}</button>
       ))}
       <button type="button" onClick={sobuShowAll} className={btn(all)}>전체</button>
+    </span>
+  );
+}
+
+/** 업종 하위 칸 — 나눠 보기(왼쪽 탭도 하위 칸마다) / 묶어 보기(본문을 한 판으로)(사용자 2026-12-18) */
+export function SobuSplitToggle({ className = "" }: { className?: string }) {
+  const v = useSobuSplit();
+  return (
+    <span className={`inline-flex rounded border border-gray-300 overflow-hidden align-middle font-bold text-[11px] ${className}`}
+          title="나눠 보기 = 왼쪽 탭을 하위 칸(광부품·모듈 등)마다 따로 정렬, 본문은 칸별 / 묶어 보기 = 왼쪽은 업종, 본문은 하위 칸을 합친 한 판">
+      {([["sub", "나눠 보기"], ["merge", "묶어 보기"]] as const).map(([k, l]) => (
+        <button key={k} type="button" onClick={() => setSobuSplit(k)}
+                className={`px-1.5 py-0 whitespace-nowrap ${v === k ? "bg-teal-600 text-white" : "bg-white text-gray-500 hover:bg-gray-100"}`}>{l}</button>
+      ))}
     </span>
   );
 }

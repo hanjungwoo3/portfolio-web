@@ -26,7 +26,7 @@ import type { UsIndex, MarketIndexKey } from "../lib/api";
 import { isSymbolSleeping, isMarketOpen, marketOfSymbol, isUsExtendedTradingOpen, krFuturesName, krFuturesDesc, isKrNightSession, isKrHoldingClosed, isUsRateSymbol, displayPctOf, isKrAfterRegularClose, isKrAfterWindow, nowKstDateStr, krSessionPhase, dayChangePct } from "../lib/format";
 import { getDimSleepingEnabled, checkPersonalProxyYasunSupport, hasDirectTransport } from "../lib/proxyConfig";
 import { useChartRange, pickCardChart, historyRange } from "../lib/chartRange";
-import { ChartRangeToggle, AvgMarketToggle, SobuShowToggle } from "./ChartRangeToggle";
+import { ChartRangeToggle, AvgMarketToggle, SobuShowToggle, SobuSplitToggle } from "./ChartRangeToggle";
 import { PctViewToggle, PeriodToggle } from "./SectorSummaryBoard";
 import { usePeriod, usePeriodVer, periodPctOf } from "../lib/periodPct";
 import { WatchTableToggle } from "./WatchTable";
@@ -924,7 +924,7 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
           <div key="sector-summary" id="usidx-sector-summary" style={{ scrollMarginTop: idxScrollMargin }}
                className="relative rounded-xl border border-gray-300 bg-white pg-box p-2.5 pt-4 mt-1.5">
             <span className="pg-title absolute -top-3 left-3 z-10 px-2 py-0.5 rounded-md border border-gray-300 bg-gray-50 text-sm font-bold text-gray-700 whitespace-nowrap">📋 업종 한눈에 — 해외 ➜ 국내</span>
-            <SectorSummaryBoard toggle={<AvgMarketToggle />} sections={SECTOR_TABS.filter(x => x.id !== "overview")} pctOf={pctOfSym} rawPctOf={sym => displayPctOf(sym, usMap.get(sym))} priceOf={sym => usMap.get(sym)?.price ?? null} regExtOf={regExtOf}
+            <SectorSummaryBoard toggle={<AvgMarketToggle />} sections={sectorTabsOf(PAGE_SECTIONS, false).filter(x => x.id !== "overview")} pctOf={pctOfSym} rawPctOf={sym => displayPctOf(sym, usMap.get(sym))} priceOf={sym => usMap.get(sym)?.price ?? null} regExtOf={regExtOf}
                                 nameOf={sym => tier0.find(x => x.symbol === sym)?.name ?? sym} onOpen={id => { setSectorTab(id); window.scrollTo({ top: 0 }); }}  renderDetail={(sec: DashboardSection) => <SobuGrid headersOnly rows={sec.rows} labels={sec.rowLabels ?? []} leadByRow={sec.leadByRow ?? []} quote={sobuQuote} dimOf={dimOf} />} />
           </div>
         ) : (
@@ -961,7 +961,7 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
                 {/* 업종 탭 안에서도 그래프 기간·해외/국내 단추를 설명 줄 앞에(사용자 2026-11-12 "로봇 안으로 들어가도 국내/해외 옮겨야지, 24시간 박스도 옆으로") */}
                 {(section.note || (page === "sobu" && section.render === "sobuGrid")) && (
                   <div className="text-[11px] text-gray-500 leading-snug flex items-center gap-2 flex-wrap">
-                    {page === "sobu" && section.render === "sobuGrid" && <span className="hidden lg:inline-flex gap-1 shrink-0"><SobuShowToggle /><span className="self-center text-[10.5px] text-gray-400 ml-1">기준</span><AvgMarketToggle /><PeriodToggle /><PctViewToggle /><WatchTableToggle on={watchTable} onChange={setWatchTable} small /></span>}
+                    {page === "sobu" && section.render === "sobuGrid" && <span className="hidden lg:inline-flex gap-1 shrink-0"><SobuSplitToggle /><SobuShowToggle /><span className="self-center text-[10.5px] text-gray-400 ml-1">기준</span><AvgMarketToggle /><PeriodToggle /><PctViewToggle /><WatchTableToggle on={watchTable} onChange={setWatchTable} small /></span>}
                     {section.note && <span>{section.note}</span>}
                     <ExtLinks links={section.extLinks} />
                   </div>

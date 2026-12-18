@@ -32,3 +32,15 @@ export const isSobuShowAll = (v: SobuShow) => v.ov && v.kr && v.etf;
 export function useSobuShow(): SobuShow {
   return useSyncExternalStore(cb => { ls.add(cb); return () => { ls.delete(cb); }; }, () => cur, () => cur);
 }
+
+// 업종 하위 칸(sub섹션) 보기 — "sub" = 왼쪽 탭을 하위 칸마다 따로(정렬도 하위 칸끼리), 본문은 지금처럼 업종 전체(고른 칸으로 스크롤)
+//   "merge" = 왼쪽은 업종 그대로, 본문은 하위 칸을 하나로 합쳐 한 판(사용자 2026-12-18 "sub섹션을 하나로 묶거나 sub섹션별로")
+export type SobuSplit = "sub" | "merge";
+const SPLIT_KEY = "sobu_split";
+let split: SobuSplit = (() => { try { return localStorage.getItem(SPLIT_KEY) === "merge" ? "merge" : "sub"; } catch { return "sub"; } })();
+const sls = new Set<() => void>();
+export const sobuSplitNow = () => split;
+export function setSobuSplit(v: SobuSplit) { split = v; try { localStorage.setItem(SPLIT_KEY, v); } catch { /* 이번만 */ } sls.forEach(f => f()); }
+export function useSobuSplit(): SobuSplit {
+  return useSyncExternalStore(cb => { sls.add(cb); return () => { sls.delete(cb); }; }, () => split, () => split);
+}

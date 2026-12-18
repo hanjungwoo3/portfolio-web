@@ -4,23 +4,55 @@ import { useEffect, useRef, useState } from "react";
 import { SECTOR_OVERVIEW_IDS, type DashboardSection } from "../lib/dashboardGroups";
 import { avgMarketNow, isOverseasTicker, useAvgMarket, usePctView, pctViewNow, pickPct, comboPct, type PctView } from "../lib/avgMarket";
 import { usePeriod, usePeriodVer, ensurePeriodBases, periodPctOf, periodWaiting } from "../lib/periodPct";
+import { sobuSplitNow, useSobuSplit } from "../lib/sobuShow";
+import { SECTOR_ETF_ROW } from "../lib/sectorEtfRows";
 
 const KEY = "portfolio_sector_page_tab";
 const OVERVIEW = "overview";
-/** 탭 목록 — 맨 앞 '한눈에'(옛 순환매 페이지, 평균은 순환매 줄 종목) + 업종(sobuGrid) */
-export function sectorTabsOf(page: DashboardSection[]): DashboardSection[] {
+/** 하위 칸 하나를 탭으로 — id = 업종id#줄번호, 평균·정렬은 그 칸 종목만(사용자 2026-12-18 "sub섹션별로 보기하면 left에 sub섹션별로 각각") */
+function subTabsOf(s: DashboardSection): DashboardSection[] {
+  const labels = s.rowLabels ?? [];
+  if (s.rows.length < 2) return [s];
+  return s.rows.map((r, i) => {
+    const lb = labels[i] ?? `${i + 1}`;
+    return { ...s, id: `${s.id}#${i}`, short: lb, label: `${s.short ?? s.label} · ${lb}`, rows: [r], rowLabels: [lb], leadByRow: [s.leadByRow?.[i] ?? 1],
+             etfs: (s.etfs ?? []).filter(e => SECTOR_ETF_ROW[e] === lb), parentShort: s.short ?? s.label };
+  });
+}
+/** 하위 칸을 하나로 — 해외 대장주끼리·국내 종목끼리 모아 한 판(겹치는 종목은 한 번)(사용자 2026-12-18 "하나로 묶으면 본문은 각 종목을 하나로 합쳐서") */
+function mergedOf(s: DashboardSection): DashboardSection {
+  if (s.rows.length < 2) return s;
+  const lead: string[] = [], kr: string[] = [];
+  s.rows.forEach((r, i) => { const n = s.leadByRow?.[i] ?? 1; lead.push(...r.slice(0, n)); kr.push(...r.slice(n)); });
+  const L = [...new Set(lead)], K = [...new Set(kr)].filter(x => !L.includes(x));
+  return { ...s, rows: [[...L, ...K]], rowLabels: [s.short ?? s.label], leadByRow: [L.length] };
+}
+/** 탭 목록 — 맨 앞 '한눈에'(옛 순환매 페이지, 평균은 순환매 줄 종목) + 업종(sobuGrid). split = 하위 칸마다 탭(기본 = 지금 고른 보기) */
+export function sectorTabsOf(page: DashboardSection[], split: boolean = sobuSplitNow() === "sub"): DashboardSection[] {
   const rot = page.find(s => s.id === "rotflow");
   const ov = rot ? [{ ...rot, id: OVERVIEW, short: "한눈에", label: "🔄 한눈에" }] : [];
-  return [...ov, ...page.filter(s => s.render === "sobuGrid")];
+  const secs = page.filter(s => s.render === "sobuGrid");
+  return [...ov, ...(split ? secs.flatMap(subTabsOf) : secs)];
 }
-/** 고른 탭에 보일 블록 */
+/** 고른 탭에 보일 블록 — 하위 칸 탭이면 본문은 그 업종 전체(지금처럼), 묶어 보기면 하위 칸을 합친 한 판 */
 export function sectionsForTab(page: DashboardSection[], tab: string): DashboardSection[] {
-  return tab === OVERVIEW ? page.filter(s => SECTOR_OVERVIEW_IDS.has(s.id)) : page.filter(s => s.id === tab);
+  if (tab === OVERVIEW) return page.filter(s => SECTOR_OVERVIEW_IDS.has(s.id));
+  const id = tab.split("#")[0];
+  const secs = page.filter(s => s.id === id);
+  return sobuSplitNow() === "merge" ? secs.map(mergedOf) : secs;
 }
 export function useSectorTab(sections: DashboardSection[]): [string, (id: string) => void] {
+  useSobuSplit();   // 보기를 바꾸면 다시 그리기
   const [id, setId] = useState<string>(() => { try { return localStorage.getItem(KEY) ?? ""; } catch { return ""; } });
-  const cur = sections.some(s => s.id === id) ? id : sections[0]?.id ?? "";
-  const set = (v: string) => { setId(v); try { localStorage.setItem(KEY, v); } catch { /* 저장 실패 — 이번만 */ } };
+  // 보기를 바꿔도 같은 업종에 머문다 — 하위 칸 탭 ↔ 업종 탭
+  const cur = sections.some(s => s.id === id) ? id
+    : sections.find(s => s.id === id.split("#")[0])?.id ?? sections.find(s => s.id.startsWith(`${id}#`))?.id ?? sections[0]?.id ?? "";
+  const set = (v: string) => {
+    setId(v); try { localStorage.setItem(KEY, v); } catch { /* 저장 실패 — 이번만 */ }
+    // 하위 칸 탭을 누르면 본문에서 그 칸으로 스크롤
+    const sec = sections.find(s => s.id === v);
+    if (v.includes("#") && sec?.rowLabels?.[0]) setTimeout(() => document.querySelector(`[data-sobu-box*="|${CSS.escape(sec.rowLabels![0])}|"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 250);
+  };
   return [cur, set];
 }
 
@@ -209,6 +241,7 @@ export function SectorTabBar({ sections, active, onChange, trailing, compact, av
             {/* 한 줄 = 이름(위) · 아래 %(왼쪽) + 상승·하락 막대(오른쪽)(사용자 2026-11-25 "% 오른쪽에" → "상승 하락을 오른쪽에") — 긴 이름이 잘려 이름은 위 줄 그대로 */}
             {vertical ? (
               <span className="flex flex-col w-full">
+                {s.parentShort && <span className="text-[9.5px] font-normal text-gray-400 truncate">{s.parentShort}</span>}   {/* 하위 칸 탭 — 어느 업종인지 */}
                 <span className="flex items-center justify-center gap-1 w-full">   {/* PC(세로)는 순위 번호 뺐다(사용자 2026-11-25) */}
                   <span className="truncate min-w-0">{s.short}</span>
                 </span>
@@ -219,6 +252,7 @@ export function SectorTabBar({ sections, active, onChange, trailing, compact, av
                 </span>
               </span>
             ) : (<>
+              {s.parentShort && <span className="text-[9px] font-normal text-gray-400">{s.parentShort}</span>}
               <span className="inline-flex items-center gap-1">{order.has(s.id) && <span className="text-[10px] font-normal text-gray-400 tabular-nums">{order.get(s.id)}.</span>}{s.short}</span>
               {avg != null && <RegAftValue avg={avg} aft={st?.aft} n={st?.aftN} sum={st?.sum} view={view} stacked className={`whitespace-nowrap ${compact ? "text-[10px]" : "text-[11px]"}`} />}
               {waiting.has(s.id) && <span className={`text-gray-400 ${compact ? "text-[10px]" : "text-[11px]"}`} title="1주·1달 기준가 받는 중">…</span>}

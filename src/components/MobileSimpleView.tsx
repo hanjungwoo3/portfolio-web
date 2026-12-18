@@ -54,7 +54,7 @@ import { useAdaptiveRefreshMs } from "../lib/proxyStatus";
 import { useTossMaintenance, fmtUntil, getTossMaintenance } from "../lib/tossMaintenance";
 import { getIndependentGroupsMode } from "../lib/groupMode";
 import { useChartRange, pickCardChart, historyRange } from "../lib/chartRange";
-import { ChartRangeToggle, AvgMarketToggle, SobuShowToggle } from "./ChartRangeToggle";
+import { ChartRangeToggle, AvgMarketToggle, SobuShowToggle, SobuSplitToggle } from "./ChartRangeToggle";
 import { PctViewToggle, PeriodToggle } from "./SectorSummaryBoard";
 import { usePeriod, usePeriodVer, periodPctOf } from "../lib/periodPct";
 import { usRegExtOf, rotRowAvg, rotRowOrder, usePctView, pickPct } from "../lib/avgMarket";
@@ -2353,7 +2353,7 @@ export function MobileSimpleView() {
                      className="pg-menu sticky z-[35] -mx-3 px-3 -mt-2 pt-2 pb-1 space-y-1 bg-white/95 backdrop-blur border-b border-gray-200">
                   {/* 업종 탭 줄까지 위에 고정, 아래만 세로 스크롤(사용자 2026-12-03) */}
                   {/* 해외/국내 단추는 탭 줄 위 한 줄 — 탭 줄 끝에 붙어 너무 오른쪽이라 안 보였다(사용자 2026-11-18) */}
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-500"><SobuShowToggle /><AvgMarketToggle /><PeriodToggle /><PctViewToggle /><span className="whitespace-nowrap">기준으로 평균·정렬</span><WatchTableToggle on={watchTable} onChange={setWatchTable} small /></div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-500"><SobuSplitToggle /><SobuShowToggle /><AvgMarketToggle /><PeriodToggle /><PctViewToggle /><span className="whitespace-nowrap">기준으로 평균·정렬</span><WatchTableToggle on={watchTable} onChange={setWatchTable} small /></div>
                   <SectorTabBar sections={sectorTabsOf(pageSecs)} active={sectorTabM} onChange={setSectorTabM} compact
                                 avgOf={s => sectorAvg(s, sym => displayPctOf(sym, usMap.get(sym)), dimOf, regExtOfM)} priceOf={sym => usMap.get(sym)?.price} />
                 </div>
@@ -2365,7 +2365,7 @@ export function MobileSimpleView() {
               if (isSectorPage && section.id === "rotflow") return (
                 <div key="sector-summary" className="relative rounded-xl border border-gray-300 bg-white pg-box p-2 pt-3.5 mt-1.5">
                   <span className="pg-title absolute -top-3 left-3 z-10 px-2 py-0.5 rounded-md border border-gray-300 bg-gray-50 text-[13px] font-bold text-gray-700 whitespace-nowrap">📋 업종 한눈에 — 해외 ➜ 국내</span>
-                  <SectorSummaryBoard compact sections={sectorTabsOf(pageSecs).filter(x => x.id !== "overview")} pctOf={pctOfM} rawPctOf={sym => displayPctOf(sym, usMap.get(sym))} priceOf={sym => usMap.get(sym)?.price ?? null} regExtOf={regExtOfM}
+                  <SectorSummaryBoard compact sections={sectorTabsOf(pageSecs, false).filter(x => x.id !== "overview")} pctOf={pctOfM} rawPctOf={sym => displayPctOf(sym, usMap.get(sym))} priceOf={sym => usMap.get(sym)?.price ?? null} regExtOf={regExtOfM}
                                       nameOf={sym => tier0.find(x => x.symbol === sym)?.name ?? sym} onOpen={id => { setSectorTabM(id); window.scrollTo({ top: 0 }); }}  renderDetail={(sec: DashboardSection) => <SobuGrid headersOnly rows={sec.rows} labels={sec.rowLabels ?? []} leadByRow={sec.leadByRow ?? []} quote={sobuQuote} dimOf={dimOf} />} />
                 </div>
               );

@@ -40,6 +40,7 @@ export interface DashboardSection {
   //   랭킹 스냅샷이 없으면(캐시 없음·조회 실패) rows 의 고정 카드로 폴백한다.
   render?: "sectorFlow" | "etfTop" | "rotation" | "sobuGrid";
   etfs?: string[];   // 업종 페이지 위쪽 국내 업종 ETF 카드(sobuGrid, 사용자 2026-11-03)
+  parentShort?: string;   // 업종 하위 칸 탭(sub 보기)일 때 원래 업종 이름(사용자 2026-12-18)
   // 카드 오른쪽 아래 책갈피 — "이 종목이 이 그룹에서 무슨 역할인지". 심볼 → 짧은 라벨.
   //   **그룹별**로 둔다: 마이크론은 반도체 그룹에선 태그가 없고 AI 단계 줄에서만 '반도체' 다.
   tags?: Record<string, string>;
