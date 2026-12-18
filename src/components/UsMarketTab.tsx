@@ -197,7 +197,15 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
   })) });
   // 지수 서랍 카드의 오른·내린 수 — 코스피·코스닥 = 시장 전체(네이버), KODEX 200·코스닥150 = 구성종목(위 히트맵 판)(사용자 2026-11-13)
   const udQ = useQuery({ queryKey: ["updown"], queryFn: fetchUpDown, refetchInterval: 120_000, staleTime: 60_000, retry: 1, enabled: !!sectionsOverride });
+  // 미국 지수 카드도(사용자 2026-12-18 "나스닥 s&p500 도 상승 하락 숫자 넣자") — S&P 500 = 구성종목 500, 나스닥 = 종합지수 시가총액 상위 1000(서버 수집 한도)
+  const usIdxHeatQs = useQueries({ queries: (["us_sp500", "us_nasdaq"] as const).map(src => ({
+    queryKey: ["side-heat", src], queryFn: () => fetchHeatmapPreferServer(src, src === "us_sp500" ? 510 : 1000), enabled: !!sectionsOverride, staleTime: 60_000, refetchInterval: 120_000, retry: 1,
+  })) });
   const breadthOf = (sym: string): { up: number; down: number } | undefined => {
+    if (sym === "^GSPC" || sym === "^IXIC") {
+      const it = usIdxHeatQs[sym === "^GSPC" ? 0 : 1].data?.items ?? [];
+      return it.length ? { up: it.filter(x => x.changePct > 0).length, down: it.filter(x => x.changePct < 0).length } : undefined;
+    }
     if (sym === "^KS11" || sym === "^KQ11") { const u = sym === "^KS11" ? udQ.data?.kospi : udQ.data?.kosdaq; return u ? { up: u.rise, down: u.fall } : undefined; }
     const i = sym === "069500.KS" ? 0 : sym === "229200.KS" ? 1 : -1;
     const it = i >= 0 ? heatQs[i].data?.items ?? [] : [];
@@ -1032,7 +1040,20 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
                   );
                 })()}
               {(() => {
-                const cards = group.map(symbol => renderIdxCard(section, symbol));
+                // 미국 지수 카드(S&P 500·나스닥)도 오른·내린 수 책갈피(사용자 2026-12-18) — 코스피 카드와 같은 꼴
+                const cards = group.map(symbol => {
+                  const ub = sectionsOverride && (symbol === "^GSPC" || symbol === "^IXIC") ? breadthOf(symbol) : undefined;
+                  if (!ub || ub.up + ub.down === 0) return renderIdxCard(section, symbol);
+                  return (
+                    <div key={symbol} className="relative min-w-0">
+                      {renderIdxCard(section, symbol)}
+                      <span className="absolute right-1.5 -top-2 z-20 px-1 rounded border border-gray-200 bg-white text-[10.5px] font-bold tabular-nums leading-[15px] pointer-events-none"
+                            title={symbol === "^GSPC" ? "S&P 500 구성종목" : "나스닥 시가총액 상위 1000종목"}>
+                        <span className="text-rose-600">▲{ub.up}</span> <span className="text-blue-600">▼{ub.down}</span>
+                      </span>
+                    </div>
+                  );
+                });
                 // 지수 서랍 첫 줄 — 코스피 묶음(코스피·KODEX 200·동일가중)·코스닥 묶음(코스닥·코스닥150)을 배경 판으로, 카드마다 오른·내린 수(사용자 2026-11-13)
                 if (sectionsOverride && section.id === "kr" && group.includes("^KS11")) {
                   const KSG = ["^KS11", "069500.KS", "252650.KS"], KQG = ["^KQ11", "229200.KS"];
