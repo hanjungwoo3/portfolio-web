@@ -1,11 +1,11 @@
-// 게시판 — 페이지별 글·댓글(이미지·답변 필요 체크). 서버는 workers/qna(Cloudflare Worker + D1 + R2).
+// 게시판 — 페이지별 글·댓글(이미지·답변 필요 체크). 서버는 workers/qna(Cloudflare Worker + D1, kakao 계정).
 //   · 구글 로그인돼 있으면 그 토큰으로 올린다(본인 글은 어느 기기서든 수정·삭제)
 //   · 아니면 비밀번호를 받아 올리고, 이 브라우저엔 "수정 표"를 기억 → 여기선 바로 수정·삭제
 //   · 관리자(구글 이메일 판정은 서버가)는 아무 글이나 삭제
 import { useEffect, useSyncExternalStore } from "react";
 import { getAccessToken, isSignedIn } from "./googleAuth";
 
-export const QNA_URL = "https://portfolio-qna.hanjungwoo.workers.dev";
+export const QNA_URL = "https://portfolio-qna.hanjungwoo-07a.workers.dev";   // kakao 계정(프록시와 한도 분리)
 
 export type QnaPost = {
   id: string; page: string; pageLabel: string; text: string; nick: string;
@@ -74,7 +74,7 @@ export class QnaError extends Error {
 const MSG: Record<string, string> = {
   empty: "내용을 입력해 주세요",
   password: "비밀번호는 4~64자로 입력해 주세요",
-  image: "이미지는 4장까지, 한 장 900KB 이하만 올릴 수 있어요",
+  image: "이미지는 4장까지, 한 장 500KB 이하만 올릴 수 있어요",
   rate: "잠시 후 다시 올려 주세요 (10분에 5개까지)",
   forbidden: "비밀번호가 맞지 않거나 권한이 없어요",
   auth: "구글 로그인이 만료됐어요 — 설정에서 다시 로그인해 주세요",
@@ -174,14 +174,14 @@ export function fmtQnaTime(ts: number): string {
 export const QNA_MAX_IMGS = 4;
 export async function shrinkImage(file: Blob): Promise<string> {
   const bmp = await createImageBitmap(file);
-  for (const [side, q] of [[1600, 0.82], [1280, 0.7], [1000, 0.6]] as const) {
+  for (const [side, q] of [[1600, 0.8], [1280, 0.72], [1000, 0.62], [800, 0.55]] as const) {
     const k = Math.min(1, side / Math.max(bmp.width, bmp.height));
     const c = document.createElement("canvas");
     c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
     let url = c.toDataURL("image/webp", q);
     if (!url.startsWith("data:image/webp")) url = c.toDataURL("image/jpeg", q);   // webp 못 쓰는 브라우저
-    if (url.length * 0.75 < 880_000) return url;
+    if (url.length * 0.75 < 480_000) return url;   // 서버 한도 500KB(D1 무료 500MB 안에서)
   }
   throw new QnaError("image");
 }

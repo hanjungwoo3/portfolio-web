@@ -1,9 +1,12 @@
+account_id = "07a19f78ae1ae5effef87b459cd75d49"
 name = "portfolio-qna"
 main = "src/index.js"
 compatibility_date = "2026-10-01"
 preview_urls = false
 
-# 질문하기(페이지별 메모) 저장소 — D1
+# 게시판 저장소 — D1(글·댓글·이미지)
+# 계정: hanjungwoo@kakao.com — 프록시(gmail 계정)와 무료 한도를 나눈다
+workers_dev = true
 #   만들기: npx wrangler d1 create portfolio-qna  → 나온 database_id 를 아래에
 #   표 만들기: npx wrangler d1 execute portfolio-qna --remote --file=schema.sql
 #   관리자 이메일: npx wrangler secret put ADMIN_EMAIL   (저장소에 안 남김)
@@ -11,12 +14,7 @@ preview_urls = false
 [[d1_databases]]
 binding = "DB"
 database_name = "portfolio-qna"
-database_id = "4c13dfd3-a241-4329-b11d-a97dce4b9325"
-
-# 첨부 이미지 — 만들기: npx wrangler r2 bucket create portfolio-qna-img
-[[r2_buckets]]
-binding = "IMG"
-bucket_name = "portfolio-qna-img"
+database_id = "3971f44d-d301-44c9-b10b-e11bb6b209b2"
 
 [observability]
 enabled = true

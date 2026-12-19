@@ -1,4 +1,5 @@
-// 게시판 — 페이지별 글·댓글 저장소 (Cloudflare Worker + D1 + R2)
+// 게시판 — 페이지별 글·댓글 저장소 (Cloudflare Worker + D1)
+//   계정: hanjungwoo@kakao.com(프록시 계정과 한도 분리). R2 는 카드 등록이 필요해 이미지도 D1(imgs 표)에 둔다
 //
 // 누가 쓰나
 //   · 구글 로그인: Authorization: Bearer <구글 access token>(앱이 이미 받는 drive.appdata 토큰)
@@ -8,7 +9,7 @@
 //       → 그 브라우저는 비밀번호 없이 바로 수정·삭제, 다른 브라우저는 비밀번호로.
 //   · 관리자: 구글 이메일 == env.ADMIN_EMAIL(secret) → 아무 글이나 삭제, 답변에 "관리자" 표시.
 //
-// 글 = parent 없음 / 댓글 = parent = 글 id. 이미지는 R2(IMG), 글에는 키 배열만.
+// 글 = parent 없음 / 댓글 = parent = 글 id. 이미지는 imgs 표, 글에는 키 배열만.
 // need_reply: 쓴 사람이 답변을 원하는 글(기본 1) — 이 중 댓글 없는 글 수가 게시판 버튼 옆 숫자
 //
 // 길
@@ -26,7 +27,7 @@ const ALLOWED_ORIGINS = new Set(["https://hanjungwoo3.github.io"]);
 const MAX_TEXT = 1000, MAX_NICK = 20, MAX_LABEL = 80, MAX_PAGE = 80;
 const RL_WINDOW = 10 * 60_000, RL_MAX = 5;           // 10분에 글 5개(답변 포함)
 const PBKDF2_ITER = 5000;                             // 무료 CPU 10ms 안쪽
-const MAX_IMGS = 4, MAX_IMG_BYTES = 900_000;          // 브라우저가 줄여서 보낸다(긴 변 1600px)
+const MAX_IMGS = 4, MAX_IMG_BYTES = 500_000;          // 브라우저가 줄여서 보낸다(긴 변 1600px 이하) — D1 무료 500MB
 const IMG_TYPES = { "image/webp": "webp", "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif" };
 
 function originOk(req) {
@@ -147,7 +148,7 @@ async function pendingCount(env) {
 }
 async function deleteRows(env, rows) {
   const keys = rows.flatMap(imgsOf);
-  if (keys.length && env.IMG) await env.IMG.delete(keys);
+  for (const k of keys) await env.DB.prepare("DELETE FROM imgs WHERE k=?").bind(k).run();
   for (const r of rows) await env.DB.prepare("DELETE FROM posts WHERE id=?").bind(r.id).run();
 }
 
@@ -160,10 +161,10 @@ export default {
     // 이미지는 <img> 로 불러서 Origin 이 없다 — 공개로 준다
     const im = path.match(/^\/img\/([a-z0-9]{6,40}\/\d\.(?:webp|jpg|png|gif))$/);
     if (req.method === "GET" && im) {
-      const obj = env.IMG ? await env.IMG.get(im[1]) : null;
+      const obj = await env.DB.prepare("SELECT type, data FROM imgs WHERE k=?").bind(im[1]).first();
       if (!obj) return new Response("not found", { status: 404 });
-      return new Response(obj.body, { headers: {
-        "Content-Type": obj.httpMetadata?.contentType || "application/octet-stream",
+      return new Response(new Uint8Array(obj.data), { headers: {
+        "Content-Type": obj.type || "application/octet-stream",
         "Cache-Control": "public, max-age=31536000, immutable",
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'",
@@ -265,7 +266,7 @@ export default {
         const keys = [];
         for (let i = 0; i < imgs.length; i++) {
           const k = `${id}/${i}.${imgs[i].ext}`;
-          await env.IMG.put(k, imgs[i].bytes, { httpMetadata: { contentType: imgs[i].type } });
+          await env.DB.prepare("INSERT INTO imgs(k, type, data, created) VALUES(?,?,?,?)").bind(k, imgs[i].type, imgs[i].bytes, now).run();
           keys.push(k);
         }
         await env.DB.prepare(

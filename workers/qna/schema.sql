@@ -13,8 +13,8 @@ CREATE TABLE IF NOT EXISTS posts (
   is_admin   INTEGER NOT NULL DEFAULT 0,
   created    INTEGER NOT NULL,
   updated    INTEGER NOT NULL,
-  parent     TEXT,                   -- 있으면 그 질문의 답변(migrate-1-replies.sql)
-  images     TEXT,                   -- R2 키 JSON 배열
+  parent     TEXT,                   -- 있으면 그 글의 댓글
+  images     TEXT,                   -- imgs 표 키 JSON 배열
   need_reply INTEGER NOT NULL DEFAULT 1  -- 답변 필요(쓸 때 체크, 기본 켬)
 );
 CREATE INDEX IF NOT EXISTS posts_page_created ON posts(page, created DESC);
@@ -27,3 +27,11 @@ CREATE TABLE IF NOT EXISTS rl (
   ts INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS rl_k_ts ON rl(k, ts);
+
+-- 첨부 이미지 — R2 대신 D1(카드 등록 없이). 글을 지우면 같이 지운다
+CREATE TABLE IF NOT EXISTS imgs (
+  k       TEXT PRIMARY KEY,          -- "<글id>/<n>.<ext>"
+  type    TEXT NOT NULL,
+  data    BLOB NOT NULL,
+  created INTEGER NOT NULL
+);
