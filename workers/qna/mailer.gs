@@ -12,10 +12,15 @@
 //
 // 받는 사람이 보는 보낸 사람 = 이 Gmail 주소(이름은 "포트폴리오 게시판")
 
+// 주소를 한 번 열면(소유자) 메일 보내기 권한을 허용하는 창이 뜬다 — 설치 확인용
+function doGet() {
+  return ContentService.createTextOutput("게시판 메일 발송기 OK — 남은 하루 발송 " + MailApp.getRemainingDailyQuota());
+}
+
 function doPost(e) {
   var out = function (o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); };
   try {
-    var secret = PropertiesService.getScriptProperties().getProperty("MAIL_SECRET");
+    var secret = PropertiesService.getScriptProperties().getProperty("MAIL_SECRET") || (typeof MAIL_SECRET_CONST !== "undefined" ? MAIL_SECRET_CONST : "");
     var d = JSON.parse(e.postData.contents);
     if (!secret || d.secret !== secret) return out({ ok: false, error: "secret" });
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(d.to || ""))) return out({ ok: false, error: "to" });
