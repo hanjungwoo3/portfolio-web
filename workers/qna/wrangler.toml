@@ -1,6 +1,7 @@
 name = "portfolio-qna"
 main = "src/index.js"
 compatibility_date = "2026-10-01"
+preview_urls = false
 
 # 질문하기(페이지별 메모) 저장소 — D1
 #   만들기: npx wrangler d1 create portfolio-qna  → 나온 database_id 를 아래에
@@ -11,6 +12,11 @@ compatibility_date = "2026-10-01"
 binding = "DB"
 database_name = "portfolio-qna"
 database_id = "4c13dfd3-a241-4329-b11d-a97dce4b9325"
+
+# 첨부 이미지 — 만들기: npx wrangler r2 bucket create portfolio-qna-img
+[[r2_buckets]]
+binding = "IMG"
+bucket_name = "portfolio-qna-img"
 
 [observability]
 enabled = true

@@ -235,7 +235,7 @@ export function SectorTabBar({ sections, active, onChange, trailing, compact, av
     for (const x of sections) if (x.id.startsWith(`${parent}#`) && order.has(x.id) && x.rowLabels?.[0]) m.set(x.rowLabels[0], order.get(x.id)!);
     publishBoxRank(m);
   });
-  // 질문하기 — 지금 고른 업종을 페이지 이름에 덧붙인다(나눠·묶어 보기와 무관하게 업종 단위)
+  // 게시판 — 지금 고른 업종을 페이지 이름에 덧붙인다(나눠·묶어 보기와 무관하게 업종 단위)
   const qCur = sections.find(x => x.id === active);
   const qKey = active.split("#")[0], qLabel = qCur ? (qCur.parentShort ?? qCur.short) : "";
   useEffect(() => { setQnaSub(qLabel ? { key: qKey, label: qLabel } : null); }, [qKey, qLabel]);

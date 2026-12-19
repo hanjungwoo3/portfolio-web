@@ -1,4 +1,4 @@
--- 질문하기 메모 — 페이지별로 누구나 남기는 짧은 글
+-- 게시판 — 페이지별로 누구나 남기는 글·댓글
 CREATE TABLE IF NOT EXISTS posts (
   id         TEXT PRIMARY KEY,
   page       TEXT NOT NULL,          -- 페이지 키(탭 키 등)
@@ -12,10 +12,14 @@ CREATE TABLE IF NOT EXISTS posts (
   tok_hash   TEXT,                   -- 쓴 브라우저가 들고 있는 수정 표(sha256)
   is_admin   INTEGER NOT NULL DEFAULT 0,
   created    INTEGER NOT NULL,
-  updated    INTEGER NOT NULL
+  updated    INTEGER NOT NULL,
+  parent     TEXT,                   -- 있으면 그 질문의 답변(migrate-1-replies.sql)
+  images     TEXT,                   -- R2 키 JSON 배열
+  need_reply INTEGER NOT NULL DEFAULT 1  -- 답변 필요(쓸 때 체크, 기본 켬)
 );
 CREATE INDEX IF NOT EXISTS posts_page_created ON posts(page, created DESC);
 CREATE INDEX IF NOT EXISTS posts_created ON posts(created DESC);
+CREATE INDEX IF NOT EXISTS posts_parent ON posts(parent, created);
 
 -- 도배 방지 — IP 는 하루 바뀌는 소금으로 해시만, 1일 지나면 지움
 CREATE TABLE IF NOT EXISTS rl (

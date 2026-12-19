@@ -52,7 +52,7 @@ import { GroupNavBar, type GroupNavItem } from "./components/GroupNavBar";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { peekPendingSyncAction } from "./lib/syncManager";
 import { FeedbackDialog, useOpenQnaAllListener } from "./components/FeedbackDialog";
-import { QnaFab } from "./components/QnaFab";
+import { QnaFab, QnaCountBadge } from "./components/QnaFab";
 import { setQnaPage, qnaPageOf } from "./lib/qna";
 import { DonateDialog } from "./components/DonateDialog";
 import { EtfCompositionDialog } from "./components/EtfCompositionDialog";
@@ -249,7 +249,7 @@ function Dashboard() {
   const tossTradeCount = useMemo(() => allTrades.filter(t => t.id.startsWith(TOSS_TRADE_ID_PREFIX)).length, [allTrades]);
   const tabs = useMemo(() => buildTabs(holdings, getTabVisibility(), tradeCount, { count: tossTradeCount, linked: !!linkedGroupOf("toss") }),
     [holdings, reloadKey, tradeCount, tossTradeCount]);
-  // 질문하기 — 지금 보는 탭을 페이지 이름으로(글에 붙는다)
+  // 게시판 — 지금 보는 탭을 페이지 이름으로(글에 붙는다)
   const qTabLabel = tabs.find(t => t.key === activeTab)?.label ?? "";
   useEffect(() => { const q = qnaPageOf(activeTab, qTabLabel); setQnaPage(q.key, q.label); }, [activeTab, qTabLabel]);
   useOpenQnaAllListener(useCallback(() => setFeedbackOpen(true), []));
@@ -890,10 +890,10 @@ function Dashboard() {
             </button>
             <button
               onClick={() => setFeedbackOpen(true)}
-              title="전체 질문하기 — 모든 페이지에 올라온 질문·메모 한번에 보기 (가입 없이 작성)"
+              title="게시판 — 질문·요청·의견, 모든 페이지 글 한번에 보기 (가입 없이 작성) · 숫자 = 답변 기다리는 글"
               className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100
-                         text-emerald-700 rounded text-sm border border-emerald-200">
-              질문하기
+                         text-emerald-700 rounded text-sm border border-emerald-200 whitespace-nowrap">
+              게시판<QnaCountBadge />
             </button>
             <button
               onClick={() => setDonateOpen(true)}

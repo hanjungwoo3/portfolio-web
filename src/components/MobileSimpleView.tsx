@@ -150,7 +150,7 @@ import { EtfReverseDialog } from "./EtfReverseDialog";
 import { MobileTodayPnLLayer, MobileTodayRealizedCard } from "./TodayPnLTable";
 import { SearchDialog } from "./SearchDialog";
 import { FeedbackDialog, useOpenQnaAllListener } from "./FeedbackDialog";
-import { QnaFab } from "./QnaFab";
+import { QnaFab, QnaCountBadge } from "./QnaFab";
 import { setQnaPage, qnaPageOf } from "../lib/qna";
 import { DonateDialog } from "./DonateDialog";
 import { EditHoldingDialog } from "./EditHoldingDialog";
@@ -603,7 +603,7 @@ export function MobileSimpleView() {
     return tabs;
     // settingsOpen 의존 — 설정 모달 닫힐 때 visibility 재평가
   }, [holdings, settingsOpen, tradeCount]);
-  // 질문하기 — 지금 보는 탭을 페이지 이름으로(PC 와 같은 키)
+  // 게시판 — 지금 보는 탭을 페이지 이름으로(PC 와 같은 키)
   const qTabLabel = groupTabs.find(t => t.key === activeTab)?.label ?? "";
   useEffect(() => { const q = qnaPageOf(activeTab, qTabLabel); setQnaPage(q.key, q.label); }, [activeTab, qTabLabel]);
   useOpenQnaAllListener(useCallback(() => setFeedbackOpen(true), []));
@@ -1761,10 +1761,10 @@ export function MobileSimpleView() {
         </button>
         <NightToggle className="px-1.5 py-1 text-[12px]" />
         <DimToggle className="px-1.5 py-1 text-[12px]" />
-        {/* 더보기 — 사용법/질문하기/후원하기/설정 묶음 (문구는 PC 동일) */}
+        {/* 더보기 — 사용법/게시판/후원하기/설정 묶음 (문구는 PC 동일) */}
         <div className="relative shrink-0">
           <button onClick={() => setMoreOpen(o => !o)}
-                  title="더보기 — 사용법 / 질문하기 / 후원하기 / 설정"
+                  title="더보기 — 사용법 / 게시판 / 후원하기 / 설정"
                   className="px-1.5 py-1 rounded text-gray-600 shrink-0
                              bg-gray-100 hover:bg-gray-200 border border-gray-200">
             <MoreVertical size={15} />
@@ -1777,7 +1777,7 @@ export function MobileSimpleView() {
                 <button onClick={() => { startGuide(); setMoreOpen(false); }}
                         className="block w-full text-left px-3 py-1.5 text-gray-700 hover:bg-gray-100">사용법</button>
                 <button onClick={() => { setFeedbackOpen(true); setMoreOpen(false); }}
-                        className="block w-full text-left px-3 py-1.5 text-emerald-700 hover:bg-emerald-50">질문하기</button>
+                        className="block w-full text-left px-3 py-1.5 text-emerald-700 hover:bg-emerald-50 whitespace-nowrap">게시판<QnaCountBadge /></button>
                 <button onClick={() => { setDonateOpen(true); setMoreOpen(false); }}
                         className="block w-full text-left px-3 py-1.5 text-gray-700 hover:bg-gray-100">후원하기</button>
                 <button onClick={() => { setSettingsOpen(true); setMoreOpen(false); }}
@@ -2495,7 +2495,7 @@ export function MobileSimpleView() {
         }} />
 
 
-      {/* 전체 질문하기 + 오른쪽 아래 💬 */}
+      {/* 전체 게시판 + 오른쪽 아래 💬 */}
       <FeedbackDialog isOpen={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
       <QnaFab mobile />
 

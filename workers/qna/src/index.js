@@ -1,4 +1,4 @@
-// 질문하기 — 페이지별 메모 저장소 (Cloudflare Worker + D1)
+// 게시판 — 페이지별 글·댓글 저장소 (Cloudflare Worker + D1 + R2)
 //
 // 누가 쓰나
 //   · 구글 로그인: Authorization: Bearer <구글 access token>(앱이 이미 받는 drive.appdata 토큰)
@@ -6,20 +6,28 @@
 //         저장하는 건 sha256(permissionId) 뿐.
 //   · 로그인 안 함: 글쓸 때 비밀번호(PBKDF2 해시로 저장). 쓴 브라우저에는 "수정 표"를 돌려준다
 //       → 그 브라우저는 비밀번호 없이 바로 수정·삭제, 다른 브라우저는 비밀번호로.
-//   · 관리자: 구글 이메일 == env.ADMIN_EMAIL(secret) → 아무 글이나 삭제.
+//   · 관리자: 구글 이메일 == env.ADMIN_EMAIL(secret) → 아무 글이나 삭제, 답변에 "관리자" 표시.
+//
+// 글 = parent 없음 / 댓글 = parent = 글 id. 이미지는 R2(IMG), 글에는 키 배열만.
+// need_reply: 쓴 사람이 답변을 원하는 글(기본 1) — 이 중 댓글 없는 글 수가 게시판 버튼 옆 숫자
 //
 // 길
-//   GET    /me                       {signedIn, admin}
-//   GET    /posts?page=&limit=&before=   목록(최신순). page 없으면 전체
-//   GET    /pages                    페이지별 글 수
-//   POST   /posts                    {page,pageLabel,text,nick,password?}  → {post, editToken?}
-//   PATCH  /posts/:id                {text, password?, editToken?}
-//   DELETE /posts/:id                {password?, editToken?}
+//   GET    /me                          {signedIn, admin}
+//   GET    /posts?page=&before=&pending=1&ids=   글 목록(최신순) + 각 글의 댓글들
+//   GET    /pages                       페이지별 질문 수(+pending)
+//   GET    /pending                     답변 필요인데 댓글 없는 글 수
+//   POST   /posts                       {page,pageLabel,text,nick,password?,parent?,images?[dataURL],needReply?}
+//   PATCH  /posts/:id                   {text, password?, editToken?}
+//   DELETE /posts/:id                   {password?, editToken?}   질문을 지우면 답변·이미지도
+//   POST   /status                      {ids[]} 내 글들의 댓글 수·마지막 남의 댓글 시각(알림용)
+//   GET    /img/:id/:n.:ext             첨부 이미지(공개)
 
 const ALLOWED_ORIGINS = new Set(["https://hanjungwoo3.github.io"]);
 const MAX_TEXT = 1000, MAX_NICK = 20, MAX_LABEL = 80, MAX_PAGE = 80;
-const RL_WINDOW = 10 * 60_000, RL_MAX = 5;           // 10분에 글 5개
+const RL_WINDOW = 10 * 60_000, RL_MAX = 5;           // 10분에 글 5개(답변 포함)
 const PBKDF2_ITER = 5000;                             // 무료 CPU 10ms 안쪽
+const MAX_IMGS = 4, MAX_IMG_BYTES = 900_000;          // 브라우저가 줄여서 보낸다(긴 변 1600px)
+const IMG_TYPES = { "image/webp": "webp", "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif" };
 
 function originOk(req) {
   const o = req.headers.get("Origin");
@@ -51,7 +59,6 @@ async function pbkdf2(pw, salt) {
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: PBKDF2_ITER }, key, 256);
   return hex(bits);
 }
-// 길이가 같을 때 시간 차 없이 비교
 function sameHex(a, b) {
   if (!a || !b || a.length !== b.length) return false;
   let d = 0;
@@ -85,11 +92,12 @@ async function googleIdentity(req, env) {
 function clean(s, max) {
   return String(s ?? "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim().slice(0, max);
 }
+const imgsOf = row => { try { return JSON.parse(row.images || "[]"); } catch { return []; } };
 function view(row, me, tokOk = false) {
   return {
     id: row.id, page: row.page, pageLabel: row.page_label, text: row.text, nick: row.nick,
     kind: row.kind, admin: !!row.is_admin, created: row.created, updated: row.updated,
-    // 이 사람이 고칠 수 있나 — 구글 본인 / 관리자(삭제만) / 수정 표
+    parent: row.parent || null, images: imgsOf(row), needReply: !!row.need_reply,
     mine: !!(me && !me.invalid && row.kind === "g" && row.uid === me.uid) || tokOk,
   };
 }
@@ -108,7 +116,6 @@ async function rateLimited(req, env) {
   return false;
 }
 
-// 이 글을 고칠/지울 권한 — "own"(작성자) / "admin" / null
 async function rightsOn(row, me, body) {
   if (me && !me.invalid && row.kind === "g" && row.uid === me.uid) return "own";
   if (row.kind === "p") {
@@ -121,12 +128,49 @@ async function rightsOn(row, me, body) {
   return null;
 }
 
+// data URL → 바이트. 형식·크기 틀리면 null
+function decodeImage(s) {
+  const m = typeof s === "string" && s.match(/^data:(image\/(?:webp|jpeg|png|gif));base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return null;
+  if (m[2].length * 0.75 > MAX_IMG_BYTES + 4) return null;
+  const bin = atob(m[2]);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  if (bytes.length > MAX_IMG_BYTES) return null;
+  return { type: m[1], ext: IMG_TYPES[m[1]], bytes };
+}
+// 답변 필요(need_reply)인데 댓글이 하나도 없는 글 수
+async function pendingCount(env) {
+  const r = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM posts q WHERE q.parent IS NULL AND q.need_reply=1 AND NOT EXISTS (SELECT 1 FROM posts a WHERE a.parent=q.id)").first();
+  return r?.n ?? 0;
+}
+async function deleteRows(env, rows) {
+  const keys = rows.flatMap(imgsOf);
+  if (keys.length && env.IMG) await env.IMG.delete(keys);
+  for (const r of rows) await env.DB.prepare("DELETE FROM posts WHERE id=?").bind(r.id).run();
+}
+
 export default {
   async fetch(req, env) {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
-    if (!originOk(req)) return json(req, { error: "origin" }, 403);
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/+$/, "");
+
+    // 이미지는 <img> 로 불러서 Origin 이 없다 — 공개로 준다
+    const im = path.match(/^\/img\/([a-z0-9]{6,40}\/\d\.(?:webp|jpg|png|gif))$/);
+    if (req.method === "GET" && im) {
+      const obj = env.IMG ? await env.IMG.get(im[1]) : null;
+      if (!obj) return new Response("not found", { status: 404 });
+      return new Response(obj.body, { headers: {
+        "Content-Type": obj.httpMetadata?.contentType || "application/octet-stream",
+        "Cache-Control": "public, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'",
+      } });
+    }
+
+    if (!originOk(req)) return json(req, { error: "origin" }, 403);
     try {
       const me = await googleIdentity(req, env);
 
@@ -136,29 +180,75 @@ export default {
 
       if (req.method === "GET" && path === "/pages") {
         const { results } = await env.DB.prepare(
-          "SELECT page, MAX(page_label) AS label, COUNT(*) AS n, MAX(created) AS last FROM posts GROUP BY page ORDER BY last DESC LIMIT 200").all();
-        return json(req, { pages: results });
+          "SELECT page, MAX(page_label) AS label, COUNT(*) AS n, MAX(created) AS last FROM posts WHERE parent IS NULL GROUP BY page ORDER BY last DESC LIMIT 200").all();
+        return json(req, { pages: results, pending: await pendingCount(env) });
+      }
+
+      // 답변 필요인데 댓글 없는 글 수 — 게시판 버튼 옆 숫자
+      if (req.method === "GET" && path === "/pending") {
+        return json(req, { pending: await pendingCount(env) });
       }
 
       if (req.method === "GET" && path === "/posts") {
         const page = clean(url.searchParams.get("page"), MAX_PAGE);
+        const pending = url.searchParams.get("pending") === "1";
         const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "50", 10) || 50));
         const before = parseInt(url.searchParams.get("before") || "0", 10) || Date.now() + 1;
-        const q = page
-          ? env.DB.prepare("SELECT * FROM posts WHERE page=? AND created<? ORDER BY created DESC LIMIT ?").bind(page, before, limit)
-          : env.DB.prepare("SELECT * FROM posts WHERE created<? ORDER BY created DESC LIMIT ?").bind(before, limit);
-        const { results } = await q.all();
-        return json(req, { posts: results.map(r => view(r, me)), admin: !!me?.admin });
+        const conds = ["parent IS NULL", "created<?"], args = [before];
+        if (page) { conds.push("page=?"); args.push(page); }
+        const ids = (url.searchParams.get("ids") || "").split(",").filter(x => /^[a-z0-9]{6,40}$/.test(x)).slice(0, 100);
+        if (ids.length) { conds.push(`id IN (${ids.map(() => "?").join(",")})`); args.push(...ids); }
+        if (pending) conds.push("need_reply=1 AND NOT EXISTS (SELECT 1 FROM posts a WHERE a.parent=posts.id)");
+        const { results: qs } = await env.DB.prepare(
+          `SELECT * FROM posts WHERE ${conds.join(" AND ")} ORDER BY created DESC LIMIT ?`).bind(...args, limit).all();
+        let replies = [];
+        if (qs.length) {
+          const ph = qs.map(() => "?").join(",");
+          replies = (await env.DB.prepare(`SELECT * FROM posts WHERE parent IN (${ph}) ORDER BY created ASC`).bind(...qs.map(q => q.id)).all()).results;
+        }
+        const byParent = new Map();
+        for (const r of replies) { if (!byParent.has(r.parent)) byParent.set(r.parent, []); byParent.get(r.parent).push(view(r, me)); }
+        const posts = qs.map(q => {
+          const rs = byParent.get(q.id) || [];
+          return { ...view(q, me), replies: rs, answered: rs.length > 0, adminAnswered: rs.some(r => r.admin) };
+        });
+        return json(req, { posts, admin: !!me?.admin });
+      }
+
+      // 알림 — 내 질문(이 브라우저가 아는 id + 구글 본인 글)의 답변 현황
+      if (req.method === "POST" && path === "/status") {
+        const body = await req.json().catch(() => ({}));
+        const ids = (Array.isArray(body.ids) ? body.ids : []).filter(x => typeof x === "string" && /^[a-z0-9]{6,40}$/.test(x)).slice(0, 100);
+        const conds = [], args = [];
+        if (ids.length) { conds.push(`q.id IN (${ids.map(() => "?").join(",")})`); args.push(...ids); }
+        if (me && !me.invalid) { conds.push("q.uid=?"); args.push(me.uid); }
+        if (!conds.length) return json(req, { items: [] });
+        const { results } = await env.DB.prepare(
+          `SELECT q.id, q.page_label AS pageLabel, substr(q.text,1,60) AS text,
+                  (SELECT COUNT(*) FROM posts a WHERE a.parent=q.id) AS n,
+                  (SELECT MAX(created) FROM posts a WHERE a.parent=q.id AND (a.uid IS NULL OR a.uid IS NOT q.uid)) AS last
+             FROM posts q WHERE q.parent IS NULL AND (${conds.join(" OR ")}) ORDER BY q.created DESC LIMIT 100`).bind(...args).all();
+        return json(req, { items: results });
       }
 
       if (req.method === "POST" && path === "/posts") {
         const body = await req.json().catch(() => ({}));
         const text = clean(body.text, MAX_TEXT);
-        const page = clean(body.page, MAX_PAGE) || "etc";
-        const pageLabel = clean(body.pageLabel, MAX_LABEL) || page;
+        let page = clean(body.page, MAX_PAGE) || "etc";
+        let pageLabel = clean(body.pageLabel, MAX_LABEL) || page;
         const nick = clean(body.nick, MAX_NICK) || "익명";
-        if (!text) return json(req, { error: "empty" }, 400);
+        const rawImgs = Array.isArray(body.images) ? body.images : [];
+        if (rawImgs.length > MAX_IMGS) return json(req, { error: "image" }, 400);
+        const imgs = rawImgs.map(decodeImage);
+        if (imgs.some(x => !x)) return json(req, { error: "image" }, 400);
+        if (!text && !imgs.length) return json(req, { error: "empty" }, 400);
         if (me?.invalid) return json(req, { error: "auth" }, 401);
+        let parent = null;
+        if (body.parent) {
+          const q = await env.DB.prepare("SELECT id, page, page_label, parent FROM posts WHERE id=?").bind(String(body.parent)).first();
+          if (!q || q.parent) return json(req, { error: "notfound" }, 404);
+          parent = q.id; page = q.page; pageLabel = q.page_label;   // 답변은 질문의 페이지를 따른다
+        }
         let kind = "p", uid = null, pwHash = null, pwSalt = null, tokHash = null, editToken;
         if (me) { kind = "g"; uid = me.uid; }
         else {
@@ -172,9 +262,15 @@ export default {
         if (!me?.admin && await rateLimited(req, env)) return json(req, { error: "rate" }, 429);
         const now = Date.now();
         const id = `${now.toString(36)}${randHex(4)}`;
+        const keys = [];
+        for (let i = 0; i < imgs.length; i++) {
+          const k = `${id}/${i}.${imgs[i].ext}`;
+          await env.IMG.put(k, imgs[i].bytes, { httpMetadata: { contentType: imgs[i].type } });
+          keys.push(k);
+        }
         await env.DB.prepare(
-          "INSERT INTO posts(id,page,page_label,text,nick,kind,uid,pw_hash,pw_salt,tok_hash,is_admin,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
-          .bind(id, page, pageLabel, text, me?.admin ? "관리자" : nick, kind, uid, pwHash, pwSalt, tokHash, me?.admin ? 1 : 0, now, now).run();
+          "INSERT INTO posts(id,page,page_label,text,nick,kind,uid,pw_hash,pw_salt,tok_hash,is_admin,created,updated,parent,images,need_reply) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(id, page, pageLabel, text, me?.admin ? "관리자" : nick, kind, uid, pwHash, pwSalt, tokHash, me?.admin ? 1 : 0, now, now, parent, keys.length ? JSON.stringify(keys) : null, !parent && body.needReply !== false ? 1 : 0).run();
         const row = await env.DB.prepare("SELECT * FROM posts WHERE id=?").bind(id).first();
         return json(req, { post: view(row, me, !!editToken), editToken });
       }
@@ -187,15 +283,17 @@ export default {
         const right = await rightsOn(row, me, body);
         if (!right) return json(req, { error: "forbidden" }, 403);
         if (req.method === "DELETE") {
-          await env.DB.prepare("DELETE FROM posts WHERE id=?").bind(row.id).run();
+          const kids = row.parent ? [] : (await env.DB.prepare("SELECT * FROM posts WHERE parent=?").bind(row.id).all()).results;
+          await deleteRows(env, [...kids, row]);
           return json(req, { ok: true });
         }
         if (right !== "own") return json(req, { error: "forbidden" }, 403);   // 관리자는 지우기만
         const text = clean(body.text, MAX_TEXT);
-        if (!text) return json(req, { error: "empty" }, 400);
+        if (!text && !imgsOf(row).length) return json(req, { error: "empty" }, 400);
         const now = Date.now();
-        await env.DB.prepare("UPDATE posts SET text=?, updated=? WHERE id=?").bind(text, now, row.id).run();
-        return json(req, { post: view({ ...row, text, updated: now }, me, true) });
+        const need = row.parent ? 0 : typeof body.needReply === "boolean" ? (body.needReply ? 1 : 0) : row.need_reply;
+        await env.DB.prepare("UPDATE posts SET text=?, updated=?, need_reply=? WHERE id=?").bind(text, now, need, row.id).run();
+        return json(req, { post: view({ ...row, text, updated: now, need_reply: need }, me, true) });
       }
 
       return json(req, { error: "notfound" }, 404);

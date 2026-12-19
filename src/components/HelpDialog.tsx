@@ -35,7 +35,7 @@ function SearchChip({ label = "검색" }: { label?: string }) {
 function AskChip() {
   return (
     <span className="inline-block align-baseline px-1.5 py-0 rounded text-[11px]
-                     bg-emerald-50 text-emerald-700 border border-emerald-200">질문하기</span>
+                     bg-emerald-50 text-emerald-700 border border-emerald-200">게시판</span>
   );
 }
 function SetChip() {
