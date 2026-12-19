@@ -57,7 +57,6 @@ import { setQnaPage, qnaPageOf } from "./lib/qna";
 import { EtfCompositionDialog } from "./components/EtfCompositionDialog";
 import { EtfReverseDialog } from "./components/EtfReverseDialog";
 import { useIntradayCharts } from "./lib/useIntradayCharts";
-import { ChartRangeToggle } from "./components/ChartRangeToggle";
 import { OnboardingDialog } from "./components/OnboardingDialog";
 import { enterDemo, exitDemo, isDemoActive, DEMO_GROUP } from "./lib/demoMode";
 import { AssetTrendTab } from "./components/AssetTrendTab";
@@ -95,8 +94,7 @@ import { SyncConflictBar } from "./components/SyncConflictBar";
 import { IndexSideDrawer } from "./components/IndexSideDrawer";
 import { ValuationModal } from "./components/ValuationModal";
 import { MobileSimpleView } from "./components/MobileSimpleView";
-import { NightToggle } from "./components/NightToggle";
-import { DimToggle, useDimSleeping } from "./components/DimToggle";
+import { useDimSleeping } from "./components/DimToggle";
 import { isLinkedGroup, linkedGroupOf, ensureLinkedGroupsInFolder, BROKER_FOLDER } from "./lib/linkedGroups";
 import { TOSS_TRADE_ID_PREFIX } from "./lib/tossTrades";
 import { useTossAutoSync } from "./lib/tossSync";
@@ -156,7 +154,7 @@ function Dashboard() {
   const [reloadKey, setReloadKey] = useState(0);
   useTossAutoSync();
   useKisAutoSync();   // 토스 연동(데스크톱 앱) — 켤 때·5분마다 보유·예수금 갱신(바뀌면 TRADES_CHANGED 로 다시 읽음)
-  useDimSleeping();   // 흐림 설정이 바뀌면 화면 전체를 다시 그린다(헤더 💤 토글)
+  useDimSleeping();   // 흐림 설정이 바뀌면 화면 전체를 다시 그린다(설정 화면에서 켜고 끔)
   // 데모 모드 — 켜져 있으면 하단에 '데모 데이터' 배너를 띄워 실제 보유와 헷갈리지 않게 한다.
   const [demoOn, setDemoOn] = useState(isDemoActive);
   // 새로고침으로 되살린 탭이 그룹 탭이면 목록이 늦게 와서 첫 탭으로 튕긴다 → 목록에 나타날 때까지 기다린다
@@ -900,10 +898,6 @@ function Dashboard() {
                          text-gray-700 rounded text-sm">
               설정
             </button>
-            <NightToggle className="px-2 py-1.5 text-sm" />
-            <DimToggle className="px-2 py-1.5 text-sm" />
-            {/* 그래프 기간 — 화면마다 따로 있던 단추를 헤더 오른쪽 끝 하나로(사용자 2026-11-13 "프로그램 맨 위쪽으로") */}
-            <span className="inline-flex items-center gap-1 text-xs text-gray-500">그래프 <ChartRangeToggle /></span>
           </div>
         </div>
       </header>

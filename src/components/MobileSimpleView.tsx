@@ -104,9 +104,8 @@ import { useWatchTableMode, watchPanelsOf } from "../lib/watchTable";
 import { AppUpdateToast, ExtensionUpdateToast, DesktopUpdateToast, AppInstallHint } from "./AppUpdateToast";
 import { appConfirm, appPrompt } from "../lib/appDialog";
 import { setNightBg, useNightBg } from "../lib/nightBg";
-import { NightToggle } from "./NightToggle";
 import { getAppFullscreen, setAppFullscreen } from "../lib/systemBars";
-import { DimToggle, useDimSleeping } from "./DimToggle";
+import { useDimSleeping } from "./DimToggle";
 import { OnboardingDialog } from "./OnboardingDialog";
 import {
   exportAll, replaceAllHoldings, replaceAllPeaks, loadHoldings, loadMemos, loadAllTrades,
@@ -1230,7 +1229,7 @@ export function MobileSimpleView() {
   );
 
   // 장 마감 시 흐리게 표시 여부 (설정값)
-  const dimEnabled = useDimSleeping();   // 헤더 💤 토글로 바뀌면 바로 다시 그린다
+  const dimEnabled = useDimSleeping();   // 설정에서 바뀌면 바로 다시 그린다
   // 흐린(장 안 열린) 카드는 줄 뒤로 — 카드 반복문과 같은 판정(dashboardCardDim, PC 와 한 벌)
   const dimOf = (sym: string) => { const tp = tier0.find(x => x.symbol === sym); return !!tp && dashboardCardDim(tp, usMap.get(sym), dimEnabled); };
   const radar = useKisRadar();   // 거래대금 급증(앱+한국투자) — 카드 꼬리표·업종 칸 정렬
@@ -1758,8 +1757,6 @@ export function MobileSimpleView() {
                            bg-blue-600 hover:bg-blue-700 text-white">
           검색
         </button>
-        <NightToggle className="px-1.5 py-1 text-[12px]" />
-        <DimToggle className="px-1.5 py-1 text-[12px]" />
         {/* 더보기 — 사용법/게시판/설정 묶음 (문구는 PC 동일) */}
         <div className="relative shrink-0">
           <button onClick={() => setMoreOpen(o => !o)}
@@ -2001,9 +1998,6 @@ export function MobileSimpleView() {
           {groupHoldings.length > 0 && (
             <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 px-2 pt-2">   {/* 좁은 폰에서 글자가 세로로 꺾였다(사용자 2026-12-05) */}
               <WatchTableToggle on={watchTable} onChange={setWatchTable} small />
-              <span className="inline-flex items-center gap-1 text-[11px] text-gray-500 whitespace-nowrap shrink-0">
-                그래프 <ChartRangeToggle small />
-              </span>
               <SortSelector sortKey={sortKey} sortDir={sortDir}
                             onChangeKey={sortHandlers.onChangeKey}
                             onToggleDir={sortHandlers.onToggleDir} />
@@ -2398,10 +2392,6 @@ export function MobileSimpleView() {
                         </button>
                       ))}
                     </span>
-                  )}
-                  {/* 배경 차트 기간 — 페이지에 하나, 첫 그룹 제목에 */}
-                  {section.id === sections[0]?.id && (
-                    <ChartRangeToggle small className="ml-1.5" />
                   )}
                 </span>
                 {section.render === "etfTop" && (
@@ -3278,7 +3268,7 @@ function SettingsModal({
                      className="mt-0.5 w-4 h-4 accent-blue-600 shrink-0" />
               <span className="flex-1">
                 <span className="text-[11px] text-gray-700 font-medium block">
-                  장 마감 시 종목 흐리게 표시
+                  💤 장 마감 시 종목 흐리게 표시
                 </span>
                 <span className="text-[10px] text-gray-500">
                   마지막 체결로부터 시간이 지난 종목이나 정규장 외 시간에
@@ -3306,6 +3296,19 @@ function SettingsModal({
                 </span>
               </span>
             </label>
+
+            {/* 카드 배경 그래프 기간 — 머리줄·페이지마다 있던 단추를 설정 한 곳으로(사용자 2026-12-19) */}
+            <div className="flex items-start gap-2 mt-2">
+              <span className="w-4 shrink-0" />
+              <span className="flex-1">
+                <span className="text-[11px] text-gray-700 font-medium flex items-center gap-1.5">
+                  📈 카드 배경 그래프 기간 <ChartRangeToggle />
+                </span>
+                <span className="text-[10px] text-gray-500">
+                  종목·지수 카드 뒤에 깔리는 그래프의 기간입니다. 모든 화면에 함께 적용됩니다.
+                </span>
+              </span>
+            </div>
 
             {/* 전체 화면 — 안드로이드 앱만. 위아래 시스템 막대를 숨긴다(야간에 막대가 너무 밝다, 사용자 요청 2026-10-25) */}
             {isNativeApp() && (

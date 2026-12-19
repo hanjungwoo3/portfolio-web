@@ -42,6 +42,7 @@ import { getTabVisibility, setTabVisibility, getMarketSplit, setMarketSplit, TAB
 import { getGroupFolders, setGroupFolders, type GroupFolder } from "../lib/groupFolders";
 import { FolderMembersEditor } from "./FolderMembersEditor";
 import { SettingsTabBar } from "./SettingsTabBar";
+import { ChartRangeToggle } from "./ChartRangeToggle";
 import { ReviewSection } from "./ReviewSection";
 import { getLastSettingsTab, setLastSettingsTab, type SettingsTabKey } from "../lib/settingsTabs";
 import { findTickerConflicts, type TickerConflict } from "../lib/db";
@@ -964,7 +965,7 @@ export function SettingsDialog({ isOpen, onClose, onChanged, groups = [] }: Prop
                      className="mt-0.5 w-4 h-4 accent-blue-600 shrink-0" />
               <span className="flex-1">
                 <span className="text-[11px] text-gray-700 font-medium block">
-                  장 마감 시 종목 흐리게 표시
+                  💤 장 마감 시 종목 흐리게 표시
                 </span>
                 <span className="text-[10px] text-gray-500">
                   마지막 체결로부터 시간이 지난 종목이나 정규장 외 시간에
@@ -991,6 +992,19 @@ export function SettingsDialog({ isOpen, onClose, onChanged, groups = [] }: Prop
                 </span>
               </span>
             </label>
+
+            {/* 카드 배경 그래프 기간 — 머리줄·페이지마다 있던 단추를 설정 한 곳으로(사용자 2026-12-19) */}
+            <div className="flex items-start gap-2 mt-2">
+              <span className="w-4 shrink-0" />
+              <span className="flex-1">
+                <span className="text-[11px] text-gray-700 font-medium flex items-center gap-1.5">
+                  📈 카드 배경 그래프 기간 <ChartRangeToggle />
+                </span>
+                <span className="text-[10px] text-gray-500">
+                  종목·지수 카드 뒤에 깔리는 그래프의 기간입니다. 모든 화면에 함께 적용됩니다.
+                </span>
+              </span>
+            </div>
 
             {/* 코스피/코스닥 분리 보기 */}
             <label className="flex items-start gap-2 mt-2 cursor-pointer select-none">

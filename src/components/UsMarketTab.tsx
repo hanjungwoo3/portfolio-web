@@ -26,7 +26,7 @@ import type { UsIndex, MarketIndexKey } from "../lib/api";
 import { isSymbolSleeping, isMarketOpen, marketOfSymbol, isUsExtendedTradingOpen, krFuturesName, krFuturesDesc, isKrNightSession, isKrHoldingClosed, isUsRateSymbol, displayPctOf, isKrAfterRegularClose, isKrAfterWindow, nowKstDateStr, krSessionPhase, dayChangePct } from "../lib/format";
 import { getDimSleepingEnabled, checkPersonalProxyYasunSupport, hasDirectTransport } from "../lib/proxyConfig";
 import { useChartRange, pickCardChart, historyRange } from "../lib/chartRange";
-import { ChartRangeToggle, AvgMarketToggle, SobuShowToggle, SobuSplitToggle } from "./ChartRangeToggle";
+import { AvgMarketToggle, SobuShowToggle, SobuSplitToggle } from "./ChartRangeToggle";
 import { PctViewToggle, PeriodToggle } from "./SectorSummaryBoard";
 import { usePeriod, usePeriodVer, periodPctOf } from "../lib/periodPct";
 import { WatchTableToggle } from "./WatchTable";
@@ -891,7 +891,7 @@ export function UsMarketTab({ onRequestSearch, onOpenValuation, navStickyTop = 0
         ? <div className="lg:hidden sticky z-30 bg-gray-50 pg-bg py-1.5" style={{ top: navStickyTop }}>
             {/* 좁은 화면은 가로 탭, 넓은 화면(lg)은 아래 왼쪽 세로 탭(사용자 2026-11-03 "탭을 왼쪽에") — 여기엔 차트 기간만 */}
             <div className="lg:hidden">
-              <SectorTabBar sections={SECTOR_TABS} active={sectorTab} onChange={setSectorTab} trailing={<span className="inline-flex gap-1"><WatchTableToggle on={watchTable} onChange={setWatchTable} /><AvgMarketToggle /><ChartRangeToggle /></span>}
+              <SectorTabBar sections={SECTOR_TABS} active={sectorTab} onChange={setSectorTab} trailing={<span className="inline-flex gap-1"><WatchTableToggle on={watchTable} onChange={setWatchTable} /><AvgMarketToggle /></span>}
                             avgOf={s => sectorAvg(s, sym => displayPctOf(sym, usMap.get(sym)), dimOf, regExtOf)} priceOf={sym => usMap.get(sym)?.price} />
             </div>
           </div>

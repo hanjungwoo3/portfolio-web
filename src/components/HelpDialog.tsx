@@ -51,9 +51,6 @@ function Shot({ src, alt }: { src: string; alt: string }) {
   return <img src={IMG_BASE + src} alt={alt} loading="lazy"
               className="block mx-auto my-3 max-h-[260px] w-auto max-w-full rounded border border-gray-200 shadow-sm" />;
 }
-function MoonChip() {
-  return <span className="inline-block align-baseline px-1.5 py-0 rounded text-[11px] bg-gray-100 border border-gray-200">🌙</span>;
-}
 
 // 사용법 — 화면에 보이는 것 순서대로: 기본 탭 3개 → 위 버튼들 → 내 데이터·앱(사용자 요청 2026-10-23 갱신)
 function buildSteps(mobile: boolean): Step[] {
@@ -120,7 +117,7 @@ function buildSteps(mobile: boolean): Step[] {
             <span className="block"><SearchChip /> 종목 담기 — 수량을 비우면 <b>관심</b>, 수량·평단을 넣으면 <b>보유</b></span>
             <span className="block">{more}<b>사용법</b> 이 안내 · <AskChip /> 익명으로 질문·요청</span>
             <span className="block">{more}<SetChip /> 갱신 주기·백업·드라이브 동기화·중계 서버</span>
-            <span className="block"><MoonChip /> 야간 배경 — 카드 바깥을 어둡게(다시 누르면 ☀️ 주간)</span>
+            <span className="block">🌙 야간 배경 · 💤 장 마감 흐림은 <SetChip /> 화면·그룹 탭에서</span>
           </span>
         </>
       ),
