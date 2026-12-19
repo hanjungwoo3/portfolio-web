@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS posts (
   updated    INTEGER NOT NULL,
   parent     TEXT,                   -- 있으면 그 글의 댓글
   images     TEXT,                   -- imgs 표 키 JSON 배열
-  need_reply INTEGER NOT NULL DEFAULT 1  -- 답변 필요(쓸 때 체크, 기본 켬)
+  need_reply INTEGER NOT NULL DEFAULT 1, -- 답변 필요(쓸 때 체크, 기본 켬)
+  notify_email TEXT                  -- '댓글 오면 메일 받기' 켠 구글 로그인 글쓴이 이메일(글 지우면 같이)
 );
 CREATE INDEX IF NOT EXISTS posts_page_created ON posts(page, created DESC);
 CREATE INDEX IF NOT EXISTS posts_created ON posts(created DESC);

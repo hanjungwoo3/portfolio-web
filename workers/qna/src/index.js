@@ -22,6 +22,8 @@
 //   DELETE /posts/:id                   {password?, editToken?}   질문을 지우면 답변·이미지도
 //   POST   /status                      {ids[]} 내 글들의 댓글 수·마지막 남의 댓글 시각(알림용)
 //   GET    /img/:id/:n.:ext             첨부 이미지(공개)
+//
+// 메일: 답변 필요 글 → 관리자 / 댓글 → '댓글 오면 메일 받기' 켠 글쓴이(구글 로그인). Apps Script 경유
 
 const ALLOWED_ORIGINS = new Set(["https://hanjungwoo3.github.io"]);
 const MAX_TEXT = 1000, MAX_NICK = 20, MAX_LABEL = 80, MAX_PAGE = 80;
@@ -84,7 +86,8 @@ async function googleIdentity(req, env) {
   if (!u.permissionId) return { invalid: true };
   const email = String(u.emailAddress || "").toLowerCase();
   const admin = !!env.ADMIN_EMAIL && email === String(env.ADMIN_EMAIL).toLowerCase();
-  const id = { uid: await sha256(`pid:${u.permissionId}`), admin, hasEmail: !!email };
+  // email 은 메모리에만(관리자 판정·'댓글 오면 메일 받기'를 켠 글에만 저장)
+  const id = { uid: await sha256(`pid:${u.permissionId}`), admin, hasEmail: !!email, email };
   if (idCache.size > 500) idCache.clear();
   idCache.set(th, { id, exp: Date.now() + 10 * 60_000 });
   return id;
@@ -98,7 +101,7 @@ function view(row, me, tokOk = false) {
   return {
     id: row.id, page: row.page, pageLabel: row.page_label, text: row.text, nick: row.nick,
     kind: row.kind, admin: !!row.is_admin, created: row.created, updated: row.updated,
-    parent: row.parent || null, images: imgsOf(row), needReply: !!row.need_reply,
+    parent: row.parent || null, images: imgsOf(row), needReply: !!row.need_reply, notify: !!row.notify_email,
     mine: !!(me && !me.invalid && row.kind === "g" && row.uid === me.uid) || tokOk,
   };
 }
@@ -140,6 +143,20 @@ function decodeImage(s) {
   if (bytes.length > MAX_IMG_BYTES) return null;
   return { type: m[1], ext: IMG_TYPES[m[1]], bytes };
 }
+// ─── 메일 — 사용자 Gmail 의 Apps Script(mailer.gs)가 보낸다. 서버는 부르기만 ───
+//   MAIL_URL·MAIL_SECRET(secret) 이 없으면 조용히 건너뛴다. 실패해도 글쓰기는 그대로
+const SITE_URL = "https://hanjungwoo3.github.io/portfolio-web/";
+async function sendMail(env, to, subject, body) {
+  if (!env.MAIL_URL || !env.MAIL_SECRET || !to) return;
+  try {
+    const r = await fetch(env.MAIL_URL, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ secret: env.MAIL_SECRET, to, subject: subject.slice(0, 120), body: body.slice(0, 4000) }),
+    });
+    if (!r.ok) console.error("mail", r.status);
+  } catch (e) { console.error("mail", e && e.message); }
+}
+
 // 답변 필요(need_reply)인데 댓글이 하나도 없는 글 수
 async function pendingCount(env) {
   const r = await env.DB.prepare(
@@ -153,7 +170,7 @@ async function deleteRows(env, rows) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/+$/, "");
@@ -244,11 +261,11 @@ export default {
         if (imgs.some(x => !x)) return json(req, { error: "image" }, 400);
         if (!text && !imgs.length) return json(req, { error: "empty" }, 400);
         if (me?.invalid) return json(req, { error: "auth" }, 401);
-        let parent = null;
+        let parent = null, parentRow = null;
         if (body.parent) {
-          const q = await env.DB.prepare("SELECT id, page, page_label, parent FROM posts WHERE id=?").bind(String(body.parent)).first();
-          if (!q || q.parent) return json(req, { error: "notfound" }, 404);
-          parent = q.id; page = q.page; pageLabel = q.page_label;   // 답변은 질문의 페이지를 따른다
+          parentRow = await env.DB.prepare("SELECT id, page, page_label, parent, uid, text, notify_email FROM posts WHERE id=?").bind(String(body.parent)).first();
+          if (!parentRow || parentRow.parent) return json(req, { error: "notfound" }, 404);
+          parent = parentRow.id; page = parentRow.page; pageLabel = parentRow.page_label;   // 댓글은 글의 페이지를 따른다
         }
         let kind = "p", uid = null, pwHash = null, pwSalt = null, tokHash = null, editToken;
         if (me) { kind = "g"; uid = me.uid; }
@@ -260,6 +277,9 @@ export default {
           editToken = randHex(24);
           tokHash = await sha256(editToken);
         }
+        const needReply = !parent && body.needReply !== false ? 1 : 0;
+        // '댓글 오면 메일 받기' — 구글 로그인 + 본인이 켰을 때만 이메일을 글에 남긴다(글 지우면 같이 사라짐)
+        const notifyEmail = !parent && me && !me.invalid && me.email && body.notifyEmail === true ? me.email : null;
         if (!me?.admin && await rateLimited(req, env)) return json(req, { error: "rate" }, 429);
         const now = Date.now();
         const id = `${now.toString(36)}${randHex(4)}`;
@@ -270,9 +290,19 @@ export default {
           keys.push(k);
         }
         await env.DB.prepare(
-          "INSERT INTO posts(id,page,page_label,text,nick,kind,uid,pw_hash,pw_salt,tok_hash,is_admin,created,updated,parent,images,need_reply) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-          .bind(id, page, pageLabel, text, me?.admin ? "관리자" : nick, kind, uid, pwHash, pwSalt, tokHash, me?.admin ? 1 : 0, now, now, parent, keys.length ? JSON.stringify(keys) : null, !parent && body.needReply !== false ? 1 : 0).run();
+          "INSERT INTO posts(id,page,page_label,text,nick,kind,uid,pw_hash,pw_salt,tok_hash,is_admin,created,updated,parent,images,need_reply,notify_email) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(id, page, pageLabel, text, me?.admin ? "관리자" : nick, kind, uid, pwHash, pwSalt, tokHash, me?.admin ? 1 : 0, now, now, parent, keys.length ? JSON.stringify(keys) : null, needReply, notifyEmail).run();
         const row = await env.DB.prepare("SELECT * FROM posts WHERE id=?").bind(id).first();
+        // 메일 — 응답을 막지 않게 뒤에서
+        const shown = me?.admin ? "관리자" : nick;
+        if (!parent && needReply && !me?.admin && env.ADMIN_EMAIL) {
+          ctx.waitUntil(sendMail(env, env.ADMIN_EMAIL, `[게시판] 답변 필요 — ${pageLabel}`,
+            `${shown} 님이 답변이 필요한 글을 올렸어요.\n\n페이지: ${pageLabel}\n\n${text || "(이미지)"}${keys.length ? `\n\n이미지 ${keys.length}장` : ""}\n\n답변하기: ${SITE_URL}`));
+        }
+        if (parentRow?.notify_email && !(uid && parentRow.uid === uid)) {   // 내가 내 글에 단 댓글은 안 보냄
+          ctx.waitUntil(sendMail(env, parentRow.notify_email, `[게시판] 내 글에 댓글이 달렸어요 — ${pageLabel}`,
+            `내 글: ${String(parentRow.text).slice(0, 80)}\n\n${shown} 님의 댓글:\n${text || "(이미지)"}\n\n보러 가기: ${SITE_URL}\n\n(이 메일은 글 쓸 때 '댓글 오면 메일 받기'를 켜서 보냈어요. 글을 지우면 더 오지 않아요.)`));
+        }
         return json(req, { post: view(row, me, !!editToken), editToken });
       }
 

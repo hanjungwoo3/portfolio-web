@@ -92,6 +92,7 @@ function PostBody({ p, admin, showPage, onPage, onChanged, onReply, reply }: {
             ? <span className="px-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">답변 완료</span>
             : <span className="px-1 rounded bg-amber-50 text-amber-700 border border-amber-300">답변 필요</span>
         )}
+        {p.mine && p.notify && <span title="댓글이 달리면 메일로 알려 드려요">✉️</span>}
         {showPage && !reply && (
           <button type="button" onClick={() => onPage?.(p.page)} title="이 페이지 글만 보기"
                   className="px-1 rounded bg-gray-50 text-gray-600 border border-gray-200 truncate max-w-[45%] hover:bg-gray-100">
@@ -179,7 +180,7 @@ export function QnaPostList({ posts, admin, showPage, onPage, onChanged, empty }
 
 // 글쓰기 칸 — 로그인이면 비밀번호 없이, 아니면 비밀번호. 이미지는 붙여넣기(Ctrl/⌘+V)·📎
 export function QnaComposer({ onSubmit, placeholder, autoFocus, compact }: {
-  onSubmit: (a: { text: string; nick: string; password?: string; images?: string[]; needReply?: boolean }) => Promise<void>;
+  onSubmit: (a: { text: string; nick: string; password?: string; images?: string[]; needReply?: boolean; notifyEmail?: boolean }) => Promise<void>;
   placeholder: string; autoFocus?: boolean; compact?: boolean;   // compact = 댓글 칸(답변 필요 체크 없음)
 }) {
   const signed = isSignedIn();
@@ -188,6 +189,7 @@ export function QnaComposer({ onSubmit, placeholder, autoFocus, compact }: {
   const [pw, setPw] = useState("");
   const [imgs, setImgs] = useState<string[]>([]);
   const [need, setNeed] = useState(true);
+  const [mail, setMail] = useState(true);   // 댓글 오면 메일 받기(구글 로그인만)
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [shrinking, setShrinking] = useState(false);
@@ -211,7 +213,7 @@ export function QnaComposer({ onSubmit, placeholder, autoFocus, compact }: {
     setBusy(true); setErr("");
     try {
       saveNick(nick.trim());
-      await onSubmit({ text: text.trim(), nick: nick.trim(), password: signed ? undefined : pw, images: imgs.length ? imgs : undefined, needReply: compact ? undefined : need });
+      await onSubmit({ text: text.trim(), nick: nick.trim(), password: signed ? undefined : pw, images: imgs.length ? imgs : undefined, needReply: compact ? undefined : need, notifyEmail: !compact && signed ? mail : undefined });
       setText(""); setImgs([]); setNeed(true);
     } catch (e) { setErr(qnaErrorText(e)); }
     finally { setBusy(false); }
@@ -254,6 +256,11 @@ export function QnaComposer({ onSubmit, placeholder, autoFocus, compact }: {
         {!compact && (
           <label className="flex items-center gap-1 text-[11px] text-gray-600 whitespace-nowrap" title="관리자가 답을 달아 주길 원하면 켜 두세요">
             <input type="checkbox" checked={need} onChange={e => setNeed(e.target.checked)} />답변 필요
+          </label>
+        )}
+        {!compact && signed && (
+          <label className="flex items-center gap-1 text-[11px] text-gray-600 whitespace-nowrap" title="댓글이 달리면 구글 계정 이메일로 알려 드려요. 이메일은 이 글에만 남고 글을 지우면 같이 지워져요">
+            <input type="checkbox" checked={mail} onChange={e => setMail(e.target.checked)} />댓글 오면 메일
           </label>
         )}
         <button type="submit" disabled={!ok || busy}
