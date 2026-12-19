@@ -42,6 +42,7 @@ import { getTabVisibility, setTabVisibility, getMarketSplit, setMarketSplit, TAB
 import { getGroupFolders, setGroupFolders, type GroupFolder } from "../lib/groupFolders";
 import { FolderMembersEditor } from "./FolderMembersEditor";
 import { SettingsTabBar } from "./SettingsTabBar";
+import { ReviewSection } from "./ReviewSection";
 import { getLastSettingsTab, setLastSettingsTab, type SettingsTabKey } from "../lib/settingsTabs";
 import { findTickerConflicts, type TickerConflict } from "../lib/db";
 import { GroupConflictDialog } from "./GroupConflictDialog";
@@ -549,40 +550,11 @@ export function SettingsDialog({ isOpen, onClose, onChanged, groups = [] }: Prop
               </span>
             </label>
             <div className="space-y-1.5">
-              {/* 최근 충돌 — 알림을 넘겨도 무엇이 바뀌었었는지 */}
-              {(() => {
-                try {
-                  const c = JSON.parse(localStorage.getItem("gdrive_last_conflict") ?? "null") as { at: string; local: string[]; remote: string[] | null } | null;
-                  return c && (
-                    <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-1 leading-snug">
-                      최근 충돌 {new Date(c.at).toLocaleString("ko-KR")}<br />
-                      이 기기: {c.local.length ? c.local.join(" · ") : "바뀐 내용 없음"}<br />
-                      Drive: {c.remote == null ? "확인 못 함" : c.remote.length ? c.remote.join(" · ") : "바뀐 내용 없음"}
-                    </div>
-                  );
-                } catch { return null; }
-              })()}
-              {/* 최근 자동 올림 이유 — 아무것도 안 했는데 갱신 알림이 뜰 때 원인 확인용(사용자 2026-11-07 "log 있어?") */}
-              {(() => {
-                try {
-                  const r = JSON.parse(localStorage.getItem("gdrive_last_push_reason") ?? "null") as { at: string; why: string[] } | null;
-                  return r && (
-                    <div className="text-[11px] text-gray-500 leading-snug">
-                      최근 자동 올림 {new Date(r.at).toLocaleString("ko-KR")} — {r.why.length ? r.why.join(" · ") : "바뀐 항목 없음(기준이 비어 있었음)"}
-                    </div>
-                  );
-                } catch { return null; }
-              })()}
               {signedIn && lastSyncedAt && (
                 <div className="text-[11px] text-gray-500">
                   마지막 동기화: {new Date(lastSyncedAt).toLocaleString("ko-KR")}
                 </div>
               )}
-              {/* 앱 전용 숨김 폴더(drive.appdata)라 드라이브 파일 목록엔 안 나온다 — "저장했는데 파일이 없다" 문의(2026-10-12) */}
-              <div className="text-[10px] text-gray-400 leading-snug">
-                ℹ️ 드라이브의 <b className="text-gray-500">숨겨진 앱 전용 공간</b>에 저장돼 드라이브 파일 목록엔 보이지 않습니다.
-                확인: 구글 드라이브 → ⚙️ 설정 → <b className="text-gray-500">앱 관리</b> → 이 앱의 &lsquo;숨겨진 앱 데이터&rsquo;.
-              </div>
               {!signedIn && (
                 <div className="text-[11px] text-amber-700">
                   🔐 로그인 안 됨 — 저장/가져오기를 누르면 Google 로그인 후 그대로 실행됩니다.
@@ -665,8 +637,46 @@ export function SettingsDialog({ isOpen, onClose, onChanged, groups = [] }: Prop
                   </button>
                 )}
               </div>
-              {/* 덮어쓰기 사고 복구 — Drive 가 보관한 이전 버전(로그인돼 있을 때만) */}
-              {signedIn && <DriveRestorePanel onRestored={() => window.location.reload()} />}
+              {/* 점검용 정보는 접어 둔다(사용자 2026-12-19 "설정이 너무 산만") — 평소 누를 건 위 스위치·버튼뿐.
+                  문제(자동 로그인 갱신 실패)는 접지 않고 위에 그대로 보인다. */}
+              <details className="rounded border border-gray-200 bg-white/60 px-2 py-1">
+                <summary className="cursor-pointer select-none text-[11px] text-gray-500 hover:text-gray-700">
+                  자세히 · 문제 해결 <span className="text-gray-400">(충돌 기록 · 올림 기록 · 저장 위치 · 이전 버전 복구)</span>
+                </summary>
+                <div className="space-y-1.5 pt-1.5">
+              {/* 최근 충돌 — 알림을 넘겨도 무엇이 바뀌었었는지 */}
+              {(() => {
+                try {
+                  const c = JSON.parse(localStorage.getItem("gdrive_last_conflict") ?? "null") as { at: string; local: string[]; remote: string[] | null } | null;
+                  return c && (
+                    <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-1 leading-snug">
+                      최근 충돌 {new Date(c.at).toLocaleString("ko-KR")}<br />
+                      이 기기: {c.local.length ? c.local.join(" · ") : "바뀐 내용 없음"}<br />
+                      Drive: {c.remote == null ? "확인 못 함" : c.remote.length ? c.remote.join(" · ") : "바뀐 내용 없음"}
+                    </div>
+                  );
+                } catch { return null; }
+              })()}
+              {/* 최근 자동 올림 이유 — 아무것도 안 했는데 갱신 알림이 뜰 때 원인 확인용(사용자 2026-11-07 "log 있어?") */}
+              {(() => {
+                try {
+                  const r = JSON.parse(localStorage.getItem("gdrive_last_push_reason") ?? "null") as { at: string; why: string[] } | null;
+                  return r && (
+                    <div className="text-[11px] text-gray-500 leading-snug">
+                      최근 자동 올림 {new Date(r.at).toLocaleString("ko-KR")} — {r.why.length ? r.why.join(" · ") : "바뀐 항목 없음(기준이 비어 있었음)"}
+                    </div>
+                  );
+                } catch { return null; }
+              })()}
+              {/* 앱 전용 숨김 폴더(drive.appdata)라 드라이브 파일 목록엔 안 나온다 — "저장했는데 파일이 없다" 문의(2026-10-12) */}
+              <div className="text-[10px] text-gray-400 leading-snug">
+                ℹ️ 드라이브의 <b className="text-gray-500">숨겨진 앱 전용 공간</b>에 저장돼 드라이브 파일 목록엔 보이지 않습니다.
+                확인: 구글 드라이브 → ⚙️ 설정 → <b className="text-gray-500">앱 관리</b> → 이 앱의 &lsquo;숨겨진 앱 데이터&rsquo;.
+              </div>
+                  {/* 덮어쓰기 사고 복구 — Drive 가 보관한 이전 버전(로그인돼 있을 때만) */}
+                  {signedIn && <DriveRestorePanel onRestored={() => window.location.reload()} />}
+                </div>
+              </details>
             </div>
           </div>
 
@@ -692,15 +702,10 @@ export function SettingsDialog({ isOpen, onClose, onChanged, groups = [] }: Prop
 
           </>)}
 
-          {tab === "broker" && (<>
-          {/* 증권사 연결(토스 Open API) — 데스크톱 앱만 실제 연결, 웹은 안내 */}
-          <BrokerLinkSection />
-          <KisLinkSection />
-          </>)}
 
           {/* 전용 프록시 URL */}
-          {/* 폴링 주기·호출 수는 프록시·앱 탭으로(사용자 2026-11-19 "값은 프록시/앱 쪽으로") — 빠른 주기가 프록시·확장·앱에 달려 있다 */}
-          {tab === "proxy" && (
+          {/* 폴링 주기·호출 수는 연결 탭 맨 위(사용자 2026-11-19 "값은 프록시/앱 쪽으로") — 빠른 주기가 프록시·확장·앱에 달려 있다 */}
+          {tab === "connect" && (
           <div className="border border-gray-200 rounded p-2.5 bg-blue-50/30 space-y-1">
             {/* 폴링 주기 — 공개는 5분·수동만. 그보다 빠른 건 전용 전송(확장·앱·개인 워커)일 때만.
                 확장·앱은 브라우저/폰이 직접 요청하므로 워커 호출 한도가 아예 없다. */}
@@ -752,32 +757,9 @@ export function SettingsDialog({ isOpen, onClose, onChanged, groups = [] }: Prop
             </div>
 
           </div>)}
-          {tab === "proxy" && (
-          <div className="border border-gray-200 rounded p-2.5 bg-blue-50/30 space-y-1">
-            <div className="text-xs font-bold text-gray-700">
-              🔧 내 전용 프록시 (여러 개 가능)
-            </div>
-            <div className="text-[11px] text-gray-500">
-              없으면 공개 4-way (Cloudflare/Vercel/Deno/Render). 본인 worker URL 등록 시
-              본인만 사용 — 공개 부담 0, 본인 100k/일 무료. <b>여러 개 등록 후 각각 켜고 끌 수 있고,
-              켜진 게 여러 개면 요청마다 랜덤 분산</b>됩니다.
-              <br />
-              켜진 게 <b>한 공급자뿐이면</b>(예: Cloudflare 워커만) 공개 프록시가 <b>비상용으로만</b>
-              뒤에 붙습니다 — 토스는 나가는 IP 풀 단위로 막아서, 같은 공급자 워커를 늘려도 한꺼번에
-              막히거든요. 평소엔 안 쓰이고 전용 프록시가 막혔을 때만 넘어갑니다.
-              공급자를 둘 이상 켜두면 이 폴백은 붙지 않습니다.
-              <br />
-              가이드 —&nbsp;
-              <a href={DENO_GUIDE_URL} target="_blank" rel="noopener noreferrer"
-                 className="text-blue-600 underline font-bold">
-                Deno Deploy (가장 빠름 · 브라우저만 1~2분) ↗
-              </a>
-              &nbsp;·&nbsp;
-              <a href={CF_GUIDE_URL} target="_blank" rel="noopener noreferrer"
-                 className="text-blue-600 underline">
-                Cloudflare Worker (10분) ↗
-              </a>
-            </div>
+          {/* 크롬 확장·데스크톱 앱 — 시세를 직접 받는 길(증권사 연결도 확장이 맡는다) */}
+          {tab === "connect" && (
+          <div className="space-y-1">
             <div className={`text-[11px] rounded p-2 border ${extReady
                 ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                 : "bg-gray-50 border-gray-200 text-gray-600"}`}>
@@ -820,6 +802,40 @@ export function SettingsDialog({ isOpen, onClose, onChanged, groups = [] }: Prop
                   <span className="opacity-70"> (처음 한 번: 맥은 우클릭 → 열기, 윈도우는 추가 정보 → 실행)</span>
                 </div>
               )}
+            </div>
+          </div>)}
+          {tab === "connect" && (<>
+          {/* 증권사 연결(토스 Open API) — 데스크톱 앱만 실제 연결, 웹은 안내 */}
+          <BrokerLinkSection />
+          <KisLinkSection />
+          </>)}
+          {tab === "connect" && (
+          <div className="border border-gray-200 rounded p-2.5 bg-blue-50/30 space-y-1">
+            {/* 전용 프록시는 대부분 손댈 일이 없어 접어 둔다(사용자 2026-12-19 설정 정리) — 등록해 둔 게 있으면 펼친다 */}
+            <details open={proxies.length > 0 || proxyStatus === "outdated"}>
+            <summary className="cursor-pointer select-none text-xs font-bold text-gray-700">
+              🔧 내 전용 프록시 <span className="font-normal text-gray-500">(고급 · 여러 개 가능{proxies.length > 0 ? ` · ${proxies.length}개 등록` : ""})</span>
+            </summary>
+            <div className="text-[11px] text-gray-500">
+              없으면 공개 4-way (Cloudflare/Vercel/Deno/Render). 본인 worker URL 등록 시
+              본인만 사용 — 공개 부담 0, 본인 100k/일 무료. <b>여러 개 등록 후 각각 켜고 끌 수 있고,
+              켜진 게 여러 개면 요청마다 랜덤 분산</b>됩니다.
+              <br />
+              켜진 게 <b>한 공급자뿐이면</b>(예: Cloudflare 워커만) 공개 프록시가 <b>비상용으로만</b>
+              뒤에 붙습니다 — 토스는 나가는 IP 풀 단위로 막아서, 같은 공급자 워커를 늘려도 한꺼번에
+              막히거든요. 평소엔 안 쓰이고 전용 프록시가 막혔을 때만 넘어갑니다.
+              공급자를 둘 이상 켜두면 이 폴백은 붙지 않습니다.
+              <br />
+              가이드 —&nbsp;
+              <a href={DENO_GUIDE_URL} target="_blank" rel="noopener noreferrer"
+                 className="text-blue-600 underline font-bold">
+                Deno Deploy (가장 빠름 · 브라우저만 1~2분) ↗
+              </a>
+              &nbsp;·&nbsp;
+              <a href={CF_GUIDE_URL} target="_blank" rel="noopener noreferrer"
+                 className="text-blue-600 underline">
+                Cloudflare Worker (10분) ↗
+              </a>
             </div>
             <div className="space-y-1.5">
               {extReady && proxies.length > 0 && <ProxyFallbackNote via="확장" anyEnabled={proxies.some(p => p.enabled)} />}
@@ -914,6 +930,7 @@ export function SettingsDialog({ isOpen, onClose, onChanged, groups = [] }: Prop
                 </button>
               </div>
             </div>
+            </details>
             {/* POST 미지원 (구버전) 워커 경고 */}
             {proxyStatus === "outdated" && (
               <div className="p-2 bg-amber-50 border border-amber-300 rounded text-[11px]">
@@ -931,8 +948,11 @@ export function SettingsDialog({ isOpen, onClose, onChanged, groups = [] }: Prop
             )}
           </div>)}
 
+          {tab === "review" && <ReviewSection />}
+
           {tab === "general" && (
           <div className="border border-gray-200 rounded p-2.5 bg-blue-50/30 space-y-1">
+            <div className="text-xs font-bold text-gray-700">🖥️ 화면</div>
             {/* 장 마감 종목 흐리게 표시 */}
             <label className="flex items-start gap-2 mt-2 cursor-pointer select-none">
               <input type="checkbox" defaultChecked={getDimSleepingEnabled()}
@@ -992,22 +1012,6 @@ export function SettingsDialog({ isOpen, onClose, onChanged, groups = [] }: Prop
               </span>
             </label>
 
-            {/* 그룹별 독립 보유 모드 — 다중 계좌 시나리오 */}
-            <label className="flex items-start gap-2 mt-2 cursor-pointer select-none">
-              <input type="checkbox" checked={independentMode}
-                     onChange={e => handleIndependentToggle(e.target.checked)}
-                     className="mt-0.5 w-4 h-4 accent-blue-600 shrink-0" />
-              <span className="flex-1">
-                <span className="text-[11px] text-gray-700 font-medium block">
-                  그룹별 독립 보유 (다중 계좌)
-                </span>
-                <span className="text-[10px] text-gray-500">
-                  ON: 같은 종목을 그룹별 다른 평단/수량으로 관리 (예: A 증권사 vs B 증권사 계좌).<br/>
-                  OFF (기본): 같은 종목은 모든 그룹에서 동일 값 (한 종목을 보유·관심 동시 노출).
-                </span>
-              </span>
-            </label>
-
             {/* 시스템 탭 표시/숨김 — 지수 / 반도체 / 내주식 */}
             <div className="mt-3 pt-2 border-t border-gray-200">
               <div className="text-[11px] text-gray-700 font-medium mb-1.5">
@@ -1038,14 +1042,14 @@ export function SettingsDialog({ isOpen, onClose, onChanged, groups = [] }: Prop
           </div>)}
 
           {/* 그룹 폴더 — 그룹을 폴더로 묶어 탭 단순화 */}
-          {tab === "folders" && (
+          {tab === "general" && (
           <div className="border border-gray-200 rounded p-2.5 space-y-1">
             {groups.length === 0 && (
               <div className="text-xs text-gray-400">그룹이 아직 없습니다 — 검색으로 종목을 그룹에 넣으면 여기서 폴더로 묶을 수 있습니다.</div>
             )}
             {groups.length > 0 && (
               <div>
-                <div className="text-[11px] text-gray-700 font-medium mb-1.5">📁 그룹 폴더</div>
+                <div className="text-xs font-bold text-gray-700 mb-1.5">📁 그룹 폴더</div>
                 <FolderMembersEditor folders={folders} groups={groups} onChange={persistFolders} />
                 <div className="flex items-center gap-1.5 mt-1">
                   <input value={newFolderName} onChange={e => setNewFolderName(e.target.value)}
@@ -1063,6 +1067,22 @@ export function SettingsDialog({ isOpen, onClose, onChanged, groups = [] }: Prop
                 </div>
               </div>
             )}
+            {/* 그룹별 독립 보유 모드 — 다중 계좌 시나리오 */}
+            <label className="flex items-start gap-2 mt-2 pt-2 border-t border-gray-200 cursor-pointer select-none">
+              <input type="checkbox" checked={independentMode}
+                     onChange={e => handleIndependentToggle(e.target.checked)}
+                     className="mt-0.5 w-4 h-4 accent-blue-600 shrink-0" />
+              <span className="flex-1">
+                <span className="text-[11px] text-gray-700 font-medium block">
+                  그룹별 독립 보유 (다중 계좌)
+                </span>
+                <span className="text-[10px] text-gray-500">
+                  ON: 같은 종목을 그룹별 다른 평단/수량으로 관리 (예: A 증권사 vs B 증권사 계좌).<br/>
+                  OFF (기본): 같은 종목은 모든 그룹에서 동일 값 (한 종목을 보유·관심 동시 노출).
+                </span>
+              </span>
+            </label>
+
           </div>)}
 
         </div>

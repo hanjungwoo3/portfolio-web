@@ -27,6 +27,7 @@ import { FolderSelect } from "./FolderSelect";
 import { FolderMembersEditor } from "./FolderMembersEditor";
 import { DisclosureFeed } from "./DisclosureFeed";
 import { SettingsTabBar } from "./SettingsTabBar";
+import { ReviewSection } from "./ReviewSection";
 import { getLastSettingsTab, setLastSettingsTab, type SettingsTabKey } from "../lib/settingsTabs";
 import { TOSS_TRADE_ID_PREFIX } from "../lib/tossTrades";
 import { openGoogleAi, STOCK_ANALYSIS_PROMPT, aiNowStamp } from "../lib/googleAi";
@@ -3060,7 +3061,51 @@ function SettingsModal({
 
           </>)}
 
-          {settingsTab === "proxy" && (<>
+                    {/* 폴링 주기·호출 수는 연결 탭 맨 위(PC 와 같게, 사용자 2026-11-19) */}
+          {settingsTab === "connect" && (
+          <div className="border border-gray-200 rounded p-3 bg-blue-50/30 space-y-1">
+            {/* 폴링 주기 — 공개는 5분·수동만. 그보다 빠른 건 전용 전송일 때만 enabled */}
+            <div className="flex items-center gap-1 mt-2 flex-wrap">
+              <span className={`text-[11px] ${fastPollAllowed ? "text-gray-700" : "text-gray-400"}`}>
+                폴링 주기:
+              </span>
+              {POLL_OPTIONS.map(ms => {
+                const active = pollMs === ms;
+                // 수동(0)·공개 허용 주기(30초 이상=30/60초)는 프록시 무관 선택 가능.
+                const enabled = ms === 0 || ms >= PUBLIC_MIN_POLL_MS ? true : fastPollAllowed;
+                return (
+                  <button key={ms}
+                          onClick={() => handlePollChange(ms)}
+                          disabled={!enabled}
+                          className={`px-2 py-0.5 text-[11px] rounded border transition
+                                      ${active
+                                        ? "bg-blue-600 text-white border-blue-700 font-bold"
+                                        : "bg-white text-gray-600 border-gray-300 hover:bg-gray-50"}
+                                      ${!enabled ? "opacity-40 cursor-not-allowed" : ""}`}>
+                    {pollLabel(ms)}
+                  </button>
+                );
+              })}
+              {!fastPollAllowed && (
+                <span className="text-[10px] text-gray-400 w-full mt-0.5">
+                  (공개는 5분 고정 — 무료 워커 한도 보호. 더 빠르게는 확장·앱·개인 프록시)
+                </span>
+              )}
+            </div>
+
+            {/* 이 브라우저 호출량 — 일자별 (cache 히트 제외) */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-gray-600">
+              <span className="text-gray-500">이 브라우저 호출</span>
+              <span className="tabular-nums">
+                오늘 <b className="text-gray-800">{getTodayProxyCalls().toLocaleString()}</b>회
+              </span>
+              <span className="tabular-nums">
+                최근 7일 <b className="text-gray-800">{getRecentProxyCalls(7).toLocaleString()}</b>회
+              </span>
+            </div>
+
+          </div>)}
+          {settingsTab === "connect" && (<>
           {/* 앱이면 프록시가 필요 없다 — 확장과 같은 자리에서 같은 방식으로 알린다 */}
           {nativeApp && (
             <div className="border border-emerald-300 rounded p-3 bg-emerald-50 space-y-1">
@@ -3124,62 +3169,19 @@ function SettingsModal({
 
           </>)}
 
-          {settingsTab === "broker" && (<>
+          {settingsTab === "connect" && (<>
           {/* 증권사 연결 — 휴대폰에선 안내만(연결은 PC 데스크톱 앱) */}
           <BrokerLinkSection compact />
           <KisLinkSection compact />
           </>)}
 
-          {/* 1) 전용 프록시 — 여러 개 가능 */}
-          {/* 폴링 주기·호출 수는 프록시·앱 탭으로(PC 와 같게, 사용자 2026-11-19) */}
-          {settingsTab === "proxy" && (
+          {settingsTab === "connect" && (
           <div className="border border-gray-200 rounded p-3 bg-blue-50/30 space-y-1">
-            {/* 폴링 주기 — 공개는 5분·수동만. 그보다 빠른 건 전용 전송일 때만 enabled */}
-            <div className="flex items-center gap-1 mt-2 flex-wrap">
-              <span className={`text-[11px] ${fastPollAllowed ? "text-gray-700" : "text-gray-400"}`}>
-                폴링 주기:
-              </span>
-              {POLL_OPTIONS.map(ms => {
-                const active = pollMs === ms;
-                // 수동(0)·공개 허용 주기(30초 이상=30/60초)는 프록시 무관 선택 가능.
-                const enabled = ms === 0 || ms >= PUBLIC_MIN_POLL_MS ? true : fastPollAllowed;
-                return (
-                  <button key={ms}
-                          onClick={() => handlePollChange(ms)}
-                          disabled={!enabled}
-                          className={`px-2 py-0.5 text-[11px] rounded border transition
-                                      ${active
-                                        ? "bg-blue-600 text-white border-blue-700 font-bold"
-                                        : "bg-white text-gray-600 border-gray-300 hover:bg-gray-50"}
-                                      ${!enabled ? "opacity-40 cursor-not-allowed" : ""}`}>
-                    {pollLabel(ms)}
-                  </button>
-                );
-              })}
-              {!fastPollAllowed && (
-                <span className="text-[10px] text-gray-400 w-full mt-0.5">
-                  (공개는 5분 고정 — 무료 워커 한도 보호. 더 빠르게는 확장·앱·개인 프록시)
-                </span>
-              )}
-            </div>
-
-            {/* 이 브라우저 호출량 — 일자별 (cache 히트 제외) */}
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-gray-600">
-              <span className="text-gray-500">이 브라우저 호출</span>
-              <span className="tabular-nums">
-                오늘 <b className="text-gray-800">{getTodayProxyCalls().toLocaleString()}</b>회
-              </span>
-              <span className="tabular-nums">
-                최근 7일 <b className="text-gray-800">{getRecentProxyCalls(7).toLocaleString()}</b>회
-              </span>
-            </div>
-
-          </div>)}
-          {settingsTab === "proxy" && (
-          <div className="border border-gray-200 rounded p-3 bg-blue-50/30 space-y-1">
-            <label className="text-xs font-bold text-gray-700 block">
-              🔧 내 전용 프록시 (여러 개 가능){nativeApp && " — 예비"}
-            </label>
+            {/* 대부분 손댈 일이 없어 접어 둔다(PC 와 같게, 사용자 2026-12-19 설정 정리) — 등록해 둔 게 있으면 펼친다 */}
+            <details open={proxies.length > 0}>
+            <summary className="cursor-pointer select-none text-xs font-bold text-gray-700">
+              🔧 내 전용 프록시{nativeApp && " — 예비"} <span className="font-normal text-gray-500">(고급{proxies.length > 0 ? ` · ${proxies.length}개 등록` : ""})</span>
+            </summary>
             <p className="text-[11px] text-gray-500">
               {nativeApp
                 ? "앱에서는 평소 쓰이지 않습니다. 네이티브로 못 받는 요청이 있을 때만 예비 경로로 씁니다."
@@ -3253,14 +3255,18 @@ function SettingsModal({
                 저장
               </button>
             </div>
+            </details>
             {savedMsg && (
               <p className="text-[11px] text-emerald-700">{savedMsg}</p>
             )}
 
           </div>)}
 
+          {settingsTab === "review" && <ReviewSection />}
+
           {settingsTab === "general" && (
           <div className="border border-gray-200 rounded p-3 bg-blue-50/30 space-y-1">
+            <div className="text-xs font-bold text-gray-700">🖥️ 화면</div>
             {/* 장 마감 종목 흐리게 표시 */}
             <label className="flex items-start gap-2 mt-2 cursor-pointer select-none">
               <input type="checkbox" defaultChecked={getDimSleepingEnabled()}
@@ -3376,10 +3382,10 @@ function SettingsModal({
           </div>)}
 
           {/* 그룹 폴더 관리 */}
-          {settingsTab === "folders" && mgmtGroups.length === 0 && (
+          {settingsTab === "general" && mgmtGroups.length === 0 && (
             <div className="text-xs text-gray-400">그룹이 아직 없습니다 — 검색으로 종목을 그룹에 넣으면 여기서 폴더로 묶을 수 있습니다.</div>
           )}
-          {settingsTab === "folders" && mgmtGroups.length > 0 && (
+          {settingsTab === "general" && mgmtGroups.length > 0 && (
             <div className="border border-gray-200 rounded p-3 space-y-2">
               <label className="text-xs font-bold text-gray-700 block">📁 그룹 폴더</label>
               <FolderMembersEditor folders={folderDraft} groups={mgmtGroups} onChange={persistFolders} deleteLabel="삭제" />

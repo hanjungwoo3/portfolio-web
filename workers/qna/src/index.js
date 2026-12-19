@@ -26,6 +26,7 @@
 // 메일: 답변 필요 글 → 관리자 / 댓글 → '댓글 오면 메일 받기' 켠 글쓴이(구글 로그인). Apps Script 경유
 
 const ALLOWED_ORIGINS = new Set(["https://hanjungwoo3.github.io"]);
+const REVIEW_PAGE = "review";   // 설정 → 💬 사용후기 탭의 한 줄 응원
 const MAX_TEXT = 3000, MAX_TITLE = 100, MAX_NICK = 20, MAX_LABEL = 80, MAX_PAGE = 80;
 const RL_WINDOW = 10 * 60_000, RL_MAX = 5;           // 10분에 글 5개(답변 포함)
 const PBKDF2_ITER = 5000;                             // 무료 CPU 10ms 안쪽
@@ -273,9 +274,13 @@ export default {
         if (me) { kind = "g"; uid = me.uid; }
         else {
           const pw = typeof body.password === "string" ? body.password : "";
-          if (pw.length < 4 || pw.length > 64) return json(req, { error: "password" }, 400);
-          pwSalt = randHex(16);
-          pwHash = await pbkdf2(pw, pwSalt);
+          // 사용후기 한 줄은 비밀번호 없이 받는다(사용자 2026-12-19) — 고치기·지우기는 쓴 브라우저(토큰)·관리자만
+          const pwFree = !parent && page === REVIEW_PAGE && !pw;
+          if (!pwFree) {
+            if (pw.length < 4 || pw.length > 64) return json(req, { error: "password" }, 400);
+            pwSalt = randHex(16);
+            pwHash = await pbkdf2(pw, pwSalt);
+          }
           editToken = randHex(24);
           tokHash = await sha256(editToken);
         }
