@@ -54,7 +54,6 @@ import { peekPendingSyncAction } from "./lib/syncManager";
 import { FeedbackDialog, useOpenQnaAllListener } from "./components/FeedbackDialog";
 import { QnaFab, QnaCountBadge } from "./components/QnaFab";
 import { setQnaPage, qnaPageOf } from "./lib/qna";
-import { DonateDialog } from "./components/DonateDialog";
 import { EtfCompositionDialog } from "./components/EtfCompositionDialog";
 import { EtfReverseDialog } from "./components/EtfReverseDialog";
 import { useIntradayCharts } from "./lib/useIntradayCharts";
@@ -168,7 +167,6 @@ function Dashboard() {
   const [editing, setEditing] = useState<Stock | null>(null);
   const [editAllStock, setEditAllStock] = useState<{ ticker: string; name: string } | null>(null);
   const [memoTicker, setMemoTicker] = useState<string | null>(null);
-  const [donateOpen, setDonateOpen] = useState(false);
   // 첫 방문 순서 — 앱·프록시 안내(OnboardingDialog)가 먼저, 그 창이 끝나면 사용법(겹침 방지, 2026-10-23 바꿈).
   //   공용 프록시 사용자에게 가장 중요한 건 '앱을 받으면 직접 받는다'는 안내라서.
   //   사용법 = 실제 화면에서 종목을 검색해 담아 보는 '따라 해 보기'(lib/guide, 사용자 2026-10-30) — 설명 슬라이드 대신
@@ -896,13 +894,6 @@ function Dashboard() {
               게시판<QnaCountBadge />
             </button>
             <button
-              onClick={() => setDonateOpen(true)}
-              title="후원하기 (카카오페이)"
-              className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200
-                         text-gray-700 rounded text-sm">
-              후원하기
-            </button>
-            <button
               onClick={() => setSettingsOpen(true)}
               title="설정"
               className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200
@@ -1395,7 +1386,6 @@ function Dashboard() {
         onChanged={() => setReloadKey(k => k + 1)}
       />
 
-      <DonateDialog isOpen={donateOpen} onClose={() => setDonateOpen(false)} />
       <SimpleViewModal isOpen={simpleOpen} onClose={() => setSimpleOpen(false)}
                        title={tabs.find(t => t.key === activeTab)?.label ?? activeTab}
                        stocks={sortedVisible} priceMap={priceMap} chartMap={chartMap}

@@ -118,7 +118,7 @@ function buildSteps(mobile: boolean): Step[] {
           {!mobile && <Shot src="v2-buttons.png" alt="상단 버튼" />}
           <span className="block text-left text-[13px] space-y-1">
             <span className="block"><SearchChip /> 종목 담기 — 수량을 비우면 <b>관심</b>, 수량·평단을 넣으면 <b>보유</b></span>
-            <span className="block">{more}<b>사용법</b> 이 안내 · <AskChip /> 익명으로 질문·요청 · <b>후원하기</b> 카카오페이</span>
+            <span className="block">{more}<b>사용법</b> 이 안내 · <AskChip /> 익명으로 질문·요청</span>
             <span className="block">{more}<SetChip /> 갱신 주기·백업·드라이브 동기화·중계 서버</span>
             <span className="block"><MoonChip /> 야간 배경 — 카드 바깥을 어둡게(다시 누르면 ☀️ 주간)</span>
           </span>
