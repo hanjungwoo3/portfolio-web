@@ -149,7 +149,9 @@ import { EtfCompositionDialog } from "./EtfCompositionDialog";
 import { EtfReverseDialog } from "./EtfReverseDialog";
 import { MobileTodayPnLLayer, MobileTodayRealizedCard } from "./TodayPnLTable";
 import { SearchDialog } from "./SearchDialog";
-import { FeedbackDialog } from "./FeedbackDialog";
+import { FeedbackDialog, useOpenQnaAllListener } from "./FeedbackDialog";
+import { QnaFab } from "./QnaFab";
+import { setQnaPage, qnaPageOf } from "../lib/qna";
 import { DonateDialog } from "./DonateDialog";
 import { EditHoldingDialog } from "./EditHoldingDialog";
 import { MyStockEditDialog } from "./MyStockEditDialog";
@@ -601,6 +603,10 @@ export function MobileSimpleView() {
     return tabs;
     // settingsOpen 의존 — 설정 모달 닫힐 때 visibility 재평가
   }, [holdings, settingsOpen, tradeCount]);
+  // 질문하기 — 지금 보는 탭을 페이지 이름으로(PC 와 같은 키)
+  const qTabLabel = groupTabs.find(t => t.key === activeTab)?.label ?? "";
+  useEffect(() => { const q = qnaPageOf(activeTab, qTabLabel); setQnaPage(q.key, q.label); }, [activeTab, qTabLabel]);
+  useOpenQnaAllListener(useCallback(() => setFeedbackOpen(true), []));
 
   // 그룹 폴더 — 폴더에 담긴 그룹은 개별 탭 대신 📁 드롭다운으로 묶음
   const folders = useMemo(() => getGroupFolders(), [settingsOpen, holdings]);
@@ -2489,8 +2495,9 @@ export function MobileSimpleView() {
         }} />
 
 
-      {/* 기능 요청 / 건의사항 — Padlet 임베드 */}
+      {/* 전체 질문하기 + 오른쪽 아래 💬 */}
       <FeedbackDialog isOpen={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
+      <QnaFab mobile />
 
       {/* 후원 — PC 와 동일한 모달 (설명 + QR + 직접 열기) */}
       <DonateDialog isOpen={donateOpen} onClose={() => setDonateOpen(false)} />

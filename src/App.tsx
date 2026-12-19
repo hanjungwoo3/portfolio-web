@@ -51,7 +51,9 @@ import { splitByMarket, splitHeldAndMarket, type MarketSection } from "./lib/mar
 import { GroupNavBar, type GroupNavItem } from "./components/GroupNavBar";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { peekPendingSyncAction } from "./lib/syncManager";
-import { FeedbackDialog } from "./components/FeedbackDialog";
+import { FeedbackDialog, useOpenQnaAllListener } from "./components/FeedbackDialog";
+import { QnaFab } from "./components/QnaFab";
+import { setQnaPage, qnaPageOf } from "./lib/qna";
 import { DonateDialog } from "./components/DonateDialog";
 import { EtfCompositionDialog } from "./components/EtfCompositionDialog";
 import { EtfReverseDialog } from "./components/EtfReverseDialog";
@@ -247,6 +249,10 @@ function Dashboard() {
   const tossTradeCount = useMemo(() => allTrades.filter(t => t.id.startsWith(TOSS_TRADE_ID_PREFIX)).length, [allTrades]);
   const tabs = useMemo(() => buildTabs(holdings, getTabVisibility(), tradeCount, { count: tossTradeCount, linked: !!linkedGroupOf("toss") }),
     [holdings, reloadKey, tradeCount, tossTradeCount]);
+  // 질문하기 — 지금 보는 탭을 페이지 이름으로(글에 붙는다)
+  const qTabLabel = tabs.find(t => t.key === activeTab)?.label ?? "";
+  useEffect(() => { const q = qnaPageOf(activeTab, qTabLabel); setQnaPage(q.key, q.label); }, [activeTab, qTabLabel]);
+  useOpenQnaAllListener(useCallback(() => setFeedbackOpen(true), []));
   // PC 좌우 화살표로 넘기는 순서 — 탭 줄에 **보이는 순서 그대로**(모바일 스와이프와 같은 역할).
   //   투자도구 묶음 → 내자산 묶음 → 증시 → 지수 묶음 → 사용자 그룹. 폴더 '전체' 가상 탭은 뺀다.
   const navKeys = useMemo(() => {
@@ -884,7 +890,7 @@ function Dashboard() {
             </button>
             <button
               onClick={() => setFeedbackOpen(true)}
-              title="기능 요청 / 버그 신고 / 의견 (가입 없이 익명 작성)"
+              title="전체 질문하기 — 모든 페이지에 올라온 질문·메모 한번에 보기 (가입 없이 작성)"
               className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100
                          text-emerald-700 rounded text-sm border border-emerald-200">
               질문하기
@@ -1346,6 +1352,7 @@ function Dashboard() {
         isOpen={feedbackOpen}
         onClose={() => setFeedbackOpen(false)}
       />
+      <QnaFab />
 
       <SearchDialog
         isOpen={searchOpen}

@@ -1,6 +1,7 @@
 // 지수(업종) 페이지 안 탭 — 소부장·2차전지·조선·방산·원전·화장품 중 하나만 보여 준다(사용자 2026-11-03 "내부 탭으로").
 //   PC·모바일이 같이 쓴다. 고른 탭은 이 기기에 기억(localStorage).
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { setQnaSub } from "../lib/qna";
 import { SECTOR_OVERVIEW_IDS, type DashboardSection } from "../lib/dashboardGroups";
 import { avgMarketNow, isOverseasTicker, useAvgMarket, usePctView, pctViewNow, pickPct, comboPct, type PctView } from "../lib/avgMarket";
 import { usePeriod, usePeriodVer, ensurePeriodBases, periodPctOf, periodWaiting } from "../lib/periodPct";
@@ -234,6 +235,11 @@ export function SectorTabBar({ sections, active, onChange, trailing, compact, av
     for (const x of sections) if (x.id.startsWith(`${parent}#`) && order.has(x.id) && x.rowLabels?.[0]) m.set(x.rowLabels[0], order.get(x.id)!);
     publishBoxRank(m);
   });
+  // 질문하기 — 지금 고른 업종을 페이지 이름에 덧붙인다(나눠·묶어 보기와 무관하게 업종 단위)
+  const qCur = sections.find(x => x.id === active);
+  const qKey = active.split("#")[0], qLabel = qCur ? (qCur.parentShort ?? qCur.short) : "";
+  useEffect(() => { setQnaSub(qLabel ? { key: qKey, label: qLabel } : null); }, [qKey, qLabel]);
+  useEffect(() => () => setQnaSub(null), []);
   return (
     <div ref={barRef} onTouchStart={stopFollow} onWheel={stopFollow} onPointerDown={stopFollow} className={vertical ? "flex flex-col gap-1" : `relative flex items-center gap-1 overflow-x-auto ${compact ? "pb-0.5" : ""}`}>
       {/* 업종 탭은 평균 등락률 높은 순(사용자 2026-11-03) — '한눈에' 는 맨 앞 고정, 값 없는 탭은 뒤로 */}

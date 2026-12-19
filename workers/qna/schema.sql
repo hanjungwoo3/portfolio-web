@@ -1,0 +1,25 @@
+-- 질문하기 메모 — 페이지별로 누구나 남기는 짧은 글
+CREATE TABLE IF NOT EXISTS posts (
+  id         TEXT PRIMARY KEY,
+  page       TEXT NOT NULL,          -- 페이지 키(탭 키 등)
+  page_label TEXT NOT NULL,          -- 보이는 이름("업종별 › 반도체")
+  text       TEXT NOT NULL,
+  nick       TEXT NOT NULL,
+  kind       TEXT NOT NULL,          -- 'g' 구글 로그인 / 'p' 비밀번호
+  uid        TEXT,                   -- 구글: sha256(permissionId) — 이메일은 저장 안 함
+  pw_hash    TEXT,                   -- 비밀번호: PBKDF2
+  pw_salt    TEXT,
+  tok_hash   TEXT,                   -- 쓴 브라우저가 들고 있는 수정 표(sha256)
+  is_admin   INTEGER NOT NULL DEFAULT 0,
+  created    INTEGER NOT NULL,
+  updated    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS posts_page_created ON posts(page, created DESC);
+CREATE INDEX IF NOT EXISTS posts_created ON posts(created DESC);
+
+-- 도배 방지 — IP 는 하루 바뀌는 소금으로 해시만, 1일 지나면 지움
+CREATE TABLE IF NOT EXISTS rl (
+  k  TEXT NOT NULL,
+  ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS rl_k_ts ON rl(k, ts);

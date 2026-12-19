@@ -1,0 +1,16 @@
+name = "portfolio-qna"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+
+# 질문하기(페이지별 메모) 저장소 — D1
+#   만들기: npx wrangler d1 create portfolio-qna  → 나온 database_id 를 아래에
+#   표 만들기: npx wrangler d1 execute portfolio-qna --remote --file=schema.sql
+#   관리자 이메일: npx wrangler secret put ADMIN_EMAIL   (저장소에 안 남김)
+#   배포: npx wrangler deploy
+[[d1_databases]]
+binding = "DB"
+database_name = "portfolio-qna"
+database_id = "4c13dfd3-a241-4329-b11d-a97dce4b9325"
+
+[observability]
+enabled = true
