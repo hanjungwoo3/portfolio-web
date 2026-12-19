@@ -17,7 +17,7 @@
 //   GET    /posts?page=&before=&pending=1&ids=   글 목록(최신순) + 각 글의 댓글들
 //   GET    /pages                       페이지별 질문 수(+pending)
 //   GET    /pending                     답변 필요인데 댓글 없는 글 수
-//   POST   /posts                       {page,pageLabel,text,nick,password?,parent?,images?[dataURL],needReply?}
+//   POST   /posts                       {page,pageLabel,title(글 필수),text,nick,password?,parent?,images?[dataURL],needReply?}
 //   PATCH  /posts/:id                   {text, password?, editToken?}
 //   DELETE /posts/:id                   {password?, editToken?}   질문을 지우면 답변·이미지도
 //   POST   /status                      {ids[]} 내 글들의 댓글 수·마지막 남의 댓글 시각(알림용)
@@ -26,7 +26,7 @@
 // 메일: 답변 필요 글 → 관리자 / 댓글 → '댓글 오면 메일 받기' 켠 글쓴이(구글 로그인). Apps Script 경유
 
 const ALLOWED_ORIGINS = new Set(["https://hanjungwoo3.github.io"]);
-const MAX_TEXT = 1000, MAX_NICK = 20, MAX_LABEL = 80, MAX_PAGE = 80;
+const MAX_TEXT = 3000, MAX_TITLE = 100, MAX_NICK = 20, MAX_LABEL = 80, MAX_PAGE = 80;
 const RL_WINDOW = 10 * 60_000, RL_MAX = 5;           // 10분에 글 5개(답변 포함)
 const PBKDF2_ITER = 5000;                             // 무료 CPU 10ms 안쪽
 const MAX_IMGS = 4, MAX_IMG_BYTES = 500_000;          // 브라우저가 줄여서 보낸다(긴 변 1600px 이하) — D1 무료 500MB
@@ -99,7 +99,7 @@ function clean(s, max) {
 const imgsOf = row => { try { return JSON.parse(row.images || "[]"); } catch { return []; } };
 function view(row, me, tokOk = false) {
   return {
-    id: row.id, page: row.page, pageLabel: row.page_label, text: row.text, nick: row.nick,
+    id: row.id, page: row.page, pageLabel: row.page_label, title: row.title || "", text: row.text, nick: row.nick,
     kind: row.kind, admin: !!row.is_admin, created: row.created, updated: row.updated,
     parent: row.parent || null, images: imgsOf(row), needReply: !!row.need_reply, notify: !!row.notify_email,
     mine: !!(me && !me.invalid && row.kind === "g" && row.uid === me.uid) || tokOk,
@@ -242,7 +242,7 @@ export default {
         if (me && !me.invalid) { conds.push("q.uid=?"); args.push(me.uid); }
         if (!conds.length) return json(req, { items: [] });
         const { results } = await env.DB.prepare(
-          `SELECT q.id, q.page_label AS pageLabel, substr(q.text,1,60) AS text,
+          `SELECT q.id, q.page_label AS pageLabel, COALESCE(NULLIF(q.title,''), substr(q.text,1,60)) AS text,
                   (SELECT COUNT(*) FROM posts a WHERE a.parent=q.id) AS n,
                   (SELECT MAX(created) FROM posts a WHERE a.parent=q.id AND (a.uid IS NULL OR a.uid IS NOT q.uid)) AS last
              FROM posts q WHERE q.parent IS NULL AND (${conds.join(" OR ")}) ORDER BY q.created DESC LIMIT 100`).bind(...args).all();
@@ -252,6 +252,7 @@ export default {
       if (req.method === "POST" && path === "/posts") {
         const body = await req.json().catch(() => ({}));
         const text = clean(body.text, MAX_TEXT);
+        const title = body.parent ? "" : clean(body.title, MAX_TITLE).replace(/\s+/g, " ");
         let page = clean(body.page, MAX_PAGE) || "etc";
         let pageLabel = clean(body.pageLabel, MAX_LABEL) || page;
         const nick = clean(body.nick, MAX_NICK) || "익명";
@@ -259,11 +260,12 @@ export default {
         if (rawImgs.length > MAX_IMGS) return json(req, { error: "image" }, 400);
         const imgs = rawImgs.map(decodeImage);
         if (imgs.some(x => !x)) return json(req, { error: "image" }, 400);
-        if (!text && !imgs.length) return json(req, { error: "empty" }, 400);
+        if (!body.parent && !title) return json(req, { error: "title" }, 400);
+        if (!text && !imgs.length && !title) return json(req, { error: "empty" }, 400);
         if (me?.invalid) return json(req, { error: "auth" }, 401);
         let parent = null, parentRow = null;
         if (body.parent) {
-          parentRow = await env.DB.prepare("SELECT id, page, page_label, parent, uid, text, notify_email FROM posts WHERE id=?").bind(String(body.parent)).first();
+          parentRow = await env.DB.prepare("SELECT id, page, page_label, parent, uid, title, text, notify_email FROM posts WHERE id=?").bind(String(body.parent)).first();
           if (!parentRow || parentRow.parent) return json(req, { error: "notfound" }, 404);
           parent = parentRow.id; page = parentRow.page; pageLabel = parentRow.page_label;   // 댓글은 글의 페이지를 따른다
         }
@@ -277,7 +279,7 @@ export default {
           editToken = randHex(24);
           tokHash = await sha256(editToken);
         }
-        const needReply = !parent && body.needReply !== false ? 1 : 0;
+        const needReply = !parent && body.needReply === true ? 1 : 0;   // 기본 끔(사용자 2026-12-19)
         // '댓글 오면 메일 받기' — 구글 로그인 + 본인이 켰을 때만 이메일을 글에 남긴다(글 지우면 같이 사라짐)
         const notifyEmail = !parent && me && !me.invalid && me.email && body.notifyEmail === true ? me.email : null;
         if (!me?.admin && await rateLimited(req, env)) return json(req, { error: "rate" }, 429);
@@ -290,18 +292,18 @@ export default {
           keys.push(k);
         }
         await env.DB.prepare(
-          "INSERT INTO posts(id,page,page_label,text,nick,kind,uid,pw_hash,pw_salt,tok_hash,is_admin,created,updated,parent,images,need_reply,notify_email) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-          .bind(id, page, pageLabel, text, me?.admin ? "관리자" : nick, kind, uid, pwHash, pwSalt, tokHash, me?.admin ? 1 : 0, now, now, parent, keys.length ? JSON.stringify(keys) : null, needReply, notifyEmail).run();
+          "INSERT INTO posts(id,page,page_label,title,text,nick,kind,uid,pw_hash,pw_salt,tok_hash,is_admin,created,updated,parent,images,need_reply,notify_email) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+            .bind(id, page, pageLabel, title, text, me?.admin ? "관리자" : nick, kind, uid, pwHash, pwSalt, tokHash, me?.admin ? 1 : 0, now, now, parent, keys.length ? JSON.stringify(keys) : null, needReply, notifyEmail).run();
         const row = await env.DB.prepare("SELECT * FROM posts WHERE id=?").bind(id).first();
         // 메일 — 응답을 막지 않게 뒤에서
         const shown = me?.admin ? "관리자" : nick;
         if (!parent && needReply && !me?.admin && env.ADMIN_EMAIL) {
-          ctx.waitUntil(sendMail(env, env.ADMIN_EMAIL, `[게시판] 답변 필요 — ${pageLabel}`,
-            `${shown} 님이 답변이 필요한 글을 올렸어요.\n\n페이지: ${pageLabel}\n\n${text || "(이미지)"}${keys.length ? `\n\n이미지 ${keys.length}장` : ""}\n\n답변하기: ${SITE_URL}`));
+          ctx.waitUntil(sendMail(env, env.ADMIN_EMAIL, `[게시판] 답변 필요 — ${title}`,
+            `${shown} 님이 답변이 필요한 글을 올렸어요.\n\n제목: ${title}\n페이지: ${pageLabel}\n\n${text || "(내용 없음)"}${keys.length ? `\n\n이미지 ${keys.length}장` : ""}\n\n답변하기: ${SITE_URL}`));
         }
         if (parentRow?.notify_email && !(uid && parentRow.uid === uid)) {   // 내가 내 글에 단 댓글은 안 보냄
-          ctx.waitUntil(sendMail(env, parentRow.notify_email, `[게시판] 내 글에 댓글이 달렸어요 — ${pageLabel}`,
-            `내 글: ${String(parentRow.text).slice(0, 80)}\n\n${shown} 님의 댓글:\n${text || "(이미지)"}\n\n보러 가기: ${SITE_URL}\n\n(이 메일은 글 쓸 때 '댓글 오면 메일 받기'를 켜서 보냈어요. 글을 지우면 더 오지 않아요.)`));
+          ctx.waitUntil(sendMail(env, parentRow.notify_email, `[게시판] 내 글에 댓글이 달렸어요 — ${parentRow.title || pageLabel}`,
+            `내 글: ${parentRow.title || String(parentRow.text).slice(0, 80)}\n\n${shown} 님의 댓글:\n${text || "(이미지)"}\n\n보러 가기: ${SITE_URL}\n\n(이 메일은 글 쓸 때 '댓글 오면 메일 받기'를 켜서 보냈어요. 글을 지우면 더 오지 않아요.)`));
         }
         return json(req, { post: view(row, me, !!editToken), editToken });
       }
@@ -320,11 +322,13 @@ export default {
         }
         if (right !== "own") return json(req, { error: "forbidden" }, 403);   // 관리자는 지우기만
         const text = clean(body.text, MAX_TEXT);
-        if (!text && !imgsOf(row).length) return json(req, { error: "empty" }, 400);
+        const title = row.parent ? "" : typeof body.title === "string" ? clean(body.title, MAX_TITLE).replace(/\s+/g, " ") : row.title || "";
+        if (!row.parent && !title) return json(req, { error: "title" }, 400);
+        if (!text && !imgsOf(row).length && !title) return json(req, { error: "empty" }, 400);
         const now = Date.now();
         const need = row.parent ? 0 : typeof body.needReply === "boolean" ? (body.needReply ? 1 : 0) : row.need_reply;
-        await env.DB.prepare("UPDATE posts SET text=?, updated=?, need_reply=? WHERE id=?").bind(text, now, need, row.id).run();
-        return json(req, { post: view({ ...row, text, updated: now, need_reply: need }, me, true) });
+        await env.DB.prepare("UPDATE posts SET title=?, text=?, updated=?, need_reply=? WHERE id=?").bind(title, text, now, need, row.id).run();
+        return json(req, { post: view({ ...row, title, text, updated: now, need_reply: need }, me, true) });
       }
 
       return json(req, { error: "notfound" }, 404);

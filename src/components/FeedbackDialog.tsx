@@ -87,7 +87,7 @@ export function FeedbackDialog({ isOpen, onClose }: Props) {
           {pages.map(p => chip(p.page, `${p.label} ${p.n}`))}
         </div>
         <div className="px-4 pt-2">
-          <QnaComposer placeholder="질문·요청·버그·의견 무엇이든 (이미지 붙여넣기 · Ctrl/⌘+Enter 로 올리기)"
+          <QnaComposer placeholder="내용 — 질문·요청·버그·의견 무엇이든 (이미지 붙여넣기 · Ctrl/⌘+Enter 로 올리기)"
                        onSubmit={async a => {
                          const cur = pages.find(p => p.page === filter);
                          await addQna({ ...a, page: cur ? cur.page : "all", pageLabel: cur?.label ?? "게시판" });

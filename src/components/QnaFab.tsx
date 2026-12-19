@@ -57,7 +57,7 @@ export function QnaFab({ mobile }: { mobile?: boolean }) {
             <button onClick={() => setOpen(false)} className="text-gray-400 hover:text-gray-600 text-lg leading-none">✕</button>
           </header>
           <div className="px-3 pt-2">
-            <QnaComposer autoFocus placeholder={`「${page.label}」에 대한 글 — 질문·요청·의견 무엇이든${mobile ? "" : " (이미지 붙여넣기 · Ctrl/⌘+Enter 로 올리기)"}`}
+            <QnaComposer autoFocus placeholder={`내용 — 「${page.label}」에 대한 질문·요청·의견${mobile ? "" : " (이미지 붙여넣기 · Ctrl/⌘+Enter 로 올리기)"}`}
                          onSubmit={async a => { await addQna({ ...a, page: page.key, pageLabel: page.label }); }} />
           </div>
           {fresh > 0 && (

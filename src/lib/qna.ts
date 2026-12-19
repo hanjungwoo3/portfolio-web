@@ -8,7 +8,7 @@ import { getAccessToken, isSignedIn } from "./googleAuth";
 export const QNA_URL = "https://portfolio-qna.hanjungwoo-07a.workers.dev";   // kakao 계정(프록시와 한도 분리)
 
 export type QnaPost = {
-  id: string; page: string; pageLabel: string; text: string; nick: string;
+  id: string; page: string; pageLabel: string; title: string; text: string; nick: string;
   kind: "g" | "p"; admin: boolean; created: number; updated: number; mine: boolean;
   parent: string | null; images: string[]; needReply: boolean; notify?: boolean;
   replies?: QnaPost[]; answered?: boolean; adminAnswered?: boolean;   // 질문에만
@@ -73,6 +73,7 @@ export class QnaError extends Error {
 }
 const MSG: Record<string, string> = {
   empty: "내용을 입력해 주세요",
+  title: "제목을 입력해 주세요",
   password: "비밀번호는 4~64자로 입력해 주세요",
   image: "이미지는 4장까지, 한 장 500KB 이하만 올릴 수 있어요",
   rate: "잠시 후 다시 올려 주세요 (10분에 5개까지)",
@@ -128,15 +129,15 @@ export async function listMyQna(): Promise<{ posts: QnaPost[]; admin: boolean }>
 export async function listQnaPages(): Promise<{ page: string; label: string; n: number; last: number }[]> {
   return (await call<{ pages: { page: string; label: string; n: number; last: number }[] }>("GET", "/pages")).pages;
 }
-export async function addQna(a: { page: string; pageLabel: string; text: string; nick: string; password?: string; parent?: string; images?: string[]; needReply?: boolean; notifyEmail?: boolean }): Promise<QnaPost> {
+export async function addQna(a: { page: string; pageLabel: string; title?: string; text: string; nick: string; password?: string; parent?: string; images?: string[]; needReply?: boolean; notifyEmail?: boolean }): Promise<QnaPost> {
   const j = await call<{ post: QnaPost; editToken?: string }>("POST", "/posts", a);
   if (j.editToken) saveTok(j.post.id, j.editToken);
   if (j.post.parent) markSeen([{ ...j.post, id: j.post.parent, replies: [j.post] }]);   // 내가 단 댓글은 새 댓글 알림 아님
   bump();
   return j.post;
 }
-export async function editQna(id: string, text: string, password?: string, needReply?: boolean): Promise<QnaPost> {
-  const j = await call<{ post: QnaPost }>("PATCH", `/posts/${id}`, { text, password, needReply, editToken: tokens()[id] });
+export async function editQna(id: string, text: string, password?: string, needReply?: boolean, title?: string): Promise<QnaPost> {
+  const j = await call<{ post: QnaPost }>("PATCH", `/posts/${id}`, { title, text, password, needReply, editToken: tokens()[id] });
   bump();
   return j.post;
 }
