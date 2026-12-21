@@ -7,6 +7,7 @@ import { avgMarketNow, isOverseasTicker, useAvgMarket, usePctView, pctViewNow, p
 import { usePeriod, usePeriodVer, ensurePeriodBases, periodPctOf, periodWaiting } from "../lib/periodPct";
 import { sobuSplitNow, useSobuSplit } from "../lib/sobuShow";
 import { SECTOR_ETF_ROW } from "../lib/sectorEtfRows";
+import { krPreNoTradeYet } from "../lib/format";
 
 const KEY = "portfolio_sector_page_tab";
 const OVERVIEW = "overview";
@@ -89,7 +90,7 @@ function UpDownBar({ up, down }: { up: number; down: number }) {
     </span>
   );
 }
-export function sectorAvg(s: DashboardSection, pctOf: (sym: string) => number | null, dimOf?: (sym: string) => boolean, afterOf?: (sym: string) => { reg: number; aft: number } | null): SectorStat | null {
+export function sectorAvg(s: DashboardSection, pctOf: (sym: string) => number | null, dimOf?: (sym: string) => boolean, afterOf?: (sym: string) => { reg: number; aft: number } | null, freshOf?: (sym: string) => number | null | undefined): SectorStat | null {
   // 종목마다 (정규, 장외|null) 쌍 → 평균·통합·상승/하락 수(지금 고른 정규·장외·통합 기준)(사용자 2026-11-30)
   const view = pctViewNow();
   const stat = (pairs: { r: number; a: number | null }[]): SectorStat | null => {
@@ -109,7 +110,8 @@ export function sectorAvg(s: DashboardSection, pctOf: (sym: string) => number | 
     const us = s.rows.flat().filter(isOverseasTicker).filter(x => !dimOf?.(x) || !!afterOf?.(x));
     return stat(us.flatMap(x => { const e = afterOf?.(x) ?? null; const r = e?.reg ?? pctOf(x); return r != null && Number.isFinite(r) ? [{ r, a: aftOf(e) }] : []; }));
   }
-  const kr = s.rows.flat().filter(x => /\.KS$/.test(x));
+  // 프리장(08:00~09:00)에 오늘 체결이 아직 없는 종목은 아예 뺀다 — 어제 애프터 % 가 순위를 끌고 간다(사용자 2026-12-22). 다 빠지면 값 없음
+  const kr = s.rows.flat().filter(x => /\.KS$/.test(x)).filter(x => !freshOf || !krPreNoTradeYet(x, freshOf(x)));
   // 정규장 마감 뒤 — 평균은 정규장 등락률로, 애프터는 따로(사용자 2026-11-05 "정규장%(애프터%) 이렇게")
   const ra = afterOf ? kr.map(afterOf).filter((v): v is { reg: number; aft: number } => !!v && Number.isFinite(v.reg) && Number.isFinite(v.aft)) : [];
   if (ra.length) return stat(ra.map(v => ({ r: v.reg, a: aftOf(v) })));

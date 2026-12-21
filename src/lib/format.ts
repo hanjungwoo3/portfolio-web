@@ -436,6 +436,18 @@ export function isKrAfterWindow(): boolean {
   return krIsHoliday() || m >= krRegEnd() || m < krPreStart();
 }
 
+/** 프리장(평일 08:00~09:00) 동안 오늘 아직 체결이 없는 국내 종목 — 업종 순위 평균에서 뺀다.
+ *  카드 % 가 어제 애프터 값 그대로라 순위를 어제 기준으로 끌고 간다(사용자 2026-12-22 "8시에 프리마켓에 안 열린 종목은 순위에서 제외").
+ *  💤 흐림 설정과 상관없이 판정한다. freshSec = 토스 tradeDateTime(마지막 체결 시각, 초) */
+export function krPreNoTradeYet(sym: string, freshSec?: number | null): boolean {
+  if (!/\.(KS|KQ)$/.test(sym)) return false;
+  const t = nowInTz("Asia/Seoul"), m = t.hour * 60 + t.minute;
+  if (t.weekday === 0 || t.weekday === 6 || krIsHoliday()) return false;
+  if (m < krPreStart() || m >= krRegStart()) return false;
+  const preStartSec = Math.floor(Date.now() / 1000) - (m - krPreStart() + 1) * 60;   // 오늘 프리장 시작(분 단위라 1분 여유 — 그 전엔 어차피 체결이 없다)
+  return !freshSec || freshSec < preStartSec;
+}
+
 // 단일가 세션 종류 — 09:00 이전이면 프리장(장전 동시호가/단일가),
 // 그 외(주로 15:30~18:00) 시간외 단일가. 카드 라벨 분기용.
 export function krSinglePriceSession(): "PRE" | "POST" {
