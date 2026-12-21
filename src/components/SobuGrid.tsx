@@ -78,6 +78,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote: quoteIn, dimOf, etfs,
   });
   // ETF 도 칸마다(사용자 2026-12-17 "ETF도 sub섹션별로", "모든 업종에") — 칸 이름은 lib/sectorEtfRows 한 벌. 칸을 못 찾은 ETF 만 아래 블럭에
   const etfRest: string[] = [];
+  const etfSet = new Set(etfs ?? []);   // ETF 카드는 보라 테두리 — 종목과 한눈에 구분(사용자 2026-12-21). 보라 = 이 화면 ETF 색
   for (const e of etfs ?? []) {
     const ri = labels.indexOf(SECTOR_ETF_ROW[e] ?? "\u0000");
     const bx = ri < 0 ? (boxes.length === 1 ? boxes[0] : undefined) : boxes[ri >= 4 && boxes[3] ? 3 : ri];   // 한 판(묶어 보기·하위 칸 하나)이면 ETF 도 그 판 국내 블럭에
@@ -132,7 +133,7 @@ export function SobuGrid({ rows, labels, leadByRow, quote: quoteIn, dimOf, etfs,
     };
     // 카드 왼쪽 아래 공시 종류 꼬리표는 QuoteCard 가 직접 붙인다(DiscTags — 지수·내 종목 카드와 같은 부품)
     return (
-      <div key={sym} className={`relative rounded-lg transition ${peek?.code === code ? "ring-4 ring-amber-400 shadow-lg z-20" : ""}`}
+      <div key={sym} className={`relative rounded-lg transition ${peek?.code === code ? "ring-4 ring-amber-400 shadow-lg z-20" : etfSet.has(sym) ? "ring-2 ring-violet-400" : ""}`}
            data-sobu-card>   {/* 카드 전체 hover 는 뺐다 — 아래 📰 버튼에만(사용자 2026-11-07 "카드에 올리면 나오는 레이어 없애고, 뉴스도 버튼으로, hover 는 버튼에만") */}
         {renderCard ? renderCard(sym)
           : <QuoteCard code={code} name={NAME.get(sym) ?? sym} px={q && q.price > 0 ? q : undefined} reg={q?.reg} dim={dimOf?.(sym)} className="w-full h-[84px]" />}
