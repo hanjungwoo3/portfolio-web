@@ -7,7 +7,7 @@ import { OptReadBox } from "./OptReadBox";
 import { optRead } from "../lib/optRead";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueries } from "@tanstack/react-query";
-import { fetchTossUs5mHours, fetchYahooBatch } from "../lib/api";
+import { fetchTossUs5mHours, fetchYahooBatch, fetchTossNewsLink } from "../lib/api";
 import { isMarketOpen } from "../lib/format";
 import { usSessionLabel, comboPct } from "../lib/avgMarket";
 import { SemiChipRow, UsSemiMoreCards } from "./SemiDashTab";
@@ -16,7 +16,7 @@ import { bigThreshold, wonStep } from "../lib/useTickFlow";
 import { useSeohak } from "../lib/seohak";
 import { openExternal } from "../lib/toss";
 import { ShortRatioBox } from "./ShortRatioBox";
-import { openForeignStockInfo } from "../lib/foreignInfo";
+import { openForeignStockInfo, fetchTossForeignOverview, fetchTossCompanyNews } from "../lib/foreignInfo";
 import { fetchOptionExpiries, fetchOptionChain, fetchOptionVolumes, nearStrikesDesc, summarizeOptions, type OptionStrike } from "../lib/usOptions";
 
 const STOCKS = US_SEMI_STOCKS;   // 목록은 lib/usTickFlow 한 벌(배경 수집과 같이)
@@ -318,6 +318,8 @@ function StockPanel({ onPct, chartH, s, inInfo, flow, kd, pastName, shortDays, h
               </div>
             ) : <div className="text-[10.5px] text-gray-400">아직 없음</div>}
           </div>
+          {/* 뉴스 — 큰 체결 아래(사용자 2026-12-21 "그래프 아래에 뉴스") · 종목정보 창과 같은 토스 뉴스(캐시 공유) */}
+          <UsNewsList toss={s.toss} />
         </div>
         <div className="mt-1.5 sm:mt-1 sm:w-[270px] sm:shrink-0">
           {/* 오른쪽 = 옵션 행사가별(기본 열림, 사용자 2026-12-17) — 큰 체결은 그래프 아래 왼쪽으로 옮겼다 */}
@@ -326,6 +328,32 @@ function StockPanel({ onPct, chartH, s, inInfo, flow, kd, pastName, shortDays, h
                          help={<>그날 체결된 주식 중 '빌려서 판 것(공매도)'으로 보고된 거래량의 비중입니다(FINRA). 시장조성 물량이 섞여 평소에도 30~50%라 값 자체보다 <b>평소(20일 평균)보다 높아졌는지</b>를 봅니다. 높아지면 하락에 거는 매도가 늘었다는 뜻이고, 공매도 '잔고'는 아닙니다. 하루 늦게 반영됩니다.</>} />
         </div>
       </div>
+    </div>
+  );
+}
+
+// 종목 뉴스 몇 줄 — 토스(한국어 번역), 누르면 원문. companyCode 는 개요에서(종목정보 창과 같은 조회 키라 한 번만 부른다)
+function UsNewsList({ toss }: { toss: string }) {
+  const ovQ = useQuery({ queryKey: ["toss-foreign-overview", toss], queryFn: () => fetchTossForeignOverview(toss), enabled: !!toss, staleTime: 6 * 3600_000, retry: 1 });
+  const cc = ovQ.data?.companyCode ?? "";
+  const newsQ = useQuery({ queryKey: ["toss-co-news", cc], queryFn: () => fetchTossCompanyNews(cc), enabled: !!cc, staleTime: 5 * 60_000, refetchInterval: 10 * 60_000, retry: 1 });
+  const list = newsQ.data ?? [];
+  return (
+    <div className="mt-1.5">
+      <div className="text-[11px] font-bold text-gray-600">📰 뉴스 <span className="font-normal text-gray-400">토스 · 한국어 번역</span></div>
+      {list.length ? (
+        <div className="mt-0.5 max-h-[110px] overflow-y-auto overscroll-contain [scrollbar-width:thin]">
+          {list.map(n => (
+            <button key={n.id} type="button" title={n.text.slice(0, 300)}
+                    onClick={() => void fetchTossNewsLink(n.id).then(u => openExternal(u ?? `https://www.tossinvest.com/stocks/${toss}/news`))}
+                    className="flex w-full items-baseline gap-1.5 text-left text-[11.5px] leading-snug py-0.5 hover:bg-gray-50">
+              <span className="shrink-0 text-[10.5px] text-gray-400 tabular-nums">{n.at.slice(5, 16).replace("T", " ")}</span>
+              <span className="min-w-0 truncate text-gray-800">{n.title}</span>
+              <span className="shrink-0 text-[10px] text-gray-400">{n.source}</span>
+            </button>
+          ))}
+        </div>
+      ) : <div className="text-[10.5px] text-gray-400">{newsQ.isLoading || ovQ.isLoading ? "불러오는 중…" : "뉴스 없음"}</div>}
     </div>
   );
 }
