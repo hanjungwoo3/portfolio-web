@@ -31,6 +31,15 @@ function byStock(rows: Row[]): { key: string; code?: string; name: string; group
   return [...m.values()];
 }
 
+// 정렬 — 최신(공시 시각) / 시총 / 거래대금 / 등락률(사용자 2026-12-21). 고른 값은 기억
+type DiscSort = "time" | "cap" | "value" | "pct";
+const DISC_SORTS: [DiscSort, string][] = [["time", "최신"], ["cap", "시총"], ["value", "거래대금"], ["pct", "등락률"]];
+const DISC_SORT_KEY = "disc_feed_sort";
+function loadDiscSort(): DiscSort {
+  try { const v = localStorage.getItem(DISC_SORT_KEY); if (v && DISC_SORTS.some(([k]) => k === v)) return v as DiscSort; } catch { /* 없음 */ }
+  return "time";
+}
+
 // onSelectGroup — 그룹 단추를 뺀 뒤로 안 쓴다(부르는 쪽 호환으로 남김, 사용자 2026-11-10)
 export function DisclosureFeed({ items }: { items: ConsensusItem[]; onSelectGroup?: (g: string) => void }) {
   const today = kstToday();
@@ -64,6 +73,8 @@ export function DisclosureFeed({ items }: { items: ConsensusItem[]; onSelectGrou
   const narrow = useNarrow();
   const [showSearch, setShowSearch] = useState(false);
   const [showFilter, setShowFilter] = useState(false);
+  const [sortBy, setSortByRaw] = useState<DiscSort>(loadDiscSort);
+  const setSortBy = (v: DiscSort) => { setSortByRaw(v); try { localStorage.setItem(DISC_SORT_KEY, v); } catch { /* 이번만 */ } };
 
   const kr = useMemo(() => items.filter(it => /^[\dA-Za-z]{6}$/.test(it.ticker) && /\d/.test(it.ticker)), [items]);
   const byCode = useMemo(() => new Map(kr.map(it => [it.ticker, it])), [kr]);
@@ -96,6 +107,24 @@ export function DisclosureFeed({ items }: { items: ConsensusItem[]; onSelectGrou
     const t = code ? pxList?.find(p => p.ticker === code) : undefined;
     return t && t.prevClose > 0 ? { price: t.price, pct: ((t.price - t.prevClose) / t.prevClose) * 100 } : undefined;
   };
+  // 정렬 — 값이 아직 없는 종목(시세 전·200종목 넘음)은 뒤로, 같으면 원래 순서(최신)
+  const metricOf = (code?: string): number | null => {
+    if (!code || sortBy === "time") return null;
+    if (sortBy === "pct") return pxOf(code)?.pct ?? null;
+    const t = tv?.get(code);
+    const v = !t ? 0 : sortBy === "cap" ? (t.marketCap || t.aum) : t.valueTraded;
+    return v > 0 ? v : null;
+  };
+  const shown = sortBy === "time" ? stocks : stocks.map((st, i) => ({ st, i, v: metricOf(st.code) }))
+    .sort((a, b) => (a.v == null ? 1 : 0) - (b.v == null ? 1 : 0) || (b.v ?? 0) - (a.v ?? 0) || a.i - b.i).map(x => x.st);
+  const sortSeg = (
+    <span className="shrink-0 inline-flex rounded border border-gray-300 overflow-hidden text-[11px] font-bold" title="카드 정렬 — 최신 = 공시 시각, 나머지는 큰 순">
+      {DISC_SORTS.map(([k, l]) => (
+        <button key={k} type="button" onClick={() => setSortBy(k)}
+                className={`px-1.5 py-0.5 whitespace-nowrap ${sortBy === k ? "bg-gray-800 text-white" : "bg-white text-gray-600 hover:bg-gray-100"}`}>{l}</button>
+      ))}
+    </span>
+  );
   const isNewRow = (r: Row) => isToday && now - Date.parse(`${r.date}T${r.time}:00+09:00`) < NEW_MIN * 60_000;
   const toggleCat = (c: DiscCat) => setCats(prev => { const n = new Set(prev); if (n.has(c)) n.delete(c); else n.add(c); return n; });
   const navBtn = "px-2 py-0.5 rounded border border-gray-300 bg-white text-gray-600 hover:bg-gray-50 text-xs disabled:opacity-30";
@@ -147,6 +176,7 @@ export function DisclosureFeed({ items }: { items: ConsensusItem[]; onSelectGrou
             </div>
           </div>
         )}
+        <div className="flex items-center gap-1.5"><span className="text-[11px] text-gray-500">정렬</span>{sortSeg}</div>
         {/* 종류 — 한 줄 가로 넘김 */}
         <div className="flex gap-1 overflow-x-auto whitespace-nowrap pb-0.5 [scrollbar-width:none]">
           {DISC_CATS.map(c => { const n = catCount(c); return (
@@ -188,6 +218,7 @@ export function DisclosureFeed({ items }: { items: ConsensusItem[]; onSelectGrou
           <input type="checkbox" checked={importantOnly} onChange={e => setImportantOnly(e.target.checked)} className="w-3.5 h-3.5 accent-blue-600" />
           중요만{hidden > 0 && <span className="text-gray-400">(숨김 {hidden})</span>}
         </label>
+        <span className="inline-flex items-center gap-1 text-[11px] text-gray-500">정렬 {sortSeg}</span>
         <span className="ml-auto text-[10px] text-gray-400">
           DART 유가·코스닥 {dart.length}건{isToday ? " · 10분마다" : ""}
           {dartDay?.source === "server" && dartDay.builtAt ? ` · 서버 ${new Date(Date.parse(dartDay.builtAt) + 9 * 3600_000).toISOString().slice(11, 16)} 갱신`
@@ -220,7 +251,7 @@ export function DisclosureFeed({ items }: { items: ConsensusItem[]; onSelectGrou
         : (
         // 종목 = 카드 한 장(왼쪽 시세 · 오른쪽 그날 공시), 넓은 화면 한 줄 3장
         <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-2 items-start">
-          {stocks.map(st => (
+          {shown.map(st => (
             <div key={st.key} className={`pg-card rounded-lg border border-gray-200 bg-white p-1.5 ${narrow ? "" : "flex gap-2"}`}>
               {/* 휴대폰 = 머리줄(이름·가격·등락) 하나 — 타일이 폭을 먹어 제목이 3~4줄로 꺾였다 */}
               {narrow ? (() => { const px = pxOf(st.code);
