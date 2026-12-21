@@ -378,11 +378,11 @@ interface ValuationTableTabProps {
 }
 
 export function ValuationTableTab({ onOpenValuation }: ValuationTableTabProps) {
-  // 섹터 선택(반도체·반도체 소부장·대장주 페이지 섹터들) — 섹터 안에서 비교한다.
+  // 섹터 선택(업종별 페이지 업종들, lib/sectorPresets) — 섹터 안에서 비교한다.
   //   '관심종목'(내가 추가한 종목 전체) 묶음은 뺐다(사용자 결정 2026-10-06). 예전에 고른 값이면 첫 섹터로.
   const presets = useMemo(() => sectorPresets(), []);
   // 열 때마다 반도체부터(마지막 섹터를 기억하던 건 뺐다 — 사용자 결정 2026-10-06)
-  const [presetKey, setPresetKey] = useState("semi");
+  const [presetKey, setPresetKey] = useState(() => presets[0]?.key ?? "");
   const preset = presets.find(p => p.key === presetKey) ?? presets[0];
   const pickPreset = (k: string) => { setPresetKey(k); setSub("all"); };
   // 시장 필터 — 전체 / 코스피 / 코스닥 (시장은 네이버 상세로 알아낸다 — 아직 모르는 종목은 '전체' 에만)
@@ -623,7 +623,7 @@ export function ValuationTableTab({ onOpenValuation }: ValuationTableTabProps) {
           );
         })}
       </div>
-      <div className="flex items-center gap-2 px-1">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-1 [&>*]:whitespace-nowrap">   {/* 좁은 폰에서 단추 글자가 세로로 꺾였다 — 줄바꿈(2026-12-21) */}
         <span className="text-sm font-bold text-gray-800">📊 {preset.label} 섹터 비교</span>
         <span className="inline-flex rounded border border-gray-300 overflow-hidden text-[12px] font-bold">
           {([["all", "전체"], ["KOSPI", "코스피"], ["KOSDAQ", "코스닥"]] as const).map(([k, l]) => (
@@ -634,7 +634,7 @@ export function ValuationTableTab({ onOpenValuation }: ValuationTableTabProps) {
           ))}
         </span>
         {preset.subOrder && (
-          <span className="inline-flex rounded border border-gray-300 overflow-hidden text-[12px] font-bold">
+          <span className="inline-flex flex-wrap rounded border border-gray-300 overflow-hidden text-[12px] font-bold">
             {["all", ...preset.subOrder].map(k => (
               <button key={k} onClick={() => setSub(k)}
                       className={`px-2 py-0.5 ${sub === k ? "bg-indigo-600 text-white" : "bg-white text-gray-600 hover:bg-gray-100"}`}>
