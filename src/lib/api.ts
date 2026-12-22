@@ -1026,12 +1026,15 @@ function bizdateToLabel(d: string): string {
   return /^\d{8}$/.test(d) ? `${d.slice(2, 4)}.${d.slice(4, 6)}.${d.slice(6, 8)}` : d;
 }
 
-export async function fetchMarketDeposit(): Promise<MarketDepositData | null> {
-  const resp = await fetchProxied(
-    "https://stock.naver.com/api/domestic/market/trendDeposit?page=0&size=20");
-  if (!resp.ok) return null;
-  const json = await resp.json() as { content?: Array<Record<string, string>> };
-  const content = json.content ?? [];
+/** pages = 200일 묶음 수 — 1이면 최근 200일, 2면 400일(1년 보기용). 기간 자르기는 화면에서(사용자 2026-12-22 "기간 1달·3달·1년")
+ *  ⚠️ page/size 는 무시되고 startIdx(페이지 번호)/pageSize 가 먹는다, pageSize 상한 200(260 이상은 0건) — 실측 */
+export async function fetchMarketDeposit(pages = 1): Promise<MarketDepositData | null> {
+  const resps = await Promise.all(Array.from({ length: pages }, (_, i) => fetchProxied(
+    `https://stock.naver.com/api/domestic/market/trendDeposit?startIdx=${i}&pageSize=200`)));
+  if (!resps[0].ok) return null;
+  const parts = await Promise.all(resps.map(r => (r.ok ? r.json() as Promise<{ content?: Array<Record<string, string>> }> : Promise.resolve({ content: [] }))));
+  const seen = new Set<string>();
+  const content = parts.flatMap(j => j.content ?? []).filter(c => { const k = c.bizdate ?? ""; if (seen.has(k)) return false; seen.add(k); return true; });
   if (content.length === 0) return null;
   const num = (s?: string) => Number(String(s ?? "").replace(/,/g, ""));
   const rows: Record<FundFlowKey, number>[] = [];
@@ -1041,7 +1044,7 @@ export async function fetchMarketDeposit(): Promise<MarketDepositData | null> {
     let ok = true;
     for (const { key, field } of FUND_FLOW_FIELDS) {
       const v = num(c[field]);
-      if (!Number.isFinite(v)) { ok = false; break; }
+      if (!Number.isFinite(v) || v <= 0) { ok = false; break; }   // 0 = 빠진 날(실측 2025-07-08 혼합형 0) — 그날은 건너뛴다
       row[key] = v;
     }
     if (ok) { rowDates.push(bizdateToLabel(c.bizdate ?? "")); rows.push(row); }
@@ -1049,7 +1052,7 @@ export async function fetchMarketDeposit(): Promise<MarketDepositData | null> {
   if (!rows.length) return null;
   // 응답은 최신→과거 순. 기존 코드와 같은 형태로 맞춘다.
   const latest = rows[0], prev = rows[1];
-  const idx = rows.slice(0, 20).map((_, i) => i).reverse();   // 과거→최신 인덱스
+  const idx = rows.map((_, i) => i).reverse();   // 과거→최신 인덱스(받은 만큼 전부, 자르기는 화면에서)
   return {
     date: rowDates[0],
     dates: idx.map(i => rowDates[i]),

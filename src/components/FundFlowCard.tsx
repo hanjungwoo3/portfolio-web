@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useNarrow } from "../lib/useNarrow";
 import { useQuery } from "@tanstack/react-query";
-import { fetchMarketDeposit, type MarketDepositData, type FundFlowKey } from "../lib/api";
+import { fetchMarketDeposit, fetchYahooPriceHistory, type MarketDepositData, type FundFlowKey } from "../lib/api";
 
 // 증시 자금동향 — 고객예탁금·신용잔고·주식형/채권형/혼합형 펀드.
 //   계열마다 독립 패널 하나씩, 한 줄에 다섯 개. 예전엔 성격별로 두 묶음에 겹쳐 그렸는데
@@ -39,7 +39,7 @@ function fmtDiff(eok: number): string {
   return jo >= 0.01 ? `${sign}${jo.toFixed(2)}조` : `${sign}${Math.abs(eok).toLocaleString()}억`;
 }
 const diffColor = (d: number) => (d > 0 ? "text-rose-600" : d < 0 ? "text-blue-600" : "text-gray-400");
-const ddFmt = (d: string) => (d?.length >= 8 ? d.slice(3) : d);   // "26.07.06" → "07.06"
+const ddFmt = (d: string, withYear = false) => (d?.length >= 8 ? (withYear ? d.slice(0, 5) : d.slice(3)) : d);   // "26.07.06" → "07.06" · 1년 보기는 "26.07"
 
 // 눈금 nice-bounds
 function niceBounds(min: number, max: number, ticks: number) {
@@ -58,9 +58,10 @@ function niceBounds(min: number, max: number, ticks: number) {
 // hover 는 카드가 들고 다섯 패널이 공유한다 — 한 곳에 올리면 같은 날짜의 값이 다섯 군데서
 //   동시에 바뀐다. 예탁금이 빠질 때 신용이 같이 빠졌는지 같은 건 그렇게 봐야 읽힌다.
 //   값은 패널 헤더의 큰 숫자가 대신 보여준다. 툴팁 다섯 개가 동시에 뜨면 서로를 가린다.
-function MiniChart({ series, dates, color, hover, onHover, small = false }: {
+function MiniChart({ series, dates, color, hover, onHover, small = false, bg }: {
   series: number[]; dates: string[]; color: string;
   hover: number | null; onHover: (i: number | null) => void; small?: boolean;
+  bg?: (number | null)[];   // 배경 코스피(같은 날짜 순) — 눈금 없이 칸 높이에 맞춰 늘인다(사용자 2026-12-22 "배경에 kospi 그래프")
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   if (series.length < 2) return <div className="h-[92px]" />;
@@ -83,7 +84,12 @@ function MiniChart({ series, dates, color, hover, onHover, small = false }: {
     const jo = t / 10000;
     ticks.push({ y: y(t), text: jo >= 100 ? jo.toFixed(0) : jo.toFixed(1) });
   }
-  const xIdx = [0, Math.round((n - 1) / 2), n - 1];
+  const bgv = bg?.filter((v): v is number => v != null) ?? [];
+  const bgLo = bgv.length ? Math.min(...bgv) : 0, bgHi = bgv.length ? Math.max(...bgv) : 1;
+  const by = (v: number) => mT + ph * 0.08 + (1 - (v - bgLo) / (bgHi - bgLo || 1)) * ph * 0.84;
+  let bgPath = "";
+  if (bg && bgv.length > 1) { let started = false; bg.forEach((v, i) => { if (v == null) return; bgPath += `${started ? "L" : "M"}${x(i).toFixed(1)},${by(v).toFixed(1)}`; started = true; }); }
+  const xIdx = n > 60 ? [0, Math.round((n - 1) / 4), Math.round((n - 1) / 2), Math.round((n - 1) * 3 / 4), n - 1] : [0, Math.round((n - 1) / 2), n - 1];   // 긴 기간은 눈금 5개
 
   // 화면 px → viewBox 좌표 → 데이터 인덱스.
   //   width="100%" + preserveAspectRatio 로 높이가 비율대로 따라오므로 레터박스가 없다.
@@ -112,10 +118,11 @@ function MiniChart({ series, dates, color, hover, onHover, small = false }: {
           <text x={mL - 2} y={t.y + 2.4} textAnchor="end" fontSize="7" fill="#9ca3af">{t.text}</text>
         </g>
       ))}
+      {bgPath && <path d={bgPath} fill="none" stroke="#9ca3af" strokeOpacity={0.45} strokeWidth={1.2} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
       {xIdx.map((i, k) => (
         <text key={k} x={x(i)} y={H - 3}
               textAnchor={k === 0 ? "start" : k === xIdx.length - 1 ? "end" : "middle"}
-              fontSize="7" fill="#9ca3af">{ddFmt(dates[i])}</text>
+              fontSize="7" fill="#9ca3af">{ddFmt(dates[i], n > 120)}</text>
       ))}
       <path d={series.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ")}
             fill="none" stroke={color} strokeWidth={1.6}
@@ -134,9 +141,9 @@ function MiniChart({ series, dates, color, hover, onHover, small = false }: {
   );
 }
 
-function Panel({ metric, dates, hover, onHover, small = false }: {
+function Panel({ metric, dates, hover, onHover, small = false, bg }: {
   metric: MarketDepositData["metrics"][number]; dates: string[];
-  hover: number | null; onHover: (i: number | null) => void; small?: boolean;
+  hover: number | null; onHover: (i: number | null) => void; small?: boolean; bg?: (number | null)[];
 }) {
   const color = COLOR[metric.key];
   const s = metric.series;
@@ -158,7 +165,7 @@ function Panel({ metric, dates, hover, onHover, small = false }: {
       <div className="text-base font-extrabold tabular-nums text-gray-900 leading-none mb-1">
         {fmtJo(value)}
       </div>
-      <MiniChart series={s} dates={dates} color={color} hover={hover} onHover={onHover} small={small} />
+      <MiniChart series={s} dates={dates} color={color} hover={hover} onHover={onHover} small={small} bg={bg} />
       <div className="text-[10px] text-gray-400 leading-tight mt-0.5 truncate" title={HINT[metric.key]}>
         {HINT[metric.key]}
       </div>
@@ -166,14 +173,41 @@ function Panel({ metric, dates, hover, onHover, small = false }: {
   );
 }
 
+// 기간 — 1달·3달·1년(거래일 수), 고른 값 기억(사용자 2026-12-22 "기간을 늘릴 수 있어? 1년?")
+type Range = "1m" | "3m" | "1y" | "3y" | "5y";
+// yr = 배경 코스피 일봉 기간(야후) — 고른 기간보다 넉넉히
+const RANGES: { key: Range; label: string; days: number; yr: string }[] = [
+  { key: "1m", label: "1달", days: 20, yr: "6mo" }, { key: "3m", label: "3달", days: 60, yr: "6mo" }, { key: "1y", label: "1년", days: 250, yr: "2y" },
+  { key: "3y", label: "3년", days: 750, yr: "5y" }, { key: "5y", label: "5년", days: 1250, yr: "10y" }];   // 더 길게(사용자 2026-12-22) — 200일마다 요청 1번, 고를 때만
+const RANGE_KEY = "fund_flow_range";
+const loadRange = (): Range => { try { const v = localStorage.getItem(RANGE_KEY); return v === "3m" || v === "1y" || v === "3y" || v === "5y" ? v : "1m"; } catch { return "1m"; } };
+
 export function FundFlowCard() {
-  const { data } = useQuery<MarketDepositData | null>({
-    queryKey: ["marketDeposit"],
-    queryFn: fetchMarketDeposit,
+  const [range, setRangeS] = useState<Range>(loadRange);
+  const setRange = (r: Range) => { setRangeS(r); try { localStorage.setItem(RANGE_KEY, r); } catch { /* 저장 못 해도 화면은 바뀐다 */ } };
+  const { days, yr } = RANGES.find(r => r.key === range)!;
+  const pages = Math.ceil(days / 200);   // 한 번에 200일까지 — 1년 2번 · 3년 4번 · 5년 7번
+  const { data: full } = useQuery<MarketDepositData | null>({
+    queryKey: ["marketDeposit", pages],
+    queryFn: () => fetchMarketDeposit(pages),
     staleTime: 10 * 60 * 1000,
     refetchInterval: 30 * 60 * 1000,
     refetchOnWindowFocus: false,
+    placeholderData: prev => prev,
   });
+  const kq = useQuery({ queryKey: ["fund-kospi", yr], queryFn: () => fetchYahooPriceHistory("^KS11", yr), staleTime: 3 * 3600_000, retry: 1 });
+  const data = full ? { ...full, dates: full.dates.slice(-days), metrics: full.metrics.map(m => ({ ...m, series: m.series.slice(-days) })) } : full;
+  // 배경 코스피 — 자금동향 날짜("26.12.18")에 맞춘 종가, 그날 없으면 직전 거래일 값
+  const kMap = new Map((kq.data ?? []).map(p => [p.date, p.close]));
+  const kSorted = [...kMap.keys()].sort();
+  const kospiOn = (lab: string): number | null => {
+    const iso = `20${lab.slice(0, 2)}-${lab.slice(3, 5)}-${lab.slice(6, 8)}`;
+    const v = kMap.get(iso); if (v != null) return v;
+    let lo = 0, hi = kSorted.length - 1, best: string | null = null;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (kSorted[m] <= iso) { best = kSorted[m]; lo = m + 1; } else hi = m - 1; }
+    return best && kSorted[0] <= iso ? kMap.get(best) ?? null : null;
+  };
+  const bg = data && kMap.size ? data.dates.map(kospiOn) : undefined;
   // 훅은 early return 위에 — 데이터가 없는 렌더에서도 호출 순서가 같아야 한다.
   const [hover, setHover] = useState<number | null>(null);
   const narrow = useNarrow();
@@ -186,7 +220,17 @@ export function FundFlowCard() {
   if (metrics.length === 0) return null;
 
   const hoverDate = hover == null ? null : data.dates[Math.min(hover, data.dates.length - 1)];
+  const hoverK = hover == null || !bg ? null : bg[Math.min(hover, bg.length - 1)];
 
+  // 기간 단추 — PC 는 오른쪽 위 날짜 옆, 휴대폰은 제목을 가려서 카드 안 첫 줄로
+  const rangeSeg = (
+    <span className="inline-flex rounded border border-gray-300 bg-white overflow-hidden text-[10px]">
+      {RANGES.map(r => (
+        <button key={r.key} type="button" onClick={() => setRange(r.key)}
+                className={`px-1.5 leading-4 ${range === r.key ? "bg-gray-700 text-white font-bold" : "text-gray-500 hover:bg-gray-100"}`}>{r.label}</button>
+      ))}
+    </span>
+  );
   return (
     <div className="relative rounded-xl border border-gray-300 bg-white pg-box pg-render p-2.5 pt-4 mt-1.5"
          onMouseLeave={() => setHover(null)}
@@ -197,16 +241,18 @@ export function FundFlowCard() {
         💰 증시 자금동향 <span className="text-[10px] text-gray-400">↗</span>
       </a>
       {/* 기준 날짜 — 다섯 패널의 숫자가 전부 이 날짜 값이다. 자리를 비워 두면 레이아웃이 흔들린다. */}
-      <div className="absolute -top-2.5 right-3 z-10 text-[10px] tabular-nums h-4">
+      <div className="absolute -top-2.5 right-3 z-10 text-[10px] tabular-nums h-4 flex items-center gap-1.5">
+        {!narrow && rangeSeg}
         {hoverDate
-          ? <span className="px-1.5 py-0.5 rounded bg-gray-800 text-white font-bold">{hoverDate} 기준 · 증감은 전일 대비</span>
+          ? <span className="px-1.5 py-0.5 rounded bg-gray-800 text-white font-bold">{hoverDate} 기준 · 증감은 전일 대비{hoverK != null && <> · 코스피 {hoverK.toLocaleString(undefined, { maximumFractionDigits: 0 })}</>}</span>
           : <span className="px-1.5 py-0.5 rounded bg-white border border-gray-200 text-gray-400">
-              {data.dates[data.dates.length - 1]} 기준
+              {data.dates[data.dates.length - 1]} 기준{bg && <> · <span className="text-gray-400">회색 선 = 코스피</span></>}
             </span>}
       </div>
+      {narrow && <div className="flex justify-end mb-1">{rangeSeg}</div>}
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-1.5">
         {metrics.map(m => (
-          <Panel key={m.key} metric={m} dates={data.dates} hover={hover} onHover={setHover} small={narrow} />
+          <Panel key={m.key} metric={m} dates={data.dates} hover={hover} onHover={setHover} small={narrow} bg={bg} />
         ))}
       </div>
     </div>
