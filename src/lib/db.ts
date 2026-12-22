@@ -1,4 +1,6 @@
 import Dexie, { type Table } from "dexie";
+import { getDrawerPinsForSync, setDrawerPins } from "./drawerPins";
+import { getSobuMarksForSync, setSobuMarks } from "./sobuMarks";
 import type { Stock, Memo } from "../types";
 import { getDeposits, getDeposit, setDeposit, replaceAllDeposits, getPendingBuys, setPendingBuy, movePendingItems, replaceAllPendingBuys, type PendingBuyItem } from "./deposits";
 import { getGroupFolders, setGroupFolders, type GroupFolder } from "./groupFolders";
@@ -514,6 +516,8 @@ export interface ExportPayload {
     personalProxies?: PersonalProxy[];   // 전용 프록시 목록 ({url, enabled})
     personalPollMs?: number;             // 폴링 주기(ms)
     linkedGroups?: LinkedGroups;         // 증권사 연동 그룹 메타(어느 그룹이 어느 계좌의 거울인가 — 비밀 없음)
+    drawerPins?: string[];               // 지수 서랍 📌 고정(고른 적 있을 때만)
+    sobuBoxMarks?: string[];             // 업종별 하위 칸 체크(메뉴 노랑, 있을 때만)
   };
 }
 export async function exportAll(): Promise<ExportPayload> {
@@ -555,6 +559,8 @@ export async function exportAll(): Promise<ExportPayload> {
       personalProxies: getPersonalProxies(),
       personalPollMs: getPersonalPollMs(),
       linkedGroups: getLinkedGroups(),
+      drawerPins: getDrawerPinsForSync(),     // 사용자 2026-12-23 "체크값과 지수 고정값 sync"
+      sobuBoxMarks: getSobuMarksForSync(),
     },
   };
 }
@@ -580,6 +586,8 @@ export function applyImportedSettings(settings?: ExportPayload["settings"]): voi
   else if (settings.personalProxyUrl !== undefined) setPersonalProxyUrl(settings.personalProxyUrl);
   if (typeof settings.personalPollMs === "number") setPersonalPollMs(settings.personalPollMs);
   if (settings.linkedGroups) setLinkedGroups(mergeLinkedGroups(getLinkedGroups(), settings.linkedGroups));
+  if (Array.isArray(settings.drawerPins)) setDrawerPins(settings.drawerPins);
+  if (Array.isArray(settings.sobuBoxMarks)) setSobuMarks(settings.sobuBoxMarks);
 }
 
 // 연동 메타 받기 — 계좌·그룹은 Drive 대로, 기기가 스스로 쓰는 값(갱신 시각·오류·평단 환산 기억)은 같은 계좌면 이 기기 것을 지킨다.

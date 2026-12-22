@@ -185,6 +185,9 @@ export function normalize(p: ExportPayload): string {
     linkedGroups: s.linkedGroups
       ? Object.fromEntries(Object.keys(s.linkedGroups).sort().map(g => [g, { broker: s.linkedGroups![g].broker, accountSeq: s.linkedGroups![g].accountSeq }]))
       : null,
+    // 지수 📌 고정·업종 칸 체크(사용자 2026-12-23) — 값이 있을 때만 넣는다. 늘 넣으면 업데이트 직후 모든 기기의 저장된 지문과 달라져 충돌을 한 번 더 물었다
+    ...(s.drawerPins ? { drawerPins: [...s.drawerPins] } : {}),
+    ...(s.sobuBoxMarks?.length ? { sobuBoxMarks: [...s.sobuBoxMarks].sort() } : {}),
   };
   return JSON.stringify({ holdings, memos, trades, settings });
 }

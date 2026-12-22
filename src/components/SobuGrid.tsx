@@ -3,6 +3,7 @@
 //   칸 제목 옆 = 국내 종목 평균 등락률(동일가중) — 오늘 어느 단계가 강한지. PC 2×2, 모바일 세로로 한 칸씩.
 //   + 카드 왼쪽 아래 공시·뉴스 개수 — 누르면 떠 있는 창(칸 아래 목록은 뺐다, 사용자 2026-11-02). 공시 = 최근 5거래일 DART(최신공시와 같은 서버 파일) · 칸별 외국인·기관(금융투자 제외) 5·20일 순매수
 //     (크롤러 investor-flows.json — 수급 매집 탭과 같은 파일, 추가 호출 0). 사용자 2026-11-02 "1, 2번 진행".
+import { useSobuMarks, toggleSobuMark, boxMarkKey } from "../lib/sobuMarks";
 import { openCompare, compareTicker } from "../lib/compareNav";
 import { RegAftValue, useBoxRank } from "./SectorTabBar";
 import { useSobuShow } from "../lib/sobuShow";
@@ -69,16 +70,17 @@ export function SobuGrid({ rows, labels, leadByRow, quote: quoteIn, dimOf, etfs,
   const show = useSobuShow();   // 해외·국내·ETF 보기(사용자 2026-12-18) — 카드만 숨김, 칸 평균은 그대로
   const mkt = useAvgMarket();   // 해외/국내 단추 — 국내면 국내 종목이 위, 해외면 해외 대장주가 위(사용자 2026-12-01)
   // 다섯 단계 → 네 칸: 소재·부품을 한 칸으로
-  const boxes: { label: string; lead: string[]; kr: string[]; etf: string[]; first: string }[] = [];
+  const boxes: { label: string; lead: string[]; kr: string[]; etf: string[]; first: string; mk: string }[] = [];
   rows.forEach((r, i) => {
     const n = leadByRow[i] ?? 1;
     const lead = r.slice(0, n), kr = r.slice(n);
     if (i >= 4 && boxes[3]) { boxes[3].label = `${boxes[3].label}·${labels[i]}`; boxes[3].lead.push(...lead); boxes[3].kr.push(...kr); }
-    else boxes.push({ label: labels[i], lead: [...lead], kr: [...kr], etf: [], first: labels[i] });
+    else boxes.push({ label: labels[i], lead: [...lead], kr: [...kr], etf: [], first: labels[i], mk: boxMarkKey(labels[i] ?? "", r) });
   });
   // ETF 도 칸마다(사용자 2026-12-17 "ETF도 sub섹션별로", "모든 업종에") — 칸 이름은 lib/sectorEtfRows 한 벌. 칸을 못 찾은 ETF 만 아래 블럭에
   const etfRest: string[] = [];
   const etfSet = new Set(etfs ?? []);   // ETF 카드는 보라 테두리 — 종목과 한눈에 구분(사용자 2026-12-21). 보라 = 이 화면 ETF 색
+  const marks = useSobuMarks();   // 칸 체크 상태(체크한 칸 = 메뉴 탭 노랑, 사용자 2026-12-23)
   for (const e of etfs ?? []) {
     const ri = labels.indexOf(SECTOR_ETF_ROW[e] ?? "\u0000");
     const bx = ri < 0 ? (boxes.length === 1 ? boxes[0] : undefined) : boxes[ri >= 4 && boxes[3] ? 3 : ri];   // 한 판(묶어 보기·하위 칸 하나)이면 ETF 도 그 판 국내 블럭에
@@ -231,7 +233,10 @@ export function SobuGrid({ rows, labels, leadByRow, quote: quoteIn, dimOf, etfs,
         // 칸 순서 = 정의한 순서 그대로(등락률로 정렬하지 않음) — 시세마다 칸이 자리를 바꿔 너무 움직였다
         //   (사용자 2026-12-07 "하위 섹션은 정렬하지 않도록 — 메모리/디자인하우스 같은"). 칸 안 카드 정렬은 그대로.
         return { el: (
-          <div key={b.label} className={`rounded-lg border border-gray-200 bg-gray-50/50 pg-row p-2 ${table ? "break-inside-avoid mb-2" : ""} ${renderCard ? "min-w-0" : ""} ${band ? "xl:grid xl:row-span-3 xl:[grid-template-rows:subgrid] xl:gap-y-0" : ""}`}>
+          <div key={b.label} className={`relative rounded-lg border border-gray-200 bg-gray-50/50 pg-row p-2 ${table ? "break-inside-avoid mb-2" : ""} ${renderCard ? "min-w-0" : ""} ${band ? "xl:grid xl:row-span-3 xl:[grid-template-rows:subgrid] xl:gap-y-0" : ""}`}>
+            {/* 칸 체크 = 메뉴(업종 탭)만 노랑 — 칸 바탕은 그대로(이 기기만, 사용자 2026-12-23 "메모리, 파운드리, 팹리스 별로" · "배경은 메뉴만") */}
+            <input type="checkbox" checked={marks.has(b.mk)} onChange={() => toggleSobuMark(b.mk)} title="체크하면 메뉴(업종 탭)에서 이 칸을 노랗게 표시"
+                   className="absolute top-1 right-1 z-10 w-3.5 h-3.5 accent-yellow-500 cursor-pointer" />
             <div className="flex items-center gap-2 mb-1.5">
               {/* 칸 이름 + 그 아래 📈 비교(사용자 2026-11-17 "비교 버튼을 종목명 아래로") */}
               <div className="shrink-0 flex flex-col items-start gap-0.5">

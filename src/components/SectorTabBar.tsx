@@ -8,6 +8,7 @@ import { usePeriod, usePeriodVer, ensurePeriodBases, periodPctOf, periodWaiting 
 import { sobuSplitNow, useSobuSplit } from "../lib/sobuShow";
 import { SECTOR_ETF_ROW } from "../lib/sectorEtfRows";
 import { krPreNoTradeYet } from "../lib/format";
+import { useSobuMarks, boxMarkKey } from "../lib/sobuMarks";
 
 const KEY = "portfolio_sector_page_tab";
 const OVERVIEW = "overview";
@@ -28,6 +29,13 @@ function mergedOf(s: DashboardSection): DashboardSection {
   s.rows.forEach((r, i) => { const n = s.leadByRow?.[i] ?? 1; lead.push(...r.slice(0, n)); kr.push(...r.slice(n)); });
   const L = [...new Set(lead)], K = [...new Set(kr)].filter(x => !L.includes(x));
   return { ...s, rows: [[...L, ...K]], rowLabels: [s.short ?? s.label], leadByRow: [L.length] };
+}
+/** 체크한 칸이 든 탭 — 하위 칸 탭은 그 칸, 업종 탭은 하위 칸 중 하나라도(또는 묶어 보기 한 판을 체크) */
+function tabMarked(s: DashboardSection, marks: Set<string>): boolean {
+  if (!marks.size) return false;
+  if (s.rows.some((r, i) => marks.has(boxMarkKey(s.rowLabels?.[i] ?? "", r)))) return true;
+  const m = mergedOf(s);
+  return m !== s && marks.has(boxMarkKey(m.rowLabels?.[0] ?? "", m.rows[0] ?? []));
 }
 /** 탭 목록 — 맨 앞 '한눈에'(옛 순환매 페이지, 평균은 순환매 줄 종목) + 업종(sobuGrid). split = 하위 칸마다 탭(기본 = 지금 고른 보기) */
 export function sectorTabsOf(page: DashboardSection[], split: boolean = sobuSplitNow() === "sub"): DashboardSection[] {
@@ -90,9 +98,6 @@ function UpDownBar({ up, down }: { up: number; down: number }) {
     </span>
   );
 }
-/** 반도체 관련 탭(반도체 · 반도체 소부장, 나눠 보기 하위 칸 포함) — 메뉴에서 노란 바탕(사용자 2026-12-23 "업종별 메뉴에 반도체 관련 배경색 노랑") */
-const SEMI_TAB_IDS = new Set(["semiflow", "sobuflow"]);
-
 export function sectorAvg(s: DashboardSection, pctOf: (sym: string) => number | null, dimOf?: (sym: string) => boolean, afterOf?: (sym: string) => { reg: number; aft: number } | null, freshOf?: (sym: string) => number | null | undefined): SectorStat | null {
   // 종목마다 (정규, 장외|null) 쌍 → 평균·통합·상승/하락 수(지금 고른 정규·장외·통합 기준)(사용자 2026-11-30)
   const view = pctViewNow();
@@ -222,6 +227,7 @@ export function SectorTabBar({ sections, active, onChange, trailing, compact, av
   // 탭마다 평균은 한 번만 — 정렬과 그리기에서 두 번 계산하던 것(무거움 실측, 2026-11-13)
   // 1주·1달 — 고른 칸 먼저, 나머지 칸 종목 기준가를 뒤에서 받는다(하루 기억, 1주·1달 같은 1콜). 다 받은 칸부터 기간 평균으로 바뀌고 받는 중인 칸은 '…'·맨 아래
   const period = usePeriod(); usePeriodVer();
+  const marks = useSobuMarks();   // 카드 체크 종목이 든 탭 = 노란 바탕(사용자 2026-12-23)
   const perOn = !!priceOf && period !== "day";
   const allKey = perOn ? [...sections].sort((a, b) => Number(b.id === active) - Number(a.id === active)).flatMap(x => x.rows.flat()).join(",") : "";
   useEffect(() => { if (allKey) ensurePeriodBases([...new Set(allKey.split(","))]); }, [allKey]);
@@ -280,7 +286,7 @@ export function SectorTabBar({ sections, active, onChange, trailing, compact, av
         return (
           <button key={s.id} data-tab-id={s.id} onClick={() => onChange(s.id)} title="국내 종목 평균 등락률·오른/내린 종목 수(흐린 종목 제외)"
                   className={`relative shrink-0 inline-flex flex-col ${vertical ? "items-center text-center w-full px-1.5 py-1" : "items-center"} leading-tight rounded-xl border ${vertical ? "text-[13px]" : compact ? "px-2 py-0.5 text-[12px]" : "px-3 py-1 text-sm"} font-bold transition
-                              ${on ? "bg-indigo-50 text-indigo-900 border-indigo-600 ring-2 ring-indigo-600" : SEMI_TAB_IDS.has(s.id.split("#")[0]) ? "bg-yellow-50 text-gray-700 border-yellow-300 hover:bg-yellow-100" : "bg-white text-gray-600 border-gray-300 hover:bg-gray-50"}`}>
+                              ${on ? "bg-indigo-50 text-indigo-900 border-indigo-600 ring-2 ring-indigo-600" : tabMarked(s, marks) ? "bg-yellow-50 text-gray-700 border-yellow-300 hover:bg-yellow-100" : "bg-white text-gray-600 border-gray-300 hover:bg-gray-50"}`}>
             {/* 순위 = 왼쪽 위 책갈피(사용자 2026-12-19 "순서 숫자 넣자 · left 에는 종목명 말고 책갈피로") */}
             {vertical && order.has(s.id) && <span className={`absolute -top-1.5 -left-1 z-10 px-1 rounded text-[9.5px] font-bold tabular-nums leading-[13px] ${on ? "bg-indigo-200 text-indigo-700" : "bg-gray-200 text-gray-500"}`}>{order.get(s.id)}</span>}
             {/* 세로 탭 = 이름 오른쪽에 % · 아래 얇은 상승·하락 막대(사용자 2026-11-25 "% 오른쪽에") */}

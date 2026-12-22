@@ -10,6 +10,15 @@ function read(): string[] {
 }
 let cur = read();
 export function getDrawerPins(): string[] { return cur; }
+/** Drive 동기화용 — 사용자가 한 번이라도 고른 적 있을 때만(기본값은 안 보낸다 → 옛 지문과 같게, 사용자 2026-12-23 "지수 고정값 sync") */
+export function getDrawerPinsForSync(): string[] | undefined {
+  try { return localStorage.getItem(KEY) != null ? cur : undefined; } catch { return undefined; }
+}
+export function setDrawerPins(v: string[]): void {
+  cur = v.filter(x => typeof x === "string");
+  try { localStorage.setItem(KEY, JSON.stringify(cur)); } catch { /* 이번만 */ }
+  ls.forEach(f => f());
+}
 export function toggleDrawerPin(sym: string): void {
   cur = cur.includes(sym) ? cur.filter(x => x !== sym) : [...cur, sym];
   try { localStorage.setItem(KEY, JSON.stringify(cur)); } catch { /* 이번만 */ }

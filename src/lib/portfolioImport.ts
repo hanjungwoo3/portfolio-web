@@ -20,6 +20,8 @@ export interface ImportSettings {
   personalProxies?: { url: string; enabled: boolean }[];   // 전용 프록시 목록
   personalPollMs?: number;             // 폴링 주기(ms)
   linkedGroups?: LinkedGroups;         // 증권사 연동 그룹 메타(비밀 없음)
+  drawerPins?: string[];               // 지수 서랍 📌 고정
+  sobuBoxMarks?: string[];             // 업종별 하위 칸 체크
 }
 
 export type Detected =
@@ -115,6 +117,9 @@ function parseSettings(obj: Record<string, unknown>): ImportSettings | undefined
   if (typeof src.personalPollMs === "number") out.personalPollMs = src.personalPollMs;
   const lg = sanitizeLinkedGroups(src.linkedGroups);
   if (lg) out.linkedGroups = lg;
+  const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : undefined);
+  const dp = strs(src.drawerPins); if (dp) out.drawerPins = dp;
+  const bm = strs(src.sobuBoxMarks); if (bm) out.sobuBoxMarks = bm;
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
