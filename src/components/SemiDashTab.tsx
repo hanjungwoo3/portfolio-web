@@ -676,7 +676,7 @@ export function KrFlowGrid({ stocks, sortPct }: { stocks: readonly { code: strin
   const [hovT, setHovT] = useState<string | null>(null);
   const link: TickLink = { vis, setVis, hovT, setHovT };
   return (
-    <div className="grid gap-2 lg:grid-cols-2 min-[1400px]:grid-cols-4">   {/* 한 줄 4칸(사용자 2026-12-15) */}
+    <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 min-[1400px]:grid-cols-4 [&>*]:min-w-0">   {/* 한 줄 4칸(사용자 2026-12-15) · grid-cols-1 = 칸이 글자 폭만큼 화면 밖으로 넓어지지 않게(사용자 2026-12-23 "채팅 아이콘이 오른쪽으로 밀렸어") */}
       {stocks.map(s => (
         <KrFlowCell key={s.code} code={s.code} name={s.name} desc={s.desc} order={rank.get(s.code)}
                     price={pOf(s.code)?.price} base={pOf(s.code)?.prevClose || undefined} kospi={kospi} kospiBase={ks?.base} link={link} />
@@ -1633,7 +1633,7 @@ function FlowBox({ title, note, flow, unit, tabs, tab, onTab, bg, bgBase, endHM 
           </span>
         )}
       </div>
-      <div className="flex gap-2.5 tabular-nums">
+      <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 tabular-nums">   {/* 좁은 폰은 줄바꿈 — 연기금이 칸 밖으로 잘렸다(사용자 2026-12-23) */}
         {LINES.map(l => (
           // 위 범례는 칸이 좁다 — 단위(억원·계약) 글자는 빼고 숫자만(사용자 요청 2026-10-28). 단위는 칸 제목·아래 막대 줄에 있다
           <span key={l.k} className="whitespace-nowrap"><i className="inline-block w-2 h-0.5 mr-0.5 align-middle" style={{ background: l.color }} />{l.label} <b className={last ? up(val(last, l.k)) : "text-gray-300"}>{last ? (unit === "억" ? `${val(last, l.k) > 0 ? "+" : val(last, l.k) < 0 ? "−" : ""}${joEok(val(last, l.k)).replace(/억원$|원$/, "")}` : eok(val(last, l.k))) : "-"}</b></span>

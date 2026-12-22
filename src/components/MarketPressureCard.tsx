@@ -94,13 +94,13 @@ export function MarketPressureCard() {
           const on = pick === k;
           return (
             <button key={k} type="button" onClick={() => setPick(on ? null : k)}
-                    className={`relative text-left rounded-md border border-gray-200 border-l-4 ${bar} bg-white px-1.5 py-1 hover:bg-gray-50 ${on ? "ring-2 ring-indigo-300" : ""}`}>
+                    className={`relative min-w-0 text-left rounded-md border border-gray-200 border-l-4 ${bar} bg-white px-1.5 py-1 hover:bg-gray-50 ${on ? "ring-2 ring-indigo-300" : ""}`}>
               {r.series && r.series.length > 1 && <div className="absolute inset-x-0 bottom-0 h-[70%] opacity-35 pointer-events-none overflow-hidden rounded-b-md"><MiniLine data={r.series} ref0={r.ref} hiLast={r.hiLast} color={r.tag === "fuel" ? "#d97706" : r.tag === "better" ? "#e11d48" : r.tag === "worse" ? "#2563eb" : "#6b7280"} /></div>}
               <div className="relative text-[10.5px] text-gray-500 truncate">{r.title}</div>
               {/* 값과 방향을 한 줄로(사용자 2026-11-21 "3줄인데 2줄로") */}
               {/* 종목별 숫자 둘(대차잔고·공매도 비중)은 한 줄 통째로 — 꼬리표와 한 줄이면 잘렸다(사용자 2026-12-10) */}
               <div className={`relative flex items-baseline gap-1.5 min-w-0 ${(r.value ?? "").includes(" · ") ? "flex-wrap" : ""}`}>
-                <span className={`${(r.value ?? "").includes(" · ") ? "text-[12px] w-full whitespace-nowrap" : "text-[13px] truncate"} font-bold tabular-nums text-gray-900`} title={r.value}>{r.value ?? "—"}</span>
+                <span className={`${(r.value ?? "").includes(" · ") ? "text-[12px] w-full break-keep sm:whitespace-nowrap" : "text-[13px] truncate"} font-bold tabular-nums text-gray-900`} title={r.value}>{r.value ?? "—"}</span>
                 {/* 꼬리표에 마우스를 올리면 '왜' 레이어(타일 안 한 줄은 숨김 — 사용자 2026-11-21 "아래쪽은 숨기고 hover 시 레이어로") */}
                 <span className={`group/why relative ml-auto shrink-0 text-[10px] font-bold cursor-help underline decoration-dotted underline-offset-2 ${r.tag === "fuel" ? "text-amber-700" : r.tag === "better" ? "text-rose-600" : r.tag === "worse" ? "text-blue-600" : "text-gray-400"}`}>
                   {r.tag === "fuel" ? "반등 연료" : TONE[r.tag].label}{r.fuelNote && <span className="text-amber-700"> · 연료</span>}

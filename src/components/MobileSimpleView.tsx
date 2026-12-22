@@ -150,7 +150,7 @@ import { EtfReverseDialog } from "./EtfReverseDialog";
 import { MobileTodayPnLLayer, MobileTodayRealizedCard } from "./TodayPnLTable";
 import { SearchDialog } from "./SearchDialog";
 import { FeedbackDialog, useOpenQnaAllListener } from "./FeedbackDialog";
-import { QnaFab, QnaCountBadge } from "./QnaFab";
+import { QnaCountBadge } from "./QnaFab";
 import { setQnaPage, qnaPageOf } from "../lib/qna";
 import { EditHoldingDialog } from "./EditHoldingDialog";
 import { MyStockEditDialog } from "./MyStockEditDialog";
@@ -2482,9 +2482,8 @@ export function MobileSimpleView() {
         }} />
 
 
-      {/* 전체 게시판 + 오른쪽 아래 💬 */}
+      {/* 전체 게시판 — 오른쪽 아래 💬 는 뺐다(사용자 2026-12-23 "모바일에서는 채팅 아이콘 삭제") · 게시판은 ⋮ 더보기에서 */}
       <FeedbackDialog isOpen={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
-      <QnaFab mobile />
 
 
       {etfReverseDialog && (

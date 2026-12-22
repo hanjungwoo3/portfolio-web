@@ -166,7 +166,7 @@ export function UsFlowGrid({ stocks, wide, sortPct }: { stocks: readonly FlowSto
   const kd = etNow().kstDiff;
   return (
     <>
-      <div className="flex items-center gap-2 text-[11px] text-gray-500">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-gray-500">
         <b className="text-gray-700">그래프 {viewS ? `${spanLabel}${view.end ? ` · ${kstLabel(vT1, true)}까지` : " · 지금까지"}` : autoLabel}</b>
         {pastDay ? <span className="text-amber-600">오늘 미국 거래 없음(휴장·주말) — 지난 거래일 {dayName} 그래프를 흐리게 보여 줍니다</span>
           : closed && !viewS && <span className="text-amber-600">미국 장 마감 — 마지막 거래일을 보여 줍니다</span>}
@@ -185,7 +185,7 @@ export function UsFlowGrid({ stocks, wide, sortPct }: { stocks: readonly FlowSto
         <span className="inline-flex items-center gap-1"><i className="inline-block w-3 border-t border-dashed border-gray-400" />전일 종가(날마다 가로선)</span>
       </div>
       {/* 한 줄 둘 — 오른쪽에 옵션 행사가별이 들어가 자리가 모자랐다(사용자 2026-12-17 "자리 부족하면 한줄에 그래프 2개만") */}
-      <div className="grid gap-3 lg:grid-cols-2">   {/* 한 줄 셋 — 마이크론·엔비디아·브로드컴 / 하이닉스 ADR·앤트로픽·AMD(사용자 2026-12-12) */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">   {/* grid-cols-1 = minmax(0,1fr) — 없으면 칸이 줄바꿈 안 되는 글자 폭만큼 화면 밖으로(사용자 2026-12-23 "모바일에서 그래프가 화면을 넘어가") */}   {/* 한 줄 셋 — 마이크론·엔비디아·브로드컴 / 하이닉스 ADR·앤트로픽·AMD(사용자 2026-12-12) */}
         {stocks.map((s, i) => (
           <FlowCell key={s.toss} s={s} kd={kd} chartH={wide ? 260 : undefined} order={rank.get(s.toss)} onPct={sortPct ? onPct : undefined}
                       shortDays={short.data?.days.flatMap(d => d.rows[s.ticker] ? [{ date: d.date, sv: d.rows[s.ticker][0], tv: d.rows[s.ticker][1] }] : [])}
@@ -199,7 +199,7 @@ export function UsFlowGrid({ stocks, wide, sortPct }: { stocks: readonly FlowSto
 }
 function FlowCell({ s, order, ...rest }: Omit<React.ComponentProps<typeof StockPanel>, "flow"> & { s: FlowStock; order?: number }) {
   const flow = useUsTickFlow(s.toss);
-  return <div style={order != null ? { order } : undefined}><StockPanel s={s} flow={flow} {...rest} /></div>;
+  return <div className="min-w-0" style={order != null ? { order } : undefined}><StockPanel s={s} flow={flow} {...rest} /></div>;
 }
 
 /** 종목 하나 — 해외 종목정보 창 ⚡실시간 자리(사용자 2026-11-27 "이 정보를 기반으로 미국 종목도 종목정보 창"). 반도체 수급(미국) 칸과 같은 그림 */

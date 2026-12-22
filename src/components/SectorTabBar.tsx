@@ -90,6 +90,9 @@ function UpDownBar({ up, down }: { up: number; down: number }) {
     </span>
   );
 }
+/** 반도체 관련 탭(반도체 · 반도체 소부장, 나눠 보기 하위 칸 포함) — 메뉴에서 노란 바탕(사용자 2026-12-23 "업종별 메뉴에 반도체 관련 배경색 노랑") */
+const SEMI_TAB_IDS = new Set(["semiflow", "sobuflow"]);
+
 export function sectorAvg(s: DashboardSection, pctOf: (sym: string) => number | null, dimOf?: (sym: string) => boolean, afterOf?: (sym: string) => { reg: number; aft: number } | null, freshOf?: (sym: string) => number | null | undefined): SectorStat | null {
   // 종목마다 (정규, 장외|null) 쌍 → 평균·통합·상승/하락 수(지금 고른 정규·장외·통합 기준)(사용자 2026-11-30)
   const view = pctViewNow();
@@ -277,7 +280,7 @@ export function SectorTabBar({ sections, active, onChange, trailing, compact, av
         return (
           <button key={s.id} data-tab-id={s.id} onClick={() => onChange(s.id)} title="국내 종목 평균 등락률·오른/내린 종목 수(흐린 종목 제외)"
                   className={`relative shrink-0 inline-flex flex-col ${vertical ? "items-center text-center w-full px-1.5 py-1" : "items-center"} leading-tight rounded-xl border ${vertical ? "text-[13px]" : compact ? "px-2 py-0.5 text-[12px]" : "px-3 py-1 text-sm"} font-bold transition
-                              ${on ? "bg-indigo-50 text-indigo-900 border-indigo-600 ring-2 ring-indigo-600" : "bg-white text-gray-600 border-gray-300 hover:bg-gray-50"}`}>
+                              ${on ? "bg-indigo-50 text-indigo-900 border-indigo-600 ring-2 ring-indigo-600" : SEMI_TAB_IDS.has(s.id.split("#")[0]) ? "bg-yellow-50 text-gray-700 border-yellow-300 hover:bg-yellow-100" : "bg-white text-gray-600 border-gray-300 hover:bg-gray-50"}`}>
             {/* 순위 = 왼쪽 위 책갈피(사용자 2026-12-19 "순서 숫자 넣자 · left 에는 종목명 말고 책갈피로") */}
             {vertical && order.has(s.id) && <span className={`absolute -top-1.5 -left-1 z-10 px-1 rounded text-[9.5px] font-bold tabular-nums leading-[13px] ${on ? "bg-indigo-200 text-indigo-700" : "bg-gray-200 text-gray-500"}`}>{order.get(s.id)}</span>}
             {/* 세로 탭 = 이름 오른쪽에 % · 아래 얇은 상승·하락 막대(사용자 2026-11-25 "% 오른쪽에") */}
